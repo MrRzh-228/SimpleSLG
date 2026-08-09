@@ -7,4 +7,39 @@
 start_link() -> supervisor:start_link({local, ?MODULE}, ?MODULE, []).
 
 -spec init([]) -> {ok, {supervisor:sup_flags(), [supervisor:child_spec()]}}.
-init([]) -> {ok, {#{strategy => one_for_one, intensity => 5, period => 10}, []}}.
+init([]) ->
+    Children = case slg_store_config:enabled() of
+        true -> [mysql_pool_spec(), redis_pool_spec(), admission_pool_spec()];
+        false -> []
+    end,
+    {ok, {#{strategy => rest_for_one, intensity => 5, period => 10}, Children}}.
+
+-spec mysql_pool_spec() -> supervisor:child_spec().
+mysql_pool_spec() -> #{
+    id => slg_store_mysql_pool_sup,
+    start => {slg_store_mysql_pool_sup, start_link, []},
+    restart => permanent,
+    shutdown => infinity,
+    type => supervisor,
+    modules => [slg_store_mysql_pool_sup]
+}.
+
+-spec redis_pool_spec() -> supervisor:child_spec().
+redis_pool_spec() -> #{
+    id => slg_store_redis_pool_sup,
+    start => {slg_store_redis_pool_sup, start_link, []},
+    restart => permanent,
+    shutdown => infinity,
+    type => supervisor,
+    modules => [slg_store_redis_pool_sup]
+}.
+
+-spec admission_pool_spec() -> supervisor:child_spec().
+admission_pool_spec() -> #{
+    id => slg_store_pool,
+    start => {slg_store_pool, start_link, []},
+    restart => permanent,
+    shutdown => 5000,
+    type => worker,
+    modules => [slg_store_pool]
+}.

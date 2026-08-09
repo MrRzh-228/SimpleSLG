@@ -13,6 +13,14 @@ init([]) ->
     SupFlags = #{strategy => one_for_all, intensity => 5, period => 10},
     Children = [
         #{
+            id => slg_core_config_server,
+            start => {slg_core_config_server, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [slg_core_config_server]
+        },
+        #{
             id => slg_core_cluster_probe_sup,
             start => {slg_core_cluster_probe_sup, start_link, []},
             restart => permanent,

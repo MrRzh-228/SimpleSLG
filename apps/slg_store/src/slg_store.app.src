@@ -1,7 +1,16 @@
 {application, slg_store, [
     {description, "SLG authoritative storage adapters"},
     {vsn, "0.1.0"},
-    {registered, [slg_store_sup]},
+    {registered, [slg_store_sup, slg_store_mysql_pool_sup, slg_store_redis_pool_sup,
+        slg_store_pool]},
     {mod, {slg_store_app, []}},
-    {applications, [kernel, stdlib, slg_core]}
+    {applications, [kernel, stdlib, crypto, mysql, eredis, prometheus, slg_core]},
+    {env, [
+        {enabled, false},
+        {mysql_pool_size, 4},
+        {redis_pool_size, 2},
+        {query_timeout_ms, 5000},
+        {connect_timeout_ms, 2000},
+        {reconnect_interval_ms, 1000}
+    ]}
 ]}.

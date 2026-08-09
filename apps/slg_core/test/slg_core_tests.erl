@@ -2,6 +2,34 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
+valid_game_config_test() ->
+    Config = #{
+        <<"schema_version">> => 1,
+        <<"game_version">> => <<"test">>,
+        <<"world">> => #{
+            <<"width">> => 256,
+            <<"height">> => 256,
+            <<"partition_width">> => 32,
+            <<"partition_height">> => 32
+        },
+        <<"resources">> => #{<<"types">> => [<<"wood">>, <<"stone">>]}
+    },
+    ?assertEqual(ok, slg_core_config:validate(Config)).
+
+invalid_partition_config_test() ->
+    Config = #{
+        <<"schema_version">> => 1,
+        <<"game_version">> => <<"test">>,
+        <<"world">> => #{
+            <<"width">> => 250,
+            <<"height">> => 256,
+            <<"partition_width">> => 32,
+            <<"partition_height">> => 32
+        },
+        <<"resources">> => #{<<"types">> => [<<"wood">>]}
+    },
+    ?assertMatch({error, [#{reason := not_divisor}]}, slg_core_config:validate(Config)).
+
 parse_seed_nodes_test() ->
     ?assertEqual(
         ['gateway@host', 'world@host'],

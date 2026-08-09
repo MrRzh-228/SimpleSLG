@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "game_version": "2026.08.1",
+  "world": {
+    "width": 256,
+    "height": 256,
+    "partition_width": 32,
+    "partition_height": 32
+  },
+  "resources": {
+    "types": ["wood", "stone", "iron", "food"]
+  }
+}

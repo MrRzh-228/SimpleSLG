@@ -1,10 +1,12 @@
 {application, slg_core, [
     {description, "SLG shared domain types and runtime primitives"},
     {vsn, "0.1.0"},
-    {registered, [slg_core_sup, slg_core_cluster_probe_sup, slg_core_cluster]},
+    {registered, [slg_core_sup, slg_core_config_server, slg_core_cluster_probe_sup,
+        slg_core_cluster]},
     {mod, {slg_core_app, []}},
     {applications, [kernel, stdlib]},
     {env, [
+        {game_config_file, default},
         {cluster_reconnect_interval_ms, 5000},
         {cluster_probe_timeout_ms, 2000},
         {cluster_max_probe_workers, 8}

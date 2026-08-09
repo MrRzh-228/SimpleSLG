@@ -1,5 +1,6 @@
 x-slg-environment: &slg-environment
   SLG_COOKIE: ${SLG_COOKIE:-replace-this-development-cookie}
+  SLG_STORE_ENABLED: "true"
   SLG_CLUSTER_SEEDS: slg_gateway@gateway,slg_logic_a@logic-a,slg_logic_b@logic-b,slg_world_a@world-a,slg_world_b@world-b,slg_scheduler_a@scheduler-a,slg_scheduler_b@scheduler-b
   SLG_MYSQL_HOST: mysql
   SLG_MYSQL_PORT: "3306"
@@ -8,6 +9,8 @@ x-slg-environment: &slg-environment
   SLG_MYSQL_PASSWORD: ${SLG_MYSQL_PASSWORD:-slg-development-password}
   SLG_REDIS_HOST: redis
   SLG_REDIS_PORT: "6379"
+  SLG_MYSQL_POOL_SIZE: "4"
+  SLG_REDIS_POOL_SIZE: "2"
 
 x-slg-node: &slg-node
   image: slg-server:dev

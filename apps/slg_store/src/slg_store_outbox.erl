@@ -1,0 +1,49 @@
+-module(slg_store_outbox).
+
+-export([enqueue/2, validate/1]).
+
+-spec enqueue(slg_store_api:tx(), map()) -> ok | {error, term()}.
+enqueue(Tx, Event) ->
+    case validate(Event) of
+        ok ->
+            Payload = iolist_to_binary(json:encode(maps:get(payload, Event))),
+            Sql = <<"INSERT INTO outbox_events "
+                "(event_id, aggregate_type, aggregate_id, event_type, payload, payload_version, "
+                "occurred_at, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), "
+                "UTC_TIMESTAMP(6))">>,
+            Params = [
+                maps:get(event_id, Event),
+                maps:get(aggregate_type, Event),
+                maps:get(aggregate_id, Event),
+                maps:get(event_type, Event),
+                Payload,
+                maps:get(payload_version, Event)
+            ],
+            case slg_store_api:query(Tx, Sql, Params) of
+                ok -> ok;
+                {error, Reason} -> {error, Reason}
+            end;
+        {error, Errors} ->
+            {error, {invalid_outbox_event, Errors}}
+    end.
+
+-spec validate(term()) -> ok | {error, [atom()]}.
+validate(Event) when is_map(Event) ->
+    Checks = [
+        {event_id, fun valid_identifier/1},
+        {aggregate_type, fun valid_name/1},
+        {aggregate_id, fun(Value) -> is_integer(Value) andalso Value > 0 end},
+        {event_type, fun valid_name/1},
+        {payload, fun is_map/1},
+        {payload_version, fun(Value) -> is_integer(Value) andalso Value > 0 end}
+    ],
+    Errors = [Key || {Key, Validator} <- Checks,
+        not Validator(maps:get(Key, Event, undefined))],
+    case Errors of [] -> ok; _ -> {error, Errors} end;
+validate(_Event) -> {error, [event]}.
+
+-spec valid_identifier(term()) -> boolean().
+valid_identifier(Value) -> is_binary(Value) andalso byte_size(Value) > 0 andalso byte_size(Value) =< 36.
+
+-spec valid_name(term()) -> boolean().
+valid_name(Value) -> is_binary(Value) andalso byte_size(Value) > 0 andalso byte_size(Value) =< 128.
