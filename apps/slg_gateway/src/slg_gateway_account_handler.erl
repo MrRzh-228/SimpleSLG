@@ -1,11 +1,15 @@
 -module(slg_gateway_account_handler).
 -behaviour(cowboy_handler).
 
+%% @doc 注册、登录和刷新令牌的 HTTP 边界。
+%% 本层只负责输入上限、关联 ID、错误到 HTTP 的映射和准入控制，不承载账号规则。
+
 -export([init/2]).
 
 -define(MAX_BODY_BYTES, 16384).
 
 init(Req0, Action) ->
+    %% 整个请求只解析/生成一次 correlation_id，响应与注册 Outbox 使用同一个值。
     CorrelationId = correlation_id(Req0),
     case cowboy_req:method(Req0) of
         <<"POST">> -> handle_post(Req0, Action, CorrelationId);
@@ -32,6 +36,7 @@ decode_and_call(Body, Req, Action, CorrelationId) ->
     case Decoded of
         {ok, Json} when is_map(Json) ->
             Request = request(Action, Json, CorrelationId),
+            %% 在调用 logic 节点前限流，防止慢 bcrypt/数据库把 Gateway mailbox 和内存拖垮。
             Result = slg_gateway_auth_limiter:run(fun() -> invoke(Action, Request) end),
             respond(Result, Req, Action, CorrelationId);
         _ -> respond_error(400, invalid_json, false, Req, Action, CorrelationId)
@@ -81,6 +86,7 @@ respond_error(Status, Code, Retryable, Req0, Action, CorrelationId) ->
 -spec read_body(cowboy_req:req()) -> {ok, binary(), cowboy_req:req()} |
     {error, too_large, cowboy_req:req()}.
 read_body(Req0) ->
+    %% Cowboy 分块读取一旦返回 more 即拒绝，确保累计请求体不会突破 16 KiB。
     case cowboy_req:read_body(Req0, #{length => ?MAX_BODY_BYTES, period => 5000}) of
         {ok, Body, Req} -> {ok, Body, Req};
         {more, _Partial, Req} -> {error, too_large, Req}
@@ -115,6 +121,7 @@ response_headers(CorrelationId) -> #{<<"content-type">> => <<"application/json">
 
 -spec correlation_id(cowboy_req:req()) -> binary().
 correlation_id(Req) ->
+    %% 仅允许日志和协议安全的有限字符；非法客户端值由服务端重新生成而不回显。
     case cowboy_req:header(<<"x-correlation-id">>, Req) of
         Value when is_binary(Value), byte_size(Value) > 0, byte_size(Value) =< 64 ->
             case re:run(Value, <<"^[A-Za-z0-9._:-]+$">>, [{capture, none}]) of

@@ -1,5 +1,7 @@
 -module(slg_account_api).
 
+%% @doc 账号领域的稳定公开 facade；Gateway 只能通过本模块进入认证用例。
+
 -export([health/0, register/1, login/1, refresh/1, verify_access_token/1]).
 
 -spec health() -> map().

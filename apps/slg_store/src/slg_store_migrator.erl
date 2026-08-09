@@ -1,5 +1,8 @@
 -module(slg_store_migrator).
 
+%% @doc 串行执行只前向演进的 SQL migration。
+%% MySQL advisory lock 防止多个运维实例并发迁移，checksum 防止已发布脚本被静默改写。
+
 -export([run/0, migrations/1]).
 
 -type migration() :: #{version := non_neg_integer(), name := binary(), path := file:filename_all()}.
@@ -34,6 +37,7 @@ migrations(Directory) ->
 
 -spec with_lock(pid()) -> {ok, [non_neg_integer()]} | {error, term()}.
 with_lock(Connection) ->
+    %% 锁绑定当前 MySQL session，因此迁移期间必须独占同一个 pool lease 和连接。
     case mysql:query(Connection, <<"SELECT GET_LOCK('slg_schema_migration', 10)">>) of
         {ok, _Columns, [[1]]} ->
             try migrate(Connection)
@@ -105,6 +109,7 @@ apply_loaded(Connection, Migration, Rest, Applied, Versions, Sql) ->
     Checksum = crypto:hash(sha256, Sql),
     case maps:find(Version, Applied) of
         {ok, Checksum} -> apply_all(Connection, Rest, Applied, Versions);
+        %% 已应用版本内容变化属于部署错误，必须中止而不是覆盖历史。
         {ok, _DifferentChecksum} -> {error, {migration_checksum_mismatch, Version}};
         error ->
             case apply_one(Connection, Migration, Sql, Checksum) of

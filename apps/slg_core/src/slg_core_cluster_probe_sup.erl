@@ -1,6 +1,9 @@
 -module(slg_core_cluster_probe_sup).
 -behaviour(supervisor).
 
+%% @doc 动态监督短生命周期的集群探测 worker。
+%% child 使用 temporary，失败由下一轮重连重新调度，而不是由 supervisor 原地无限重启。
+
 -export([start_link/0, start_probe/2, terminate_probe/1]).
 -export([init/1]).
 
@@ -17,6 +20,7 @@ start_probe(Owner, Seed) ->
         id => ChildId,
         start => {slg_core_cluster_probe, start_link, [Owner, Seed]},
         restart => temporary,
+        %% 探测没有需要刷盘的状态，超时终止必须立即释放并发名额。
         shutdown => brutal_kill,
         type => worker,
         modules => [slg_core_cluster_probe]

@@ -1,5 +1,8 @@
 -module(slg_account_service).
 
+%% @doc 编排账号用例：校验、密码学处理、事务仓储与会话签发。
+%% 本层不持有状态；所有幂等结果和令牌撤销状态均以 MySQL 为权威。
+
 -export([register/1, login/1, refresh/1]).
 
 -spec register(term()) -> {ok, map()} | {error, map()}.
@@ -44,6 +47,7 @@ refresh(Request) ->
 
 -spec authenticate(binary(), binary()) -> {ok, map()} | {error, map()}.
 authenticate(AccountName, Password) ->
+    %% bcrypt 不可用时返回可重试故障，不能把平台/NIF 故障伪装成“密码错误”。
     case slg_account_password:ready() of
         true -> authenticate_ready(AccountName, Password);
         false -> {error, slg_account_error:new(retryable,
@@ -62,6 +66,7 @@ authenticate_ready(AccountName, Password) ->
             _ = slg_account_password:verify(Password, PasswordHash),
             invalid_credentials();
         {ok, not_found} ->
+            %% 不存在账号也执行一次 bcrypt，缩小账号枚举的响应时间差异。
             ok = slg_account_password:burn(Password),
             invalid_credentials();
         {error, Reason} -> {error, Reason}

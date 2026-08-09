@@ -1,6 +1,8 @@
 -module(slg_world_sup).
 -behaviour(supervisor).
 
+%% @doc 世界领域顶层监督树。当前只建立 Partition 动态监督边界。
+
 -export([start_link/0, init/1]).
 
 -spec start_link() -> supervisor:startlink_ret().

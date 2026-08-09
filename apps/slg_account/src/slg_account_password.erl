@@ -1,5 +1,7 @@
 -module(slg_account_password).
 
+%% @doc bcrypt 密码适配层。密码只以带独立 salt 的 hash 落库，任何 NIF 异常都失败关闭。
+
 -export([ready/0, hash/1, verify/2, burn/1]).
 
 -spec ready() -> boolean().
@@ -26,6 +28,7 @@ verify(Password, StoredHash) ->
     case slg_account_password_server:ready() of
         true ->
             try bcrypt:hashpw(Password, binary_to_list(StoredHash)) of
+                %% 使用常量时间比较，避免普通二进制比较暴露前缀匹配时序。
                 {ok, Candidate} -> crypto:hash_equals(list_to_binary(Candidate), StoredHash);
                 {error, _} -> false
             catch

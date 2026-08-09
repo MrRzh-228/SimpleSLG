@@ -1,6 +1,8 @@
 -module(slg_protocol_sup).
 -behaviour(supervisor).
 
+%% @doc 协议 application 的监督边界；当前编解码均为纯函数，因此没有长期 child。
+
 -export([start_link/0, init/1]).
 
 -spec start_link() -> supervisor:startlink_ret().

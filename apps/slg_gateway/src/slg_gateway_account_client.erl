@@ -1,5 +1,8 @@
 -module(slg_gateway_account_client).
 
+%% @doc Gateway 到账号领域的本地/跨节点调用适配器。
+%% 只依赖 slg_account_api facade，并把节点退出、超时和异常收敛为稳定错误。
+
 -export([register/1, login/1, refresh/1, verify_access_token/1, logic_nodes/0]).
 
 -spec register(map()) -> {ok, map()} | {error, map()}.
@@ -19,6 +22,7 @@ logic_nodes() -> lists:sort([Node || Node <- nodes(), is_logic_node(Node)]).
 
 -spec call(atom(), [term()]) -> {ok, map()} | {error, map()}.
 call(Function, Args) ->
+    %% all-in-one release 可直接本地调用；独立 Gateway 则选择已连接的 logic 节点。
     Result = case whereis(slg_account_sup) of
         Pid when is_pid(Pid) -> safe_local_call(Function, Args);
         undefined -> safe_remote_call(Function, Args)
@@ -41,7 +45,9 @@ safe_remote_call(Function, Args) ->
             PerNodeTimeout = max(100,
                 slg_gateway_config:account_call_timeout_ms() div length(Ordered)),
             case replay_safe(Function) of
+                %% 只有具备持久幂等语义的操作才能在响应丢失后换节点重试。
                 true -> try_nodes(Ordered, Function, Args, PerNodeTimeout);
+                %% login 会创建随机 Refresh Token，当前没有 command_id，自动重试可能产生重复会话。
                 false -> try_nodes(lists:sublist(Ordered, 1), Function, Args, PerNodeTimeout)
             end
     end.
@@ -49,6 +55,7 @@ safe_remote_call(Function, Args) ->
 -spec try_nodes([node()], atom(), [term()], pos_integer()) -> term().
 try_nodes([], _Function, _Args, _Timeout) -> unavailable();
 try_nodes([Node | Rest], Function, Args, Timeout) ->
+    %% 每次重试保留原参数，尤其不能替换 register/refresh 的 command_id。
     try erpc:call(Node, slg_account_api, Function, Args, Timeout) of
         Result -> Result
     catch

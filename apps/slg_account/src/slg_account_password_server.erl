@@ -1,6 +1,9 @@
 -module(slg_account_password_server).
 -behaviour(gen_server).
 
+%% @doc 管理密码服务 readiness 与固定 dummy hash。
+%% 当前 bcrypt NIF 不支持 Windows：应用仍可启动并失败关闭；Linux/release 中显式启动 bcrypt。
+
 -export([start_link/0, ready/0, dummy_hash/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
@@ -34,6 +37,7 @@ initialize() ->
     case bcrypt_supported() of
         true ->
             try
+                %% dummy hash 只在启动时生成一次，避免每次不存在账号登录都额外生成 salt。
                 {ok, _} = application:ensure_all_started(bcrypt),
                 {ok, Salt} = bcrypt:gen_salt(slg_account_config:bcrypt_log_rounds()),
                 {ok, Hash} = bcrypt:hashpw(crypto:strong_rand_bytes(32), Salt),

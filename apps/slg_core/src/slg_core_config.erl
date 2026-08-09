@@ -1,5 +1,8 @@
 -module(slg_core_config).
 
+%% @doc 读取并校验版本化游戏配置，以 persistent_term 发布节点内只读快照。
+%% 配置文件是可重建输入，persistent_term 不是业务权威存储，也不用于高频更新。
+
 -export([load/1, validate/1, get/0, get/1, version/0, put/1, erase/0]).
 
 -type config() :: map().
@@ -98,6 +101,7 @@ resource_types(Config) ->
 
 -spec validate_partitioning(map()) -> ok | {error, [validation_error()]}.
 validate_partitioning(Config) ->
+    %% 首版要求世界尺寸能被 Partition 尺寸整除，保证坐标到逻辑分区的映射没有残缺边界。
     World = maps:get(<<"world">>, Config),
     Width = maps:get(<<"width">>, World),
     Height = maps:get(<<"height">>, World),

@@ -2,6 +2,7 @@
 %%! -noshell
 
 main([]) ->
+    %% 生成文件由 proto 单一来源重建，禁止直接修改 slg_protocol_v1_pb.erl。
     Root = filename:dirname(filename:dirname(escript:script_name())),
     GpbEbin = filename:join([Root, "_build", "default", "lib", "gpb", "ebin"]),
     true = code:add_patha(GpbEbin),

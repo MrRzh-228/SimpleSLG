@@ -1,6 +1,9 @@
 -module(slg_store_mysql_slot).
 -behaviour(gen_server).
 
+%% @doc 一个可自恢复的 MySQL 连接槽位。
+%% 建连在受监视短任务中执行，slot 只在确认接管后成为连接 owner，避免重启期间泄漏孤儿连接。
+
 -export([start_link/1, connection/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
@@ -47,6 +50,7 @@ handle_info(connect, #{connection := undefined, connector := undefined} = State)
     {noreply, State#{connector => {ConnectorPid, ResultRef, MonitorRef}}};
 handle_info({mysql_connected, ResultRef, {ok, Connection}},
         #{connector := {ConnectorPid, ResultRef, MonitorRef}} = State) ->
+    %% 先由 slot link 连接，再通知 connector 解除其 link，保证交接期间始终存在活 owner。
     erlang:demonitor(MonitorRef, [flush]),
     link(Connection),
     ConnectorPid ! {mysql_connection_accepted, ResultRef},
@@ -78,6 +82,7 @@ terminate(_Reason, _State) -> ok.
 
 -spec connect(pid(), reference()) -> ok.
 connect(Parent, ResultRef) ->
+    %% connector 同时监视 parent；若 parent 在建连完成前死亡，由 connector 主动关闭新连接。
     ParentMonitor = erlang:monitor(process, Parent),
     Result = mysql:start_link(slg_store_config:mysql_options()),
     case Result of
@@ -93,6 +98,7 @@ connect(Parent, ResultRef) ->
 
 -spec await_handoff(reference(), reference(), pid()) -> ok.
 await_handoff(ParentMonitor, ResultRef, Connection) ->
+    %% 未收到接管确认或 parent 死亡时绝不遗留长生命周期连接。
     receive
         {mysql_connection_accepted, ResultRef} ->
             erlang:demonitor(ParentMonitor, [flush]),

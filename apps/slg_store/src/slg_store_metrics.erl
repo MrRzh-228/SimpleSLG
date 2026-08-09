@@ -1,5 +1,7 @@
 -module(slg_store_metrics).
 
+%% @doc 记录存储请求数量、错误和节点内耗时；只使用 monotonic time 计算延迟。
+
 -export([declare/0, observe/3]).
 
 -spec declare() -> ok.

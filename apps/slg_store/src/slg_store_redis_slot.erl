@@ -1,6 +1,9 @@
 -module(slg_store_redis_slot).
 -behaviour(gen_server).
 
+%% @doc Redis 连接及其真实可用状态的 owner。
+%% eredis 断线重连时进程仍可能存活，因此 readiness 必须由有界 PING 探测确认，不能只看 PID。
+
 -export([start_link/1, connection/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
@@ -48,6 +51,7 @@ handle_cast(_Request, State) -> {noreply, State}.
 
 -spec handle_info(term(), state()) -> {noreply, state()} | {stop, term(), state()}.
 handle_info(probe, #{probe := undefined, connection := Connection} = State) ->
+    %% 探测可能等待网络超时，放到受监视短任务中，避免阻塞 slot callback。
     Parent = self(),
     ResultRef = make_ref(),
     {_Pid, MonitorRef} = spawn_monitor(fun() -> probe(Parent, ResultRef, Connection) end),
@@ -60,6 +64,7 @@ handle_info({'DOWN', MonitorRef, process, _Pid, _Reason},
         #{probe := {_ResultRef, MonitorRef}} = State) ->
     {noreply, schedule_probe(State#{ready => false, probe => undefined})};
 handle_info({'EXIT', Connection, Reason}, #{connection := Connection} = State) ->
+    %% 底层连接彻底退出时让永久 slot 一并退出，由 supervisor 重建完整所有权关系。
     {stop, {redis_connection_down, Reason}, State#{ready => false}};
 handle_info(_Info, State) -> {noreply, State}.
 

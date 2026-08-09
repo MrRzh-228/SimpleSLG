@@ -1,6 +1,9 @@
 -module(slg_gateway_http).
 -behaviour(gen_server).
 
+%% @doc Cowboy/Ranch listener 的监督包装。
+%% listener 生命周期跟随本 worker，启动失败使 supervisor 明确失败，terminate 时停止监听。
+
 -export([start_link/0, port/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
@@ -23,6 +26,7 @@ init([]) ->
         {<<"/v1/account/refresh">>, slg_gateway_account_handler, refresh},
         {<<"/v1/game/ws">>, slg_gateway_ws_handler, #{}}
     ]}]),
+    %% 同时限制监听地址和连接总数；请求级认证并发另由 auth_limiter 控制。
     TransportOptions = #{socket_opts => [{ip, slg_gateway_config:http_bind_ip()},
         {port, slg_gateway_config:http_port()}],
         max_connections => slg_gateway_config:max_connections()},

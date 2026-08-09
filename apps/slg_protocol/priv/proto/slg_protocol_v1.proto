@@ -3,6 +3,7 @@ syntax = "proto3";
 package slg.protocol.v1;
 
 message Envelope {
+  // 已发布字段号属于线协议兼容契约，禁止复用或改变既有语义。
   uint32 schema_version = 1;
   string message_type = 2;
   string correlation_id = 3;

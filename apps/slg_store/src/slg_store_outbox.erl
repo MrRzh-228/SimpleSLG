@@ -1,11 +1,15 @@
 -module(slg_store_outbox).
 
+%% @doc 在领域事务内写入可靠事件。
+%% 事件与权威状态同事务提交；发布器可在事务外按 event_id 重试，correlation_id 用于跨服务追踪。
+
 -export([enqueue/2, validate/1]).
 
 -spec enqueue(slg_store_api:tx(), map()) -> ok | {error, term()}.
 enqueue(Tx, Event) ->
     case validate(Event) of
         ok ->
+            %% 必须使用传入的 tx，禁止在此开启新连接，否则会破坏“状态与事件原子提交”。
             Payload = iolist_to_binary(json:encode(maps:get(payload, Event))),
             Sql = <<"INSERT INTO outbox_events "
                 "(event_id, aggregate_type, aggregate_id, event_type, correlation_id, payload, "

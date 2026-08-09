@@ -1,6 +1,8 @@
 -module(slg_store_redis_pool_sup).
 -behaviour(supervisor).
 
+%% @doc 监督 Redis 连接槽位；只有 PING 探测成功的 slot 才会暴露给准入池和健康检查。
+
 -export([start_link/0, connection_pids/0]).
 -export([init/1]).
 

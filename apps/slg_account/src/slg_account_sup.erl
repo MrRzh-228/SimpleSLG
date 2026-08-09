@@ -1,6 +1,8 @@
 -module(slg_account_sup).
 -behaviour(supervisor).
 
+%% @doc 账号领域监督树。密码服务持有 bcrypt 可用状态和防时序攻击用的 dummy hash。
+
 -export([start_link/0, init/1]).
 
 -spec start_link() -> supervisor:startlink_ret().

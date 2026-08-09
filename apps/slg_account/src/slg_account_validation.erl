@@ -1,5 +1,8 @@
 -module(slg_account_validation).
 
+%% @doc 账号 HTTP/跨节点命令的纯校验层。
+%% command_id 与 correlation_id 只接受有限 ASCII 字符，避免无界字段和日志/协议注入。
+
 -export([registration/1, login/1, refresh/1]).
 
 -spec registration(term()) -> {ok, map()} | {error, map()}.
@@ -70,6 +73,7 @@ refresh_token(Request) ->
 account_name(Request) ->
     case maps:get(account_name, Request, undefined) of
         Value when is_binary(Value) ->
+            %% 唯一键使用统一小写形式，避免客户端大小写差异绕过账号唯一性。
             Normalized = string:lowercase(Value),
             case byte_size(Normalized) >= 3 andalso byte_size(Normalized) =< 32 andalso
                     re:run(Normalized, <<"^[a-z0-9_]+$">>, [{capture, none}]) =:= match of

@@ -1,5 +1,7 @@
 -module(slg_store_config).
 
+%% @doc 集中读取并约束存储配置，避免无界连接池、超时或非法端口进入运行时。
+
 -export([enabled/0, mysql_pool_size/0, redis_pool_size/0, query_timeout/0,
     connect_timeout/0, reconnect_interval/0, mysql_options/0, redis_options/0]).
 
@@ -34,6 +36,7 @@ mysql_options() -> [
     {connect_timeout, connect_timeout()},
     {query_timeout, query_timeout()},
     {keep_alive, 30000},
+    %% 所有持久 deadline 和审计时间统一使用 UTC，禁止依赖数据库主机本地时区。
     {queries, [<<"SET time_zone = '+00:00'">>]},
     {log_warnings, true}
 ].

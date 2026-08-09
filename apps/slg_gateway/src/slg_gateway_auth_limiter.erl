@@ -1,6 +1,9 @@
 -module(slg_gateway_auth_limiter).
 -behaviour(gen_server).
 
+%% @doc 认证入口的有界并发闸门。
+%% lease 与调用进程 monitor 绑定，调用方崩溃也能自动回收，容量满时快速返回可重试 busy。
+
 -export([start_link/0, run/1, health/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
@@ -11,6 +14,7 @@ start_link() -> gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 run(Fun) when is_function(Fun, 0) ->
     try gen_server:call(?MODULE, checkout, 1000) of
         {ok, Lease} ->
+            %% after 保证业务函数抛错或退出时仍发起释放；monitor 是最终兜底。
             try Fun()
             after gen_server:cast(?MODULE, {release, Lease})
             end;
@@ -41,6 +45,7 @@ handle_cast({release, Lease}, State) -> {noreply, release(Lease, State)};
 handle_cast(_Request, State) -> {noreply, State}.
 
 handle_info({'DOWN', Monitor, process, _Pid, _Reason}, State) ->
+    %% HTTP/WS 请求进程异常终止时释放配额，防止长期耗尽认证容量。
     {noreply, release(Monitor, State)};
 handle_info(_Info, State) -> {noreply, State}.
 

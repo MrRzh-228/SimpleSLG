@@ -5,6 +5,7 @@ set -eu
 : "${SLG_COOKIE:?SLG_COOKIE is required}"
 : "${SLG_APPS:?SLG_APPS is required}"
 
+# SLG_APPS 由受信任的 Compose/release 配置提供；长期进程由对应 OTP supervision tree 管理。
 exec erl \
     -noshell \
     -sname "${SLG_NODE_BASENAME}" \

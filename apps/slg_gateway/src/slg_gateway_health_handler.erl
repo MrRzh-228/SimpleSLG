@@ -1,6 +1,8 @@
 -module(slg_gateway_health_handler).
 -behaviour(cowboy_handler).
 
+%% @doc 对外健康接口，只输出可公开的容量和拓扑摘要，不暴露 cookie、token 或连接配置。
+
 -export([init/2]).
 
 init(Req0, State) ->

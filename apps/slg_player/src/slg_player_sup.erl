@@ -1,6 +1,8 @@
 -module(slg_player_sup).
 -behaviour(supervisor).
 
+%% @doc 玩家领域顶层监督树。当前阶段仅建立动态会话 supervisor，不持有玩家权威状态。
+
 -export([start_link/0, init/1]).
 
 -spec start_link() -> supervisor:startlink_ret().

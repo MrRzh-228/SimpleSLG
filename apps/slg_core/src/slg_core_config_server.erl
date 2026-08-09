@@ -1,6 +1,9 @@
 -module(slg_core_config_server).
 -behaviour(gen_server).
 
+%% @doc 监督游戏配置快照的装载与清理。
+%% 配置非法时让 application 启动失败，避免各业务进程在不同默认值下继续运行。
+
 -export([start_link/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 

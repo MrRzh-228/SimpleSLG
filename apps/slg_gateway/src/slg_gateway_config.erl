@@ -1,11 +1,14 @@
 -module(slg_gateway_config).
 
+%% @doc Gateway 网络、超时与背压配置。非法值回退到受限默认值，不把无界配置带入监听器。
+
 -export([http_bind_ip/0, http_port/0, max_connections/0, auth_max_in_flight/0,
     account_call_timeout_ms/0, websocket_auth_timeout_ms/0,
     websocket_idle_timeout_ms/0]).
 
 -spec http_bind_ip() -> inet:ip_address().
 http_bind_ip() ->
+    %% 直接启动默认只监听 loopback；容器必须通过 SLG_HTTP_BIND 显式选择通配地址。
     Default = application:get_env(slg_gateway, http_bind_ip, {127, 0, 0, 1}),
     case os:getenv("SLG_HTTP_BIND") of
         false -> valid_ip(Default, {127, 0, 0, 1});

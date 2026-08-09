@@ -1,6 +1,9 @@
 -module(slg_store_pool).
 -behaviour(gen_server).
 
+%% @doc 数据存储的有界准入控制器。
+%% 每个底层连接同一时刻只发放一个 lease，容量耗尽立即返回 busy，避免请求堆积到驱动 mailbox。
+
 -export([start_link/0, checkout_mysql/0, checkout_redis/0, connection/1, release/1, health/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
@@ -48,6 +51,7 @@ init([]) -> {ok, #{leases => #{}, occupied => #{}}}.
 handle_call({checkout, Backend}, {Owner, _Tag}, State) when Backend =:= mysql; Backend =:= redis ->
     checkout_connection(Backend, Owner, State);
 handle_call({release, LeaseRef}, {Owner, _Tag}, State) ->
+    %% 只有 lease owner 可以主动释放，防止其他进程误释放仍在执行的连接。
     case maps:find(LeaseRef, maps:get(leases, State)) of
         {ok, #{owner := Owner}} -> {reply, ok, remove_lease(LeaseRef, State)};
         _ -> {reply, ok, State}
@@ -69,6 +73,7 @@ handle_cast(_Request, State) -> {noreply, State}.
 
 -spec handle_info(term(), state()) -> {noreply, state()}.
 handle_info({'DOWN', MonitorRef, process, _Owner, _Reason}, State) ->
+    %% owner 异常退出时自动回收 lease，防止连接永久占用。
     case lease_by_monitor(MonitorRef, maps:get(leases, State)) of
         {ok, LeaseRef} -> {noreply, remove_lease(LeaseRef, State)};
         error -> {noreply, State}
@@ -105,6 +110,7 @@ checkout_connection(Backend, Owner, #{occupied := Occupied, leases := Leases} = 
         not maps:is_key({Backend, Connection}, Occupied)
     ],
     case {Connections, Available} of
+        %% “没有可用连接”和“连接全部在忙”是不同的可重试故障，便于监控和上层退避。
         {[], _} -> {reply, {error, unavailable}, State};
         {_, []} -> {reply, {error, busy}, State};
         {_, _} ->

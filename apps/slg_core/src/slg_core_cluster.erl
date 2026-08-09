@@ -1,6 +1,9 @@
 -module(slg_core_cluster).
 -behaviour(gen_server).
 
+%% @doc 维护分布式 Erlang 的临时成员视图并周期性连接种子节点。
+%% 该视图只用于通信发现，不承担玩家、地图 Partition 或其他业务状态的权威归属。
+
 -export([start_link/0, members/0, parse_seed_nodes/1, select_probe_seeds/5]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
@@ -62,6 +65,7 @@ init([]) ->
     ProbeTimeout = positive_env(cluster_probe_timeout_ms, ?DEFAULT_PROBE_TIMEOUT_MS),
     MaxWorkers = positive_env(cluster_max_probe_workers, ?DEFAULT_MAX_PROBE_WORKERS),
     Seeds = parse_seed_nodes(os:getenv("SLG_CLUSTER_SEEDS")),
+    %% 用邮箱消息触发首轮连接，避免在 init/1 中执行任何可能阻塞的网络调用。
     self() ! reconnect,
     {ok, #{
         seeds => Seeds,
@@ -82,6 +86,7 @@ handle_cast(_Request, State) ->
 
 -spec handle_info(term(), state()) -> {noreply, state()}.
 handle_info(reconnect, #{reconnect_interval_ms := Interval} = State) ->
+    %% 每轮只填满剩余 worker 容量，防止故障节点造成无上限进程和 mailbox 增长。
     State1 = start_available_probes(State),
     TimerRef = erlang:send_after(Interval, self(), reconnect),
     {noreply, State1#{reconnect_timer_ref => TimerRef}};
@@ -97,6 +102,7 @@ handle_info({cluster_probe_result, Pid, Seed, Result}, State) ->
 handle_info({probe_timeout, Pid}, State) ->
     case take_probe(Pid, State) of
         {ok, Probe, State1} ->
+            %% 超时后同时清理 monitor/timer 和临时 child，迟到结果会因已移出状态而被忽略。
             cleanup_probe_tracking(Probe),
             ok = slg_core_cluster_probe_sup:terminate_probe(maps:get(child_id, Probe)),
             logger:warning(#{
@@ -159,6 +165,7 @@ start_available_probes(#{
 
 -spec start_probe(node(), state()) -> state().
 start_probe(Seed, #{probe_timeout_ms := Timeout, probes := Probes} = State) ->
+    %% net_adm:ping/1 可能等待网络超时，因此交给受监督临时 worker，cluster callback 只做编排。
     case slg_core_cluster_probe_sup:start_probe(self(), Seed) of
         {ok, ChildId, Pid} ->
             MonitorRef = erlang:monitor(process, Pid),

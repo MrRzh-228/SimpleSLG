@@ -1,5 +1,8 @@
 -module(slg_protocol_api).
 
+%% @doc 版本化 Protobuf envelope 与 payload 的唯一编解码入口。
+%% 自动生成模块只负责 wire format，本层统一执行版本、字段边界、消息类型和帧大小校验。
+
 -export([health/0, encode_envelope/1, decode_envelope/1,
     encode_payload/2, decode_payload/2, message_type/1]).
 
@@ -11,6 +14,7 @@ health() -> (slg_core_api:health())#{application => slg_protocol}.
 
 -spec encode_envelope(map()) -> {ok, binary()} | {error, map()}.
 encode_envelope(Envelope0) when is_map(Envelope0) ->
+    %% 先补全可选字段再校验，保证各调用方生成一致的 v1 envelope。
     Envelope = maps:merge(#{schema_version => ?SCHEMA_VERSION, correlation_id => <<>>,
         command_id => <<>>, actor_id => 0, payload => <<>>, sent_at_ms => 0}, Envelope0),
     case valid_envelope(Envelope) of
@@ -33,6 +37,7 @@ decode_envelope(Binary) when is_binary(Binary), byte_size(Binary) =< ?MAX_FRAME_
                 correlation_id => <<>>, command_id => <<>>, actor_id => 0,
                 payload => <<>>, sent_at_ms => 0}, Envelope0),
             case valid_envelope(Envelope) of
+                %% 当前只接受精确 schema_version=1；未来版本需在此显式增加兼容分支。
                 true -> {ok, Envelope};
                 false -> failure(unsupported_or_invalid_envelope)
             end

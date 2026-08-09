@@ -1,5 +1,8 @@
 -module(slg_store_error).
 
+%% @doc 将驱动错误收敛为稳定、无敏感信息的失败分类。
+%% 仅锁等待超时/死锁、连接不可用和准入繁忙可重试；未知查询错误默认失败关闭。
+
 -export([mysql/1, redis/1, unavailable/1, busy/1]).
 
 -type store_error() :: #{
@@ -13,6 +16,7 @@
 
 -spec mysql(term()) -> store_error().
 mysql({{Code, SqlState, Message}, _Stacktrace}) when is_integer(Code) ->
+    %% mysql:transaction/3 在重试耗尽后会附带 stacktrace，先解包才能保留死锁的 retryable 语义。
     mysql({Code, SqlState, Message});
 mysql({Code, _SqlState, _Message}) when Code =:= 1062 ->
     #{class => constraint, code => Code, retryable => false};

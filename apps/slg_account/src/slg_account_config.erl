@@ -1,5 +1,7 @@
 -module(slg_account_config).
 
+%% @doc 认证参数的集中边界；密钥长度、bcrypt cost 和令牌 TTL 在进入密码学代码前校验。
+
 -export([bcrypt_log_rounds/0, access_token_ttl_seconds/0,
     refresh_token_ttl_seconds/0, jwt_secret/0]).
 
@@ -17,6 +19,7 @@ refresh_token_ttl_seconds() ->
 
 -spec jwt_secret() -> {ok, binary()} | {error, missing_jwt_secret | weak_jwt_secret}.
 jwt_secret() ->
+    %% 禁止使用短密钥静默签发 JWT；缺失或弱密钥统一使 token 服务失败关闭。
     Value = case os:getenv("SLG_JWT_SECRET") of
         false -> application:get_env(slg_account, jwt_secret, undefined);
         EnvSecret -> unicode:characters_to_binary(EnvSecret)

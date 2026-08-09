@@ -1,5 +1,7 @@
 -module(slg_core_api).
 
+%% @doc 所有 application 健康 facade 的公共节点摘要；connected_nodes 只是临时通信视图。
+
 -export([health/0]).
 
 -type health() :: #{

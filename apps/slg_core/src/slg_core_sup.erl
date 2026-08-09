@@ -10,6 +10,8 @@ start_link() ->
 
 -spec init([]) -> {ok, {supervisor:sup_flags(), [supervisor:child_spec()]}}.
 init([]) ->
+    %% 配置、探测 supervisor 与集群管理器构成同一运行单元；任一永久子进程异常时整体重建，
+    %% 避免 cluster 继续使用与新配置/探测树不一致的状态。
     SupFlags = #{strategy => one_for_all, intensity => 5, period => 10},
     Children = [
         #{

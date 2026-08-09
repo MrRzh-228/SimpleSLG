@@ -1,8 +1,13 @@
 -module(slg_store_api).
 
+%% @doc MySQL/Redis 的稳定公开 facade。
+%% 调用在进入驱动 mailbox 前必须先取得有界 lease；连接异常统一转换为可分类错误，
+%% 领域进程不应看到驱动 PID、退出信号或内部错误 term。
+
 -export([health/0, query/2, query/3, transaction/1, redis/1, migrate/0,
     enqueue_outbox/2]).
 
+%% tx 包装保持 opaque，避免调用方保存连接 PID 或在事务闭包之外继续使用连接。
 -opaque tx() :: {slg_store_tx, pid()}.
 -type store_error() :: slg_store_error:store_error().
 -type query_result() :: ok | {ok, [binary()], [[term()]]}.
@@ -14,6 +19,7 @@ health() -> (slg_core_api:health())#{application => slg_store, storage => slg_st
 
 -spec query(iodata(), [term()]) -> query_result() | {error, store_error()}.
 query(Sql, Params) ->
+    %% lease 覆盖一次完整查询，after 保证超时、异常和正常返回都释放容量。
     case slg_store_pool:checkout_mysql() of
         {ok, Lease} ->
             try execute_query(slg_store_pool:connection(Lease), Sql, Params)
@@ -74,6 +80,7 @@ execute_query(Connection, Sql, Params) ->
     {ok, term()} | {error, term()}.
 execute_transaction(Connection, Fun) ->
     Tx = {slg_store_tx, Connection},
+    %% 领域主动回滚使用专用 throw 标记，与驱动死锁/断连区分；驱动层最多重试 3 次死锁。
     try mysql:transaction(Connection, fun() ->
             case Fun(Tx) of
                 {ok, Value} -> Value;
@@ -84,6 +91,7 @@ execute_transaction(Connection, Fun) ->
         {aborted, {throw, {slg_store_rollback, Reason}}} -> {error, Reason};
         {aborted, Reason} -> {error, slg_store_error:mysql(Reason)}
     catch
+        %% 连接在开启事务或回滚期间死亡也必须返回 unavailable，不能让调用方进程退出。
         exit:_ -> {error, slg_store_error:unavailable(mysql)};
         error:_ -> {error, slg_store_error:mysql(internal_error)}
     end.

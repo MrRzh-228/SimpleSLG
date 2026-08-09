@@ -1,5 +1,8 @@
 -module(slg_account_token).
 
+%% @doc Access JWT 与 Refresh Token 的密码学实现。
+%% Refresh Token 对外只出现原文，数据库仅保存 SHA-256；命令重放所需令牌由服务端密钥确定性重建。
+
 -export([issue_access/1, issue_access_for_command/3, verify/1, new_refresh/0,
     refresh_hash/1, request_hash/1, refresh_request_hash/1, replacement_refresh/2]).
 
@@ -13,6 +16,7 @@ issue_access(AccountId) when is_integer(AccountId), AccountId > 0 ->
 -spec issue_access_for_command(pos_integer(), binary(), non_neg_integer()) ->
     {ok, map()} | {error, map()}.
 issue_access_for_command(AccountId, CommandId, IssuedAt) ->
+    %% command_id、首次签发时间和确定性 jti 共同保证跨 logic 节点重放得到相同 JWT。
     case keyed_hash(<<"access.command">>, CommandId) of
         {ok, JtiBytes} -> issue_access(AccountId, IssuedAt, base64url(JtiBytes));
         {error, Reason} -> {error, Reason}
@@ -56,6 +60,7 @@ verify(_Token) -> unauthorized().
 
 -spec new_refresh() -> {binary(), binary()}.
 new_refresh() ->
+    %% 登录首次签发必须使用强随机令牌；只有带 command_id 的轮换才使用确定性派生。
     Token = random_token(32),
     {Token, refresh_hash(Token)}.
 
@@ -73,6 +78,7 @@ refresh_request_hash(CurrentToken) ->
 -spec replacement_refresh(binary(), binary()) ->
     {ok, {binary(), binary()}} | {error, map()}.
 replacement_refresh(CommandId, CurrentHash) ->
+    %% HMAC 输入包含旧令牌摘要和命令 ID；无需保存新令牌原文也能重建丢失响应。
     case keyed_hash(<<"account.refresh.replacement">>, [CommandId, <<0>>, CurrentHash]) of
         {ok, TokenBytes} ->
             Token = base64url(TokenBytes),
@@ -114,6 +120,7 @@ random_token(Bytes) ->
 
 -spec keyed_hash(binary(), iodata()) -> {ok, binary()} | {error, map()}.
 keyed_hash(Domain, Data) ->
+    %% domain separator 防止不同用途的相同输入复用同一个 HMAC 结果。
     case slg_account_config:jwt_secret() of
         {ok, Secret} -> {ok, crypto:mac(hmac, sha256, Secret, [Domain, <<0>>, Data])};
         {error, _} -> unavailable()

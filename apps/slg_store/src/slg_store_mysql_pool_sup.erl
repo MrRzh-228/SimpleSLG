@@ -1,6 +1,9 @@
 -module(slg_store_mysql_pool_sup).
 -behaviour(supervisor).
 
+%% @doc 监督固定数量的 MySQL 连接槽位。
+%% 对外只返回已完成所有权交接的连接，重连中的 slot 不计入健康容量。
+
 -export([start_link/0, connection_pids/0]).
 -export([init/1]).
 

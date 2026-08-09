@@ -1,6 +1,9 @@
 -module(slg_gateway_ws_handler).
 -behaviour(cowboy_websocket).
 
+%% @doc 二进制 Protobuf WebSocket 会话边界。
+%% 连接进程只保存认证后的 account_id，不保存权威玩家状态；断线不会撤销已提交领域命令。
+
 -export([init/2, websocket_init/1, websocket_handle/2, websocket_info/2, terminate/3]).
 
 -define(CLOSE_POLICY, 1008).
@@ -8,11 +11,13 @@
 
 init(Req, _Options) ->
     State = #{authenticated => false, account_id => 0, auth_timer => undefined},
+    %% 帧大小与协议层保持 64 KiB 上限，文本帧一律拒绝，避免双协议解析面。
     WsOptions = #{idle_timeout => slg_gateway_config:websocket_idle_timeout_ms(),
         max_frame_size => 65536, validate_utf8 => true},
     {cowboy_websocket, Req, State, WsOptions}.
 
 websocket_init(State) ->
+    %% 新连接必须在有限时间内完成认证，防止匿名连接长期占用 socket。
     Timer = erlang:send_after(slg_gateway_config:websocket_auth_timeout_ms(), self(), auth_timeout),
     {[], State#{auth_timer := Timer}}.
 
@@ -37,6 +42,7 @@ terminate(_Reason, _Req, State) ->
 
 -spec authenticate(binary(), map()) -> {cowboy_websocket:commands(), map()}.
 authenticate(Binary, State) ->
+    %% 认证前只接受 ws.auth.request.v1，其他合法消息也按策略错误关闭连接。
     case slg_protocol_api:decode_envelope(Binary) of
         {ok, Envelope = #{message_type := <<"ws.auth.request.v1">>, payload := Payload}} ->
             case slg_protocol_api:decode_payload(ws_auth_request, Payload) of
@@ -99,6 +105,7 @@ protocol_error(Code, Envelope, State = #{account_id := AccountId}) ->
 -spec response(atom(), map(), non_neg_integer(), map()) -> binary().
 response(Type, RequestEnvelope, ActorId, PayloadMap) ->
     {ok, Payload} = slg_protocol_api:encode_payload(Type, PayloadMap),
+    %% 原样回传 correlation_id/command_id，客户端才能把异步响应关联到原命令。
     Envelope = #{message_type => slg_protocol_api:message_type(Type),
         correlation_id => maps:get(correlation_id, RequestEnvelope, <<>>),
         command_id => maps:get(command_id, RequestEnvelope, <<>>),

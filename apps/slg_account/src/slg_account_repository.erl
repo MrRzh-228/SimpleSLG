@@ -1,5 +1,8 @@
 -module(slg_account_repository).
 
+%% @doc 账号权威状态与幂等命令的 MySQL 仓储。
+%% 注册、刷新令牌轮换、命令结果和 Outbox 事件必须在各自同一个事务中提交。
+
 -export([register/5, find_credentials/1, create_refresh/2, rotate_refresh/5]).
 
 -spec register(binary(), binary(), binary(), binary(), binary()) ->
@@ -61,6 +64,8 @@ rotate_refresh(CommandId, RequestHash, CurrentHash, ReplacementHash, ProposedIss
 -spec register_tx(slg_store_api:tx(), binary(), binary(), binary(), binary(), binary()) ->
     {ok, pos_integer()} | {error, term()}.
 register_tx(Tx, CommandId, CorrelationId, RequestHash, AccountName, PasswordHash) ->
+    %% 先占位 processed_commands；唯一键把并发重复请求串行化为同一条命令记录。
+    %% ON DUPLICATE KEY 只做无副作用更新，随后在行锁内核对命令类型与请求摘要。
     InsertCommand = <<"INSERT INTO processed_commands "
         "(command_id, command_type, request_hash, expires_at) "
         "VALUES (?, 'account.register', ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 7 DAY)) "
@@ -74,6 +79,7 @@ register_tx(Tx, CommandId, CorrelationId, RequestHash, AccountName, PasswordHash
 -spec resolve_registration(slg_store_api:tx(), binary(), binary(), binary(), binary(), binary()) ->
     {ok, pos_integer()} | {error, term()}.
 resolve_registration(Tx, CommandId, CorrelationId, RequestHash, AccountName, PasswordHash) ->
+    %% FOR UPDATE 保证只有一个事务创建账号；同 ID 不同请求会命中 command_id_reused。
     Sql = <<"SELECT command_type, request_hash, CAST(result_payload AS CHAR) "
         "FROM processed_commands WHERE command_id = ? FOR UPDATE">>,
     case slg_store_api:query(Tx, Sql, [CommandId]) of
@@ -115,6 +121,7 @@ finish_registration(Tx, CommandId, CorrelationId, AccountId, AccountName) ->
                 "processed_at = UTC_TIMESTAMP(6) WHERE command_id = ?">>,
             [AccountId, Payload, CommandId]) of
         ok ->
+            %% Outbox 与账号、命令结果共用 Tx；事务回滚时三者必须一起消失。
             Event = #{event_id => event_id(), aggregate_type => <<"account">>,
                 aggregate_id => AccountId, event_type => <<"account.registered">>,
                 correlation_id => CorrelationId,
@@ -139,6 +146,7 @@ existing_account_id(Json) ->
 -spec rotate_refresh_tx(slg_store_api:tx(), binary(), binary(), binary(), binary(),
     non_neg_integer()) -> {ok, {pos_integer(), non_neg_integer()}} | {error, term()}.
 rotate_refresh_tx(Tx, CommandId, RequestHash, CurrentHash, ReplacementHash, ProposedIssuedAt) ->
+    %% 刷新命令结果的保留期与 Refresh Token 生命周期一致，覆盖客户端可能发生的断线重试。
     InsertCommand = <<"INSERT INTO processed_commands "
         "(command_id, command_type, request_hash, expires_at) "
         "VALUES (?, 'account.refresh', ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND)) "
@@ -153,6 +161,7 @@ rotate_refresh_tx(Tx, CommandId, RequestHash, CurrentHash, ReplacementHash, Prop
 -spec resolve_refresh(slg_store_api:tx(), binary(), binary(), binary(), binary(),
     non_neg_integer()) -> {ok, {pos_integer(), non_neg_integer()}} | {error, term()}.
 resolve_refresh(Tx, CommandId, RequestHash, CurrentHash, ReplacementHash, ProposedIssuedAt) ->
+    %% 锁定命令行后，首次执行与重放只能二选一；跨节点并发请求也由 MySQL 串行化。
     Sql = <<"SELECT command_type, request_hash, CAST(result_payload AS CHAR) "
         "FROM processed_commands WHERE command_id = ? FOR UPDATE">>,
     case slg_store_api:query(Tx, Sql, [CommandId]) of
@@ -171,6 +180,7 @@ resolve_refresh(Tx, CommandId, RequestHash, CurrentHash, ReplacementHash, Propos
 -spec execute_refresh(slg_store_api:tx(), binary(), binary(), binary(), non_neg_integer()) ->
     {ok, {pos_integer(), non_neg_integer()}} | {error, term()}.
 execute_refresh(Tx, CommandId, CurrentHash, ReplacementHash, IssuedAt) ->
+    %% 同时锁定有效令牌及 active 账号。账号停用与刷新因此具有明确提交顺序。
     Select = <<"SELECT rt.account_id FROM refresh_tokens rt "
         "INNER JOIN accounts a ON a.id = rt.account_id AND a.status = 1 "
         "WHERE rt.token_hash = ? AND rt.revoked_at IS NULL "
@@ -188,6 +198,7 @@ execute_refresh(Tx, CommandId, CurrentHash, ReplacementHash, IssuedAt) ->
     pos_integer(), non_neg_integer()) ->
     {ok, {pos_integer(), non_neg_integer()}} | {error, term()}.
 rotate_refresh_for_account(Tx, CommandId, CurrentHash, ReplacementHash, AccountId, IssuedAt) ->
+    %% 撤销旧摘要、插入新摘要和保存可重放结果必须原子完成，禁止出现半轮换状态。
     Update = <<"UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(6), "
         "last_used_at = UTC_TIMESTAMP(6), replaced_by_hash = ? WHERE token_hash = ?">>,
     Insert = <<"INSERT INTO refresh_tokens (token_hash, account_id, expires_at) "
@@ -221,6 +232,7 @@ replay_refresh(Tx, Json) ->
                 when is_integer(AccountId), AccountId > 0,
                     is_integer(IssuedAt), IssuedAt >= 0 ->
             case active_account(Tx, AccountId) of
+                %% 即使命令曾经成功，账号后来被停用也不能重放出新的可用凭证。
                 true -> {ok, {AccountId, IssuedAt}};
                 false -> invalid_refresh();
                 {error, Reason} -> {error, Reason}
@@ -232,6 +244,7 @@ replay_refresh(Tx, Json) ->
 
 -spec active_account(slg_store_api:tx(), pos_integer()) -> boolean() | {error, term()}.
 active_account(Tx, AccountId) ->
+    %% 锁定账号行，使重放校验与运营停用操作线性化。
     case slg_store_api:query(Tx,
             <<"SELECT 1 FROM accounts WHERE id = ? AND status = 1 LIMIT 1 FOR UPDATE">>,
             [AccountId]) of

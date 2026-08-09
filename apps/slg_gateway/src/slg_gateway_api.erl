@@ -1,5 +1,7 @@
 -module(slg_gateway_api).
 
+%% @doc Gateway 稳定 facade；健康信息只聚合受监督组件和当前临时集群视图。
+
 -export([health/0]).
 
 -spec health() -> map().
