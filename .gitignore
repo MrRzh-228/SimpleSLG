@@ -1,0 +1,7 @@
+/_build/
+/.env
+/.rebar3/
+/rebar3.crashdump
+/erl_crash.dump
+/.dialyzer_plt/
+*.beam

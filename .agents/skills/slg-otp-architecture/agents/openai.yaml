@@ -1,0 +1,4 @@
+interface:
+  display_name: "SLG OTP 架构设计"
+  short_description: "设计与评审 MMO-SLG 的 OTP 分布式架构和一致性边界"
+  default_prompt: "使用 $slg-otp-architecture 设计或评审本项目的 OTP 分布式架构变更。"

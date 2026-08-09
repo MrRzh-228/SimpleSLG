@@ -1,0 +1,4 @@
+interface:
+  display_name: "SLG 功能开发"
+  short_description: "按纵向切片实现 SLG 玩法、协议、存储和完整验证"
+  default_prompt: "使用 $slg-feature-development 按纵向切片实现一个 SLG MVP 功能并完成 rebar3 验证。"

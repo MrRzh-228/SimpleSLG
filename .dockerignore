@@ -1,0 +1,9 @@
+_build/
+.git/
+.idea/
+.agents/
+.env
+*.iml
+*.beam
+erl_crash.dump
+rebar3.crashdump

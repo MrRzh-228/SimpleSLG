@@ -1,0 +1,118 @@
+x-slg-environment: &slg-environment
+  SLG_COOKIE: ${SLG_COOKIE:-replace-this-development-cookie}
+  SLG_CLUSTER_SEEDS: slg_gateway@gateway,slg_logic_a@logic-a,slg_logic_b@logic-b,slg_world_a@world-a,slg_world_b@world-b,slg_scheduler_a@scheduler-a,slg_scheduler_b@scheduler-b
+  SLG_MYSQL_HOST: mysql
+  SLG_MYSQL_PORT: "3306"
+  SLG_MYSQL_DATABASE: ${SLG_MYSQL_DATABASE:-slg}
+  SLG_MYSQL_USER: ${SLG_MYSQL_USER:-slg}
+  SLG_MYSQL_PASSWORD: ${SLG_MYSQL_PASSWORD:-slg-development-password}
+  SLG_REDIS_HOST: redis
+  SLG_REDIS_PORT: "6379"
+
+x-slg-node: &slg-node
+  image: slg-server:dev
+  build:
+    context: .
+    dockerfile: ops/docker/Dockerfile.dev
+  restart: unless-stopped
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  networks:
+    - slg-private
+
+services:
+  mysql:
+    image: mysql:8.4.10
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${SLG_MYSQL_DATABASE:-slg}
+      MYSQL_USER: ${SLG_MYSQL_USER:-slg}
+      MYSQL_PASSWORD: ${SLG_MYSQL_PASSWORD:-slg-development-password}
+      MYSQL_ROOT_PASSWORD: ${SLG_MYSQL_ROOT_PASSWORD:-slg-root-development-password}
+      TZ: UTC
+    volumes:
+      - slg-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks:
+      - slg-private
+
+  redis:
+    image: redis:8.2.8-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - slg-private
+
+  gateway:
+    <<: *slg-node
+    hostname: gateway
+    environment:
+      <<: *slg-environment
+      SLG_NODE_BASENAME: slg_gateway
+      SLG_APPS: slg_gateway
+
+  logic-a:
+    <<: *slg-node
+    hostname: logic-a
+    environment:
+      <<: *slg-environment
+      SLG_NODE_BASENAME: slg_logic_a
+      SLG_APPS: slg_account,slg_player
+
+  logic-b:
+    <<: *slg-node
+    hostname: logic-b
+    environment:
+      <<: *slg-environment
+      SLG_NODE_BASENAME: slg_logic_b
+      SLG_APPS: slg_account,slg_player
+
+  world-a:
+    <<: *slg-node
+    hostname: world-a
+    environment:
+      <<: *slg-environment
+      SLG_NODE_BASENAME: slg_world_a
+      SLG_APPS: slg_world
+
+  world-b:
+    <<: *slg-node
+    hostname: world-b
+    environment:
+      <<: *slg-environment
+      SLG_NODE_BASENAME: slg_world_b
+      SLG_APPS: slg_world
+
+  scheduler-a:
+    <<: *slg-node
+    hostname: scheduler-a
+    environment:
+      <<: *slg-environment
+      SLG_NODE_BASENAME: slg_scheduler_a
+      SLG_APPS: slg_scheduler
+
+  scheduler-b:
+    <<: *slg-node
+    hostname: scheduler-b
+    environment:
+      <<: *slg-environment
+      SLG_NODE_BASENAME: slg_scheduler_b
+      SLG_APPS: slg_scheduler
+
+volumes:
+  slg-mysql-data:
+
+networks:
+  slg-private:
+    driver: bridge

@@ -1,0 +1,7 @@
+{application, slg_store, [
+    {description, "SLG authoritative storage adapters"},
+    {vsn, "0.1.0"},
+    {registered, [slg_store_sup]},
+    {mod, {slg_store_app, []}},
+    {applications, [kernel, stdlib, slg_core]}
+]}.

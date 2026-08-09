@@ -1,0 +1,7 @@
+{application, slg_account, [
+    {description, "SLG account and authentication domain"},
+    {vsn, "0.1.0"},
+    {registered, [slg_account_sup]},
+    {mod, {slg_account_app, []}},
+    {applications, [kernel, stdlib, slg_core, slg_store]}
+]}.

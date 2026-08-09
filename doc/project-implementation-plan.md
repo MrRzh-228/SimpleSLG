@@ -1,0 +1,422 @@
+# Erlang/OTP 29 分布式 SLG 服务端实施计划书
+
+## 一、项目目标与交付基线
+
+基于 Erlang/OTP 29 和 rebar3，交付一个可运行、可恢复、可扩展的 SLG 服务端 MVP。架构采用参考文章中的“第三阶段分布式 + 世界地图分区”模式：网关、玩家逻辑、地图分区、持久化任务调度分别部署为独立 BEAM 节点，节点之间通过 Erlang Distribution 通信。[参考架构文章](https://plumephp.com/game-server-in-action-123/)
+
+MVP 必须完成：
+
+- 账号注册、登录、JWT 刷新及单账号顶号。
+- 每账号在每世界创建一个角色，首版提供一个默认世界。
+- 256×256 世界地图，划分为 64 个 32×32 逻辑分区。
+- 玩家部队四方向 A* 行军，支持跨分区到达。
+- 主城建筑升级及世界地图要塞建造。
+- 木材、石料、铁矿、粮食四种资源的离线产出。
+- 建筑、行军等持久化异步任务的宕机恢复。
+- MySQL 权威持久化、Redis 加速、ETS 节点本地缓存。
+- 单机多节点 Docker Compose 部署，目标支撑 1,000 在线、200 指令/秒和 100,000 个未完成任务。
+
+不纳入 MVP：战斗、征兵、武将、联盟、聊天、领地扩张战、赛季、跨服、动态扩缩容、Kubernetes 和正式跨机房部署。
+
+## 二、技术架构与接口设计
+
+### 2.1 工程和运行单元
+
+采用 rebar3 umbrella 工程，所有编译、测试、发布均通过 rebar3 执行。
+
+应用职责：
+
+| OTP Application | 职责 |
+|---|---|
+| `slg_core` | 公共类型、ID、时间、配置、错误、跨节点调用封装 |
+| `slg_protocol` | Protobuf 定义、gpb 生成代码、协议编解码 |
+| `slg_gateway` | Cowboy HTTP/WS、鉴权、限流、连接与顶号管理 |
+| `slg_account` | 账号、密码、JWT、刷新令牌、注册流程 |
+| `slg_player` | 在线角色进程、资源、城市建筑、部队状态 |
+| `slg_world` | 地图分区、地块、世界建筑、寻路、跨分区行军 |
+| `slg_scheduler` | MySQL 权威任务、Redis ZSet、任务领取与执行 |
+| `slg_store` | MySQL/Redis 连接、事务、迁移、Repository、Outbox |
+
+生成以下 relx release：
+
+- `slg_gateway_release`
+- `slg_logic_release`
+- `slg_world_release`
+- `slg_scheduler_release`
+- `slg_all_release`，仅用于本地开发和单节点冒烟测试
+
+验收环境固定运行：1 个 gateway、2 个 logic、2 个 world、2 个 scheduler、1 个 MySQL、1 个 Redis。节点在私有 Compose 网络内通过固定 EPMD 和 distribution 端口通信，共享 Cookie Secret。
+
+节点发现使用静态/DNS seed 与 OTP `pg`。`pg` 只负责临时服务成员发现，不保存分区归属等权威状态，因为其成员关系本身不持久化。[OTP 29 pg 文档](https://www.erlang.org/docs/29/apps/kernel/pg.html)
+
+### 2.2 技术栈
+
+锁定以下初始依赖，并提交 `rebar.lock`：
+
+- Erlang/OTP 29、rebar3 3.27+
+- Cowboy 2.18.0：[Hex](https://hex.pm/packages/cowboy)
+- gpb 5.0.0：[Hex](https://hex.pm/packages/gpb)
+- mysql-otp 1.9.0：[Hex](https://hex.pm/packages/mysql)
+- eredis 1.7.1：[Hex](https://hex.pm/packages/eredis)
+- JOSE 1.11.12：[Hex](https://hex.pm/packages/jose)
+- bcrypt 1.2.2：[Hex](https://hex.pm/packages/bcrypt)
+- Prometheus 6.1.2：[Hex](https://hex.pm/packages/prometheus)
+- PropEr 1.5.0，仅测试环境：[Hex](https://hex.pm/packages/proper)
+- JSON 使用 OTP 29 内置 `json` 模块：[官方文档](https://www.erlang.org/doc/apps/stdlib/json.html)
+- MySQL 8.4.10 LTS：[官方发行说明](https://dev.mysql.com/doc/relnotes/mysql/8.4/en/)
+- Redis 8.2.8，使用官方镜像并在正式商用前完成许可证审核：[版本支持策略](https://redis.io/docs/latest/operate/oss_and_stack/install/version-mgmt/)
+
+每类服务默认维护 8 个 MySQL 连接、4 个 Redis 连接，均由 supervisor 管理并允许配置覆盖。
+
+### 2.3 进程与数据流
+
+每个在线角色对应一个受监督的 `gen_server`：
+
+```text
+HTTP/WS Gateway
+      │
+      ├── rendezvous hash(player_id) ──> Logic Node / Player Process
+      │
+      └── coordinate route ────────────> World Partition Process
+                                              │
+                                      Scheduler / Persistent Task
+                                              │
+                                      MySQL + Redis ZSet
+```
+
+核心规则：
+
+- MySQL 是账号、角色、地块、建筑、行军和任务的唯一权威数据源。
+- Redis 只保存令牌缓存、路由缓存、分布式互斥辅助信息和任务 ZSet。
+- ETS 只保存连接、进程定位和热点只读数据，节点重启后必须能够重建。
+- 在线角色进程恢复时从 MySQL 加载快照，并执行一次资源惰性结算。
+- 玩家路由使用 rendezvous hashing；逻辑节点宕机后，角色可在另一节点恢复。
+- 关键写操作均携带 `command_id`，任务执行携带 `task_id`，数据库唯一约束保证幂等。
+- 事务内业务变更同时写入 `outbox_events`；MVP 不引入 Kafka，但保留未来消息总线适配边界。
+
+### 2.4 地图分区与租约
+
+地图坐标范围为 `0..255`，分区坐标计算：
+
+```erlang
+PartitionX = X div 32,
+PartitionY = Y div 32,
+PartitionId = {WorldId, PartitionX, PartitionY}.
+```
+
+每个分区由独立 `gen_server` 管理。分区所有权保存在 MySQL：
+
+- `owner_node_id`
+- `epoch`
+- `lease_until`
+- `version`
+
+租约策略：
+
+- 每 5 秒续约一次，租期 15 秒。
+- 领取和续约均使用 MySQL 数据库时间。
+- 新所有者原子领取租约时递增 `epoch`。
+- 所有地块写操作必须携带当前 `epoch`。
+- 失去租约或无法在到期前完成续约时，分区立即停止接受写操作。
+- Redis 缓存分区路由；遇到 `not_owner` 时刷新路由并以原 `command_id` 重试一次。
+- 旧所有者即使恢复，也会因 epoch 过期而被数据库拒绝写入。
+
+初始地图使用确定性种子生成：
+
+- 平原：移动成本 1。
+- 森林：移动成本 2。
+- 山地、水域：不可通行。
+- 每个角色出生时获得以主城为中心的 3×3 初始领地。
+- 世界建筑首版只有 `fort`，只能建在己方、空闲、可通行地块。
+
+### 2.5 行军与建筑
+
+部队行军：
+
+- 使用四方向 A*，设定最大搜索节点数和最大路径长度，超限返回 `path_too_complex`。
+- 发起行军时验证部队空闲、起点归属、目标可通行，并持久化完整路径、开始时间、到达时间和配置版本。
+- 客户端根据路径与时间自行插值；服务端不逐格创建定时器。
+- 到达由持久化任务触发。
+- 跨分区到达使用“目标分区幂等接收—源分区确认完成”协议；重复执行不会产生两支部队。
+- MVP 行军不触发战斗、占领或中途拦截。
+
+城市建筑：
+
+- 主城包含木材场、采石场、炼铁场、农田和仓库固定槽位。
+- 出生时均为 1 级；MVP 支持升级，不支持拆除和自由摆放。
+- 每座城市只有一个建造队列。
+- 升级开始时结算资源、检查并扣费，然后创建持久化任务。
+- 完成时更新建筑等级、产量或容量，并再次结算资源，避免新旧产量区间混淆。
+
+世界要塞：
+
+- 只能建在初始领地内的己方空地。
+- 同一地块具有唯一占用约束。
+- 建造开始扣费并创建任务；完成后生成 `world_building`。
+- 并发请求和任务重放必须只产生一个要塞。
+
+### 2.6 资源模型
+
+资源均使用整数单位，禁止浮点累计。每种资源保存：
+
+- `amount`
+- `capacity`
+- `rate_per_second`
+- `settled_at`
+- `version`
+
+惰性结算公式：
+
+```text
+new_amount = min(capacity,
+                 amount + rate_per_second × elapsed_seconds)
+```
+
+资源消费、产量变化、容量变化、登录加载、查询快照前必须先结算。写入采用事务和乐观版本检查，资源不足返回确定性业务错误。
+
+数值配置使用随 release 发布的版本化 JSON，在节点启动时完成 Schema 和语义校验，随后写入 `persistent_term`。配置变更需要重启节点，MVP 不实现热更新。
+
+### 2.7 HTTP 与 WebSocket 接口
+
+HTTP 使用 JSON：
+
+| 方法 | 路径 | 行为 |
+|---|---|---|
+| POST | `/v1/accounts/register` | 创建账号、默认世界角色及初始化注册 Saga |
+| POST | `/v1/sessions` | 密码登录，返回访问令牌、刷新令牌和角色摘要 |
+| POST | `/v1/sessions/refresh` | 轮换刷新令牌 |
+| DELETE | `/v1/sessions/current` | 注销并撤销刷新令牌 |
+| GET | `/v1/registrations/{id}` | 查询异常中断后的注册初始化状态 |
+| GET | `/health/live` | 进程存活检查 |
+| GET | `/health/ready` | MySQL、Redis、集群依赖就绪检查 |
+| GET | `/metrics` | Prometheus 指标 |
+
+注册接口要求 `Idempotency-Key`。注册使用持久化 Saga：账号创建、出生地预留、角色/城市/资源初始化分别可重试；重复请求返回同一结果。
+
+认证策略：
+
+- bcrypt 默认 cost 12，第一周在目标 Linux 镜像内进行耗时基准测试。
+- Access JWT 有效期 15 分钟。
+- Refresh Token 为 256 位随机不透明值，有效期 30 天。
+- 数据库只保存 Refresh Token 的 SHA-256 摘要。
+- 每次刷新均撤销旧令牌并签发新令牌。
+- 同一角色新的 WebSocket 认证成功后，旧连接收到 `SessionReplaced` 并关闭。
+
+WebSocket 地址为 `/v1/game/ws`，只接受二进制 Protobuf。连接建立后 5 秒内必须发送认证帧，令牌不得放入 URL 查询参数。
+
+公共协议：
+
+```protobuf
+message ClientEnvelope {
+  uint32 protocol_version = 1;
+  string command_id = 2;
+  uint64 sequence = 3;
+  oneof payload { ... }
+}
+
+message ServerEnvelope {
+  uint32 protocol_version = 1;
+  string correlation_id = 2;
+  uint64 sequence = 3;
+  Error error = 4;
+  oneof payload { ... }
+}
+```
+
+首版命令：
+
+- `Authenticate`
+- `GetPlayerSnapshot`
+- `GetMapView`
+- `StartMarch`
+- `StartCityBuild`
+- `StartWorldBuild`
+- `GetTaskStatus`
+
+首版事件：
+
+- `ResourceChanged`
+- `BuildingChanged`
+- `MarchChanged`
+- `TileChanged`
+- `TaskChanged`
+- `SessionReplaced`
+
+错误类别固定为：`validation`、`unauthenticated`、`forbidden`、`conflict`、`not_owner`、`retryable`、`internal`。
+
+### 2.8 数据模型
+
+MySQL 使用 `BIGINT UNSIGNED` 实体 ID、UTC `DATETIME(6)`、显式 `version` 字段和 InnoDB。
+
+主要表：
+
+- `accounts`
+- `refresh_tokens`
+- `worlds`
+- `players`
+- `registration_sagas`
+- `cities`
+- `player_resources`
+- `city_buildings`
+- `troops`
+- `marches`
+- `tiles`
+- `world_buildings`
+- `partition_leases`
+- `tasks`
+- `processed_commands`
+- `outbox_events`
+- `schema_migrations`
+
+关键约束：
+
+- `players(account_id, world_id)` 唯一。
+- 角色名称按世界标准化后唯一。
+- `tiles(world_id, x, y)` 唯一。
+- `world_buildings(world_id, x, y)` 唯一。
+- `processed_commands(actor_id, command_id)` 唯一。
+- 任务包含状态、截止时间、领取者、领取租约、重试次数、JSON payload 和 `payload_version`。
+
+迁移由 `slg_store` 提供的 rebar3/启动前命令执行，使用 MySQL advisory lock 和 `schema_migrations`。业务节点不得并发自动迁移数据库。
+
+### 2.9 持久化调度器
+
+MySQL `tasks` 是任务权威数据；Redis Sorted Set 以 `deadline` 为 score，仅作为到期扫描加速器。
+
+任务状态机：
+
+```text
+pending -> running -> succeeded
+                    -> pending（可重试）
+                    -> failed（达到上限）
+```
+
+执行规则：
+
+- 调度精度为 1 秒。
+- 调度器从 Redis 取候选任务，再通过 MySQL 原子领取租约。
+- Redis 丢失时，按 MySQL 到期时间窗口重建 ZSet。
+- 调度器在业务提交前后宕机，恢复后允许重复执行，但业务效果必须幂等。
+- 重试采用有上限的指数退避，最多 10 次；超过后进入 `failed` 并产生告警。
+- 任务积压、最老到期延迟和失败量必须暴露为指标。
+
+## 三、实施阶段与工期
+
+按一名开发者安排 14 周计划，额外保留 2 周风险缓冲，不用于新增功能。
+
+| 周期 | 交付内容 | 完成门槛 |
+|---|---|---|
+| 第 1 周 | rebar3 umbrella、OTP 应用骨架、依赖兼容性验证、Compose、ADR | OTP 29 下 compile、release、节点互联成功 |
+| 第 2–3 周 | 配置系统、MySQL/Redis 连接、迁移器、Repository、Outbox、日志指标基础 | 数据库迁移和故障重连 CT 通过 |
+| 第 4 周 | Cowboy HTTP/WS、Protobuf envelope、JWT/bcrypt、刷新令牌 | 注册登录接口和二进制 WS 认证通过 |
+| 第 5 周 | 注册 Saga、角色进程、角色恢复、顶号、角色快照 | 中途宕机后可继续完成注册 |
+| 第 6 周 | 四资源模型、离线结算、容量和产量配置 | 时钟边界、重复加载、资源不足测试通过 |
+| 第 7 周 | MySQL 任务表、Redis ZSet、任务领取、重试恢复 | Redis 清空及 scheduler 重启不丢任务 |
+| 第 8 周 | 城市建筑队列、资源扣费、建筑完成任务 | 重复命令和重复完成不重复扣费/升级 |
+| 第 9 周 | 地图生成、64 分区、视野查询、分区进程 | 坐标路由和边界查询全部通过 |
+| 第 10 周 | MySQL 分区租约、epoch fencing、路由缓存 | 双节点争抢时只有一个合法写入者 |
+| 第 11 周 | 世界要塞、地块占用与完成任务 | 并发建造只产生一个建筑 |
+| 第 12 周 | A*、单分区行军、跨分区到达协议 | 重放和节点故障下部队只到达一次 |
+| 第 13 周 | 分布式故障 CT、性能压测、邮箱和慢任务治理 | 达到容量及恢复指标 |
+| 第 14 周 | relx release、Docker 镜像、运维手册、接口文档、验收报告 | 全量质量门禁和 Compose 冒烟通过 |
+| 第 15–16 周 | 依赖、NIF、性能或分布式缺陷缓冲 | 不扩大 MVP 范围 |
+
+## 四、测试、验收与交付
+
+### 4.1 自动化测试
+
+EUnit：
+
+- 坐标与分区换算。
+- A* 地形成本、不可达和搜索上限。
+- 资源惰性结算与容量截断。
+- 配置校验。
+- 建筑、行军、任务状态机。
+- Token、协议和错误映射。
+
+Common Test 单节点：
+
+- 数据库迁移、回滚和重复执行。
+- 注册、登录、刷新、注销和顶号。
+- 注册 Saga 中断恢复。
+- 角色进程退出后的状态恢复。
+- 离线资源结算。
+- 城市建筑及世界要塞建造。
+- Redis 清空后的任务与路由恢复。
+
+Common Test 分布式：
+
+- world owner 宕机后另一节点领取分区。
+- 旧 epoch 写入被拒绝。
+- scheduler 在领取前、业务提交前、提交后宕机。
+- 相同 `command_id` 和 `task_id` 重放。
+- 跨分区行军的 exactly-once 业务效果。
+- logic 节点退出后角色在另一节点恢复。
+- Redis 暂停、清空、恢复期间 MySQL 状态不丢失。
+
+质量门禁使用 rebar3 官方命令体系：[rebar3 Commands](https://rebar3.org/docs/commands/)
+
+```text
+rebar3 compile
+rebar3 eunit
+rebar3 ct
+rebar3 xref
+rebar3 dialyzer
+rebar3 as prod release -n slg_all_release
+git diff --check
+```
+
+### 4.2 性能验收
+
+使用 30 分钟稳定性压测：
+
+- 1,000 个并发 WebSocket。
+- 200 条游戏指令/秒。
+- 100,000 个未完成任务。
+- 普通指令服务端响应 p95 ≤ 250ms，p99 ≤ 500ms。
+- 到期任务执行延迟 p95 ≤ 1 秒，p99 ≤ 3 秒。
+- 排除客户端非法请求后的服务端错误率低于 0.1%。
+- 玩家进程邮箱和调度队列无持续无界增长。
+- 节点重启、Redis 清空和任务重放不产生资源、建筑、部队重复效果。
+
+### 4.3 可观测性与运维
+
+结构化日志统一包含：
+
+- `correlation_id`
+- `command_id`
+- `task_id`
+- `player_id`
+- `world_id`
+- `partition_id`
+- `epoch`
+- `node_id`
+
+Prometheus 至少输出：
+
+- 在线 WS 和在线角色进程数。
+- 指令延迟、错误类别、邮箱长度。
+- MySQL/Redis 延迟、错误和连接状态。
+- 分区 owner、epoch、租约剩余时间和续约失败。
+- 任务积压、到期延迟、重试和最终失败。
+- A* 搜索节点数和失败原因。
+
+交付物包括：
+
+- 可复现的 rebar3 工程及 `rebar.lock`。
+- 数据库迁移和种子数据。
+- Protobuf 协议及兼容规则。
+- Docker Compose 和 relx releases。
+- HTTP/WS 接口说明。
+- 架构决策记录、故障恢复手册、压测与验收报告。
+
+## 五、约束、风险与默认决策
+
+- 首版只部署在单台主机的私有容器网络，节点间使用 Cookie 鉴权，不启用 distribution TLS；一旦跨物理主机或暴露分布端口，必须先切换 `inet_tls_dist`。[OTP TLS Distribution](https://www.erlang.org/doc/apps/ssl/ssl_distribution.html)
+- 数据库和服务器统一使用 UTC；租约判断使用 MySQL 时间，避免节点时钟漂移产生双 owner。
+- `bcrypt` 包含 NIF，第一周必须在最终 Linux 基础镜像中验证 OTP 29 兼容性；Windows 仅作为开发环境。
+- gpb 生成代码必须纳入构建流程，不手工修改生成文件；协议字段只能追加，禁止复用已发布字段编号。
+- A* 必须设置搜索上限；未来大地图或远距离行军可替换为分层寻路，但不进入 MVP。
+- Redis 许可证需在商用发布前由项目方审核；Redis 不合规时只能替换缓存适配器，不改变 MySQL 权威模型。
+- 任何 Redis、ETS、单个业务节点或 scheduler 节点丢失都不得导致权威业务数据丢失。
+- 计划完成标准是上述功能、恢复和容量指标全部通过；战斗、联盟、赛季等功能不得挤占第 15–16 周缓冲期。

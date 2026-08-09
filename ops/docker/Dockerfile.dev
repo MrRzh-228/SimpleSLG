@@ -1,0 +1,16 @@
+FROM erlang:29-alpine
+
+RUN apk add --no-cache bsd-compat-headers build-base git openssl-dev
+
+WORKDIR /opt/slg
+
+COPY rebar.config ./
+COPY rebar.lock ./
+COPY config ./config
+COPY apps ./apps
+COPY ops/docker/entrypoint.sh /usr/local/bin/slg-entrypoint
+
+RUN chmod +x /usr/local/bin/slg-entrypoint \
+    && rebar3 compile
+
+ENTRYPOINT ["/usr/local/bin/slg-entrypoint"]

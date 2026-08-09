@@ -1,0 +1,4 @@
+interface:
+  display_name: "SLG 分布式验证"
+  short_description: "设计并执行 MMO-SLG 多节点一致性、故障恢复与任务幂等验证"
+  default_prompt: "使用 $slg-distributed-verification 验证地图分区、任务幂等和节点故障接管。"

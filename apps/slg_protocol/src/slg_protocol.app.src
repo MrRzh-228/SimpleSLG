@@ -1,0 +1,7 @@
+{application, slg_protocol, [
+    {description, "SLG HTTP and Protobuf contracts"},
+    {vsn, "0.1.0"},
+    {registered, [slg_protocol_sup]},
+    {mod, {slg_protocol_app, []}},
+    {applications, [kernel, stdlib, slg_core]}
+]}.
