@@ -66,6 +66,7 @@ valid_event() -> #{
     aggregate_type => <<"player">>,
     aggregate_id => 1,
     event_type => <<"player.created">>,
+    correlation_id => <<"unit-test-correlation">>,
     payload => #{<<"player_id">> => 1},
     payload_version => 1
 }.

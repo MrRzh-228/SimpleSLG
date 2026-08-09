@@ -11,6 +11,8 @@ x-slg-environment: &slg-environment
   SLG_REDIS_PORT: "6379"
   SLG_MYSQL_POOL_SIZE: "4"
   SLG_REDIS_POOL_SIZE: "2"
+  SLG_JWT_SECRET: ${SLG_JWT_SECRET:-replace-this-development-jwt-secret-minimum-32-bytes}
+  SLG_BCRYPT_LOG_ROUNDS: ${SLG_BCRYPT_LOG_ROUNDS:-12}
 
 x-slg-node: &slg-node
   image: slg-server:dev
@@ -64,6 +66,10 @@ services:
       <<: *slg-environment
       SLG_NODE_BASENAME: slg_gateway
       SLG_APPS: slg_gateway
+      SLG_HTTP_BIND: ${SLG_HTTP_BIND:-0.0.0.0}
+      SLG_HTTP_PORT: "8080"
+    ports:
+      - "127.0.0.1:8080:8080"
 
   logic-a:
     <<: *slg-node

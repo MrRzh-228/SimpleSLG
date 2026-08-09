@@ -8,14 +8,16 @@ enqueue(Tx, Event) ->
         ok ->
             Payload = iolist_to_binary(json:encode(maps:get(payload, Event))),
             Sql = <<"INSERT INTO outbox_events "
-                "(event_id, aggregate_type, aggregate_id, event_type, payload, payload_version, "
-                "occurred_at, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), "
+                "(event_id, aggregate_type, aggregate_id, event_type, correlation_id, payload, "
+                "payload_version, occurred_at, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?, ?, "
+                "UTC_TIMESTAMP(6), "
                 "UTC_TIMESTAMP(6))">>,
             Params = [
                 maps:get(event_id, Event),
                 maps:get(aggregate_type, Event),
                 maps:get(aggregate_id, Event),
                 maps:get(event_type, Event),
+                maps:get(correlation_id, Event),
                 Payload,
                 maps:get(payload_version, Event)
             ],
@@ -34,6 +36,7 @@ validate(Event) when is_map(Event) ->
         {aggregate_type, fun valid_name/1},
         {aggregate_id, fun(Value) -> is_integer(Value) andalso Value > 0 end},
         {event_type, fun valid_name/1},
+        {correlation_id, fun valid_correlation_id/1},
         {payload, fun is_map/1},
         {payload_version, fun(Value) -> is_integer(Value) andalso Value > 0 end}
     ],
@@ -47,3 +50,8 @@ valid_identifier(Value) -> is_binary(Value) andalso byte_size(Value) > 0 andalso
 
 -spec valid_name(term()) -> boolean().
 valid_name(Value) -> is_binary(Value) andalso byte_size(Value) > 0 andalso byte_size(Value) =< 128.
+
+-spec valid_correlation_id(term()) -> boolean().
+valid_correlation_id(Value) ->
+    is_binary(Value) andalso byte_size(Value) > 0 andalso byte_size(Value) =< 64 andalso
+        re:run(Value, <<"^[A-Za-z0-9._:-]+$">>, [{capture, none}]) =:= match.

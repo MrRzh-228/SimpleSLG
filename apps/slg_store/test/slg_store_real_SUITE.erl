@@ -32,7 +32,7 @@ migration_and_outbox(_Config) ->
     {ok, _Columns, [[MigrationCount]]} = slg_store_api:query(
         <<"SELECT COUNT(*) FROM schema_migrations">>, []
     ),
-    true = MigrationCount >= 2,
+    true = MigrationCount >= 6,
     EventId = unique_id("outbox"),
     Event = event(EventId),
     {ok, ok} = slg_store_api:transaction(fun(Tx) ->
@@ -201,7 +201,8 @@ event(EventId) -> #{
     aggregate_id => 1,
     event_type => <<"player.resource.changed">>,
     payload => #{<<"wood">> => 100},
-    payload_version => 1
+    payload_version => 1,
+    correlation_id => unique_id("correlation")
 }.
 
 -spec unique_id(string()) -> binary().

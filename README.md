@@ -1,6 +1,6 @@
 # SLG Server
 
-基于 Erlang/OTP 29 与 rebar3 的分布式 SLG 服务端。当前代码完成项目计划中的第一阶段：OTP application 边界、监督树、release 配置和单机多节点开发拓扑。
+基于 Erlang/OTP 29 与 rebar3 的分布式 SLG 服务端。当前代码已完成项目计划第 1～4 周：OTP application 边界、监督树、数据访问基础、Cowboy Gateway、Protobuf 协议，以及账号注册、登录和令牌刷新。
 
 ## 环境要求
 
@@ -58,4 +58,4 @@ docker compose down
 - `doc/adr/`：架构决策记录。
 - `doc/project-implementation-plan.md`：完整项目实施计划书。
 
-第一阶段不会连接 MySQL/Redis、启动 HTTP 监听或实现游戏功能；这些能力按实施计划后续阶段逐步交付。
+Gateway 默认监听 `127.0.0.1:8080`；认证接口和二进制 WebSocket 协议见 `doc/stage-4-auth-gateway.md`。角色、资源、建筑、地图和行军能力继续按实施计划后续阶段交付。

@@ -1,6 +1,97 @@
 -module(slg_protocol_api).
 
--export([health/0]).
+-export([health/0, encode_envelope/1, decode_envelope/1,
+    encode_payload/2, decode_payload/2, message_type/1]).
+
+-define(SCHEMA_VERSION, 1).
+-define(MAX_FRAME_BYTES, 65536).
 
 -spec health() -> map().
 health() -> (slg_core_api:health())#{application => slg_protocol}.
+
+-spec encode_envelope(map()) -> {ok, binary()} | {error, map()}.
+encode_envelope(Envelope0) when is_map(Envelope0) ->
+    Envelope = maps:merge(#{schema_version => ?SCHEMA_VERSION, correlation_id => <<>>,
+        command_id => <<>>, actor_id => 0, payload => <<>>, sent_at_ms => 0}, Envelope0),
+    case valid_envelope(Envelope) of
+        true ->
+            try slg_protocol_v1_pb:encode_msg(Envelope, 'Envelope') of
+                Binary when byte_size(Binary) =< ?MAX_FRAME_BYTES -> {ok, Binary};
+                _ -> failure(frame_too_large)
+            catch
+                _:_ -> failure(invalid_envelope)
+            end;
+        false -> failure(invalid_envelope)
+    end;
+encode_envelope(_Envelope) -> failure(invalid_envelope).
+
+-spec decode_envelope(binary()) -> {ok, map()} | {error, map()}.
+decode_envelope(Binary) when is_binary(Binary), byte_size(Binary) =< ?MAX_FRAME_BYTES ->
+    try slg_protocol_v1_pb:decode_msg(Binary, 'Envelope') of
+        Envelope0 ->
+            Envelope = maps:merge(#{schema_version => 0, message_type => <<>>,
+                correlation_id => <<>>, command_id => <<>>, actor_id => 0,
+                payload => <<>>, sent_at_ms => 0}, Envelope0),
+            case valid_envelope(Envelope) of
+                true -> {ok, Envelope};
+                false -> failure(unsupported_or_invalid_envelope)
+            end
+    catch
+        _:_ -> failure(invalid_protobuf)
+    end;
+decode_envelope(_Binary) -> failure(frame_too_large).
+
+-spec encode_payload(atom(), map()) -> {ok, binary()} | {error, map()}.
+encode_payload(Type, Payload) when is_map(Payload) ->
+    with_message(Type, fun(Message) ->
+        try slg_protocol_v1_pb:encode_msg(Payload, Message) of
+            Binary when byte_size(Binary) =< ?MAX_FRAME_BYTES -> {ok, Binary};
+            _ -> failure(payload_too_large)
+        catch
+            _:_ -> failure(invalid_payload)
+        end
+    end);
+encode_payload(_Type, _Payload) -> failure(invalid_payload).
+
+-spec decode_payload(atom(), binary()) -> {ok, map()} | {error, map()}.
+decode_payload(Type, Binary) when is_binary(Binary), byte_size(Binary) =< ?MAX_FRAME_BYTES ->
+    with_message(Type, fun(Message) ->
+        try {ok, slg_protocol_v1_pb:decode_msg(Binary, Message)}
+        catch _:_ -> failure(invalid_payload)
+        end
+    end);
+decode_payload(_Type, _Binary) -> failure(payload_too_large).
+
+-spec message_type(atom()) -> binary().
+message_type(ws_auth_request) -> <<"ws.auth.request.v1">>;
+message_type(ws_auth_response) -> <<"ws.auth.response.v1">>;
+message_type(ping_request) -> <<"ping.request.v1">>;
+message_type(pong_response) -> <<"pong.response.v1">>;
+message_type(error_response) -> <<"error.response.v1">>.
+
+-spec with_message(atom(), fun((atom()) -> term())) -> term().
+with_message(ws_auth_request, Fun) -> Fun('WsAuthRequest');
+with_message(ws_auth_response, Fun) -> Fun('WsAuthResponse');
+with_message(ping_request, Fun) -> Fun('PingRequest');
+with_message(pong_response, Fun) -> Fun('PongResponse');
+with_message(error_response, Fun) -> Fun('ErrorResponse');
+with_message(_Type, _Fun) -> failure(unknown_message_type).
+
+-spec valid_envelope(map()) -> boolean().
+valid_envelope(#{schema_version := ?SCHEMA_VERSION, message_type := MessageType,
+        correlation_id := CorrelationId, command_id := CommandId, actor_id := ActorId,
+        payload := Payload, sent_at_ms := SentAt}) ->
+    valid_binary(MessageType, 1, 128) andalso
+    valid_binary(CorrelationId, 0, 64) andalso
+    valid_binary(CommandId, 0, 64) andalso
+    is_integer(ActorId) andalso ActorId >= 0 andalso
+    is_binary(Payload) andalso byte_size(Payload) =< ?MAX_FRAME_BYTES andalso
+    is_integer(SentAt) andalso SentAt >= 0;
+valid_envelope(_Envelope) -> false.
+
+-spec valid_binary(term(), non_neg_integer(), pos_integer()) -> boolean().
+valid_binary(Value, Min, Max) ->
+    is_binary(Value) andalso byte_size(Value) >= Min andalso byte_size(Value) =< Max.
+
+-spec failure(atom()) -> {error, map()}.
+failure(Code) -> {error, #{class => validation, code => Code, retryable => false}}.

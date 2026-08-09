@@ -1,0 +1,259 @@
+-module(slg_account_repository).
+
+-export([register/5, find_credentials/1, create_refresh/2, rotate_refresh/5]).
+
+-spec register(binary(), binary(), binary(), binary(), binary()) ->
+    {ok, map()} | {error, map()}.
+register(CommandId, CorrelationId, RequestHash, AccountName, PasswordHash) ->
+    case slg_store_api:transaction(fun(Tx) ->
+            register_tx(Tx, CommandId, CorrelationId, RequestHash,
+                AccountName, PasswordHash)
+        end) of
+        {ok, AccountId} -> {ok, #{account_id => AccountId, account_name => AccountName}};
+        {error, #{class := StoreClass} = StoreError}
+                when StoreClass =:= unavailable; StoreClass =:= busy;
+                    StoreClass =:= concurrency; StoreClass =:= constraint;
+                    StoreClass =:= query_failed ->
+            {error, slg_account_error:from_store(StoreError)};
+        {error, #{code := _} = DomainError} -> {error, DomainError};
+        {error, _Reason} -> {error, slg_account_error:new(internal, registration_failed)}
+    end.
+
+-spec find_credentials(binary()) -> {ok, not_found | map()} | {error, map()}.
+find_credentials(AccountName) ->
+    Sql = <<"SELECT id, password_hash, status FROM accounts WHERE account_name = ? LIMIT 1">>,
+    case slg_store_api:query(Sql, [AccountName]) of
+        {ok, _Columns, []} -> {ok, not_found};
+        {ok, _Columns, [[AccountId, PasswordHash, Status]]} ->
+            {ok, #{account_id => AccountId, password_hash => to_binary(PasswordHash), status => Status}};
+        {error, Reason} -> {error, slg_account_error:from_store(Reason)};
+        _ -> {error, slg_account_error:new(internal, account_lookup_failed)}
+    end.
+
+-spec create_refresh(pos_integer(), binary()) -> ok | {error, map()}.
+create_refresh(AccountId, TokenHash) ->
+    Sql = <<"INSERT INTO refresh_tokens (token_hash, account_id, expires_at) "
+        "VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND))">>,
+    Params = [TokenHash, AccountId, slg_account_config:refresh_token_ttl_seconds()],
+    case slg_store_api:query(Sql, Params) of
+        ok -> ok;
+        {error, Reason} -> {error, slg_account_error:from_store(Reason)};
+        _ -> {error, slg_account_error:new(internal, refresh_token_create_failed)}
+    end.
+
+-spec rotate_refresh(binary(), binary(), binary(), binary(), non_neg_integer()) ->
+    {ok, pos_integer(), non_neg_integer()} | {error, map()}.
+rotate_refresh(CommandId, RequestHash, CurrentHash, ReplacementHash, ProposedIssuedAt) ->
+    case slg_store_api:transaction(fun(Tx) ->
+            rotate_refresh_tx(Tx, CommandId, RequestHash, CurrentHash,
+                ReplacementHash, ProposedIssuedAt)
+        end) of
+        {ok, {AccountId, IssuedAt}} -> {ok, AccountId, IssuedAt};
+        {error, #{class := StoreClass} = StoreError}
+                when StoreClass =:= unavailable; StoreClass =:= busy;
+                    StoreClass =:= concurrency; StoreClass =:= constraint;
+                    StoreClass =:= query_failed ->
+            {error, slg_account_error:from_store(StoreError)};
+        {error, #{code := _} = DomainError} -> {error, DomainError};
+        {error, _Reason} -> {error, slg_account_error:new(internal, refresh_failed)}
+    end.
+
+-spec register_tx(slg_store_api:tx(), binary(), binary(), binary(), binary(), binary()) ->
+    {ok, pos_integer()} | {error, term()}.
+register_tx(Tx, CommandId, CorrelationId, RequestHash, AccountName, PasswordHash) ->
+    InsertCommand = <<"INSERT INTO processed_commands "
+        "(command_id, command_type, request_hash, expires_at) "
+        "VALUES (?, 'account.register', ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 7 DAY)) "
+        "ON DUPLICATE KEY UPDATE command_id = VALUES(command_id)">>,
+    case slg_store_api:query(Tx, InsertCommand, [CommandId, RequestHash]) of
+        ok -> resolve_registration(Tx, CommandId, CorrelationId, RequestHash,
+            AccountName, PasswordHash);
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec resolve_registration(slg_store_api:tx(), binary(), binary(), binary(), binary(), binary()) ->
+    {ok, pos_integer()} | {error, term()}.
+resolve_registration(Tx, CommandId, CorrelationId, RequestHash, AccountName, PasswordHash) ->
+    Sql = <<"SELECT command_type, request_hash, CAST(result_payload AS CHAR) "
+        "FROM processed_commands WHERE command_id = ? FOR UPDATE">>,
+    case slg_store_api:query(Tx, Sql, [CommandId]) of
+        {ok, _Columns, [[<<"account.register">>, RequestHash, Result]]} ->
+            case nullish(Result) of
+                true -> create_account(Tx, CommandId, CorrelationId,
+                    AccountName, PasswordHash);
+                false -> existing_account_id(Result)
+            end;
+        {ok, _Columns, [_Other]} ->
+            {error, slg_account_error:new(conflict, command_id_reused)};
+        {error, Reason} -> {error, Reason};
+        _ -> {error, slg_account_error:new(internal, command_resolution_failed)}
+    end.
+
+-spec create_account(slg_store_api:tx(), binary(), binary(), binary(), binary()) ->
+    {ok, pos_integer()} | {error, term()}.
+create_account(Tx, CommandId, CorrelationId, AccountName, PasswordHash) ->
+    case slg_store_api:query(Tx,
+            <<"INSERT INTO accounts (account_name, password_hash) VALUES (?, ?)">>,
+            [AccountName, PasswordHash]) of
+        ok ->
+            case slg_store_api:query(Tx, <<"SELECT LAST_INSERT_ID()">>, []) of
+                {ok, _Columns, [[AccountId]]} ->
+                    finish_registration(Tx, CommandId, CorrelationId,
+                        AccountId, AccountName);
+                {error, Reason} -> {error, Reason};
+                _ -> {error, slg_account_error:new(internal, account_id_missing)}
+            end;
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec finish_registration(slg_store_api:tx(), binary(), binary(), pos_integer(), binary()) ->
+    {ok, pos_integer()} | {error, term()}.
+finish_registration(Tx, CommandId, CorrelationId, AccountId, AccountName) ->
+    Payload = iolist_to_binary(json:encode(#{account_id => AccountId})),
+    case slg_store_api:query(Tx,
+            <<"UPDATE processed_commands SET owner_id = ?, result_payload = ?, "
+                "processed_at = UTC_TIMESTAMP(6) WHERE command_id = ?">>,
+            [AccountId, Payload, CommandId]) of
+        ok ->
+            Event = #{event_id => event_id(), aggregate_type => <<"account">>,
+                aggregate_id => AccountId, event_type => <<"account.registered">>,
+                correlation_id => CorrelationId,
+                payload => #{account_id => AccountId, account_name => AccountName},
+                payload_version => 1},
+            case slg_store_api:enqueue_outbox(Tx, Event) of
+                ok -> {ok, AccountId};
+                {error, Reason} -> {error, Reason}
+            end;
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec existing_account_id(binary()) -> {ok, pos_integer()} | {error, map()}.
+existing_account_id(Json) ->
+    try json:decode(Json) of
+        #{<<"account_id">> := AccountId} when is_integer(AccountId), AccountId > 0 -> {ok, AccountId};
+        _ -> {error, slg_account_error:new(internal, invalid_command_result)}
+    catch
+        _:_ -> {error, slg_account_error:new(internal, invalid_command_result)}
+    end.
+
+-spec rotate_refresh_tx(slg_store_api:tx(), binary(), binary(), binary(), binary(),
+    non_neg_integer()) -> {ok, {pos_integer(), non_neg_integer()}} | {error, term()}.
+rotate_refresh_tx(Tx, CommandId, RequestHash, CurrentHash, ReplacementHash, ProposedIssuedAt) ->
+    InsertCommand = <<"INSERT INTO processed_commands "
+        "(command_id, command_type, request_hash, expires_at) "
+        "VALUES (?, 'account.refresh', ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND)) "
+        "ON DUPLICATE KEY UPDATE command_id = VALUES(command_id)">>,
+    Params = [CommandId, RequestHash, slg_account_config:refresh_token_ttl_seconds()],
+    case slg_store_api:query(Tx, InsertCommand, Params) of
+        ok -> resolve_refresh(Tx, CommandId, RequestHash, CurrentHash,
+            ReplacementHash, ProposedIssuedAt);
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec resolve_refresh(slg_store_api:tx(), binary(), binary(), binary(), binary(),
+    non_neg_integer()) -> {ok, {pos_integer(), non_neg_integer()}} | {error, term()}.
+resolve_refresh(Tx, CommandId, RequestHash, CurrentHash, ReplacementHash, ProposedIssuedAt) ->
+    Sql = <<"SELECT command_type, request_hash, CAST(result_payload AS CHAR) "
+        "FROM processed_commands WHERE command_id = ? FOR UPDATE">>,
+    case slg_store_api:query(Tx, Sql, [CommandId]) of
+        {ok, _Columns, [[<<"account.refresh">>, RequestHash, Result]]} ->
+            case nullish(Result) of
+                true -> execute_refresh(Tx, CommandId, CurrentHash,
+                    ReplacementHash, ProposedIssuedAt);
+                false -> replay_refresh(Tx, Result)
+            end;
+        {ok, _Columns, [_Other]} ->
+            {error, slg_account_error:new(conflict, command_id_reused)};
+        {error, Reason} -> {error, Reason};
+        _ -> {error, slg_account_error:new(internal, command_resolution_failed)}
+    end.
+
+-spec execute_refresh(slg_store_api:tx(), binary(), binary(), binary(), non_neg_integer()) ->
+    {ok, {pos_integer(), non_neg_integer()}} | {error, term()}.
+execute_refresh(Tx, CommandId, CurrentHash, ReplacementHash, IssuedAt) ->
+    Select = <<"SELECT rt.account_id FROM refresh_tokens rt "
+        "INNER JOIN accounts a ON a.id = rt.account_id AND a.status = 1 "
+        "WHERE rt.token_hash = ? AND rt.revoked_at IS NULL "
+        "AND rt.expires_at > UTC_TIMESTAMP(6) FOR UPDATE">>,
+    case slg_store_api:query(Tx, Select, [CurrentHash]) of
+        {ok, _Columns, [[AccountId]]} ->
+            rotate_refresh_for_account(Tx, CommandId, CurrentHash,
+                ReplacementHash, AccountId, IssuedAt);
+        {ok, _Columns, []} -> invalid_refresh();
+        {error, Reason} -> {error, Reason};
+        _ -> {error, slg_account_error:new(internal, refresh_lookup_failed)}
+    end.
+
+-spec rotate_refresh_for_account(slg_store_api:tx(), binary(), binary(), binary(),
+    pos_integer(), non_neg_integer()) ->
+    {ok, {pos_integer(), non_neg_integer()}} | {error, term()}.
+rotate_refresh_for_account(Tx, CommandId, CurrentHash, ReplacementHash, AccountId, IssuedAt) ->
+    Update = <<"UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(6), "
+        "last_used_at = UTC_TIMESTAMP(6), replaced_by_hash = ? WHERE token_hash = ?">>,
+    Insert = <<"INSERT INTO refresh_tokens (token_hash, account_id, expires_at) "
+        "VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND))">>,
+    case slg_store_api:query(Tx, Update, [ReplacementHash, CurrentHash]) of
+        ok ->
+            case slg_store_api:query(Tx, Insert,
+                    [ReplacementHash, AccountId, slg_account_config:refresh_token_ttl_seconds()]) of
+                ok -> finish_refresh_command(Tx, CommandId, AccountId, IssuedAt);
+                {error, Reason} -> {error, Reason}
+            end;
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec finish_refresh_command(slg_store_api:tx(), binary(), pos_integer(), non_neg_integer()) ->
+    {ok, {pos_integer(), non_neg_integer()}} | {error, term()}.
+finish_refresh_command(Tx, CommandId, AccountId, IssuedAt) ->
+    Payload = iolist_to_binary(json:encode(#{account_id => AccountId, issued_at => IssuedAt})),
+    Sql = <<"UPDATE processed_commands SET owner_id = ?, result_payload = ?, "
+        "processed_at = UTC_TIMESTAMP(6) WHERE command_id = ?">>,
+    case slg_store_api:query(Tx, Sql, [AccountId, Payload, CommandId]) of
+        ok -> {ok, {AccountId, IssuedAt}};
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec replay_refresh(slg_store_api:tx(), binary()) ->
+    {ok, {pos_integer(), non_neg_integer()}} | {error, term()}.
+replay_refresh(Tx, Json) ->
+    try json:decode(Json) of
+        #{<<"account_id">> := AccountId, <<"issued_at">> := IssuedAt}
+                when is_integer(AccountId), AccountId > 0,
+                    is_integer(IssuedAt), IssuedAt >= 0 ->
+            case active_account(Tx, AccountId) of
+                true -> {ok, {AccountId, IssuedAt}};
+                false -> invalid_refresh();
+                {error, Reason} -> {error, Reason}
+            end;
+        _ -> {error, slg_account_error:new(internal, invalid_command_result)}
+    catch
+        _:_ -> {error, slg_account_error:new(internal, invalid_command_result)}
+    end.
+
+-spec active_account(slg_store_api:tx(), pos_integer()) -> boolean() | {error, term()}.
+active_account(Tx, AccountId) ->
+    case slg_store_api:query(Tx,
+            <<"SELECT 1 FROM accounts WHERE id = ? AND status = 1 LIMIT 1 FOR UPDATE">>,
+            [AccountId]) of
+        {ok, _Columns, [[1]]} -> true;
+        {ok, _Columns, []} -> false;
+        {error, Reason} -> {error, Reason};
+        _ -> false
+    end.
+
+-spec invalid_refresh() -> {error, map()}.
+invalid_refresh() ->
+    {error, slg_account_error:new(unauthenticated, invalid_refresh_token)}.
+
+-spec nullish(term()) -> boolean().
+nullish(null) -> true;
+nullish(undefined) -> true;
+nullish(<<>>) -> true;
+nullish(_) -> false.
+
+-spec event_id() -> binary().
+event_id() -> binary:encode_hex(crypto:strong_rand_bytes(16), lowercase).
+
+-spec to_binary(binary() | list()) -> binary().
+to_binary(Value) when is_binary(Value) -> Value;
+to_binary(Value) when is_list(Value) -> list_to_binary(Value).

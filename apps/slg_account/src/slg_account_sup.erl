@@ -7,4 +7,13 @@
 start_link() -> supervisor:start_link({local, ?MODULE}, ?MODULE, []).
 
 -spec init([]) -> {ok, {supervisor:sup_flags(), [supervisor:child_spec()]}}.
-init([]) -> {ok, {#{strategy => one_for_one, intensity => 5, period => 10}, []}}.
+init([]) ->
+    Children = [
+        #{id => slg_account_password_server,
+            start => {slg_account_password_server, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [slg_account_password_server]}
+    ],
+    {ok, {#{strategy => one_for_one, intensity => 5, period => 10}, Children}}.

@@ -20,7 +20,18 @@ all() ->
 
 -spec init_per_suite(list()) -> list().
 init_per_suite(Config) ->
+    ok = ensure_loaded(slg_gateway),
+    ok = ensure_loaded(slg_account),
+    ok = application:set_env(slg_gateway, http_port, 0),
+    ok = application:set_env(slg_account, bcrypt_log_rounds, 4),
     Config.
+
+-spec ensure_loaded(atom()) -> ok.
+ensure_loaded(Application) ->
+    case application:load(Application) of
+        ok -> ok;
+        {error, {already_loaded, Application}} -> ok
+    end.
 
 -spec end_per_suite(list()) -> ok.
 end_per_suite(_Config) ->
@@ -35,8 +46,11 @@ all_applications_start(_Config) ->
         [
             slg_core_cluster_probe_sup,
             slg_core_cluster,
+            slg_account_password_server,
             slg_player_session_sup,
-            slg_world_partition_sup
+            slg_world_partition_sup,
+            slg_gateway_auth_limiter,
+            slg_gateway_http
         ]
     ),
     ok.

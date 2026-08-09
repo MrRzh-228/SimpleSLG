@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package slg.protocol.v1;
+
+message Envelope {
+  uint32 schema_version = 1;
+  string message_type = 2;
+  string correlation_id = 3;
+  string command_id = 4;
+  uint64 actor_id = 5;
+  bytes payload = 6;
+  uint64 sent_at_ms = 7;
+}
+
+message WsAuthRequest {
+  string access_token = 1;
+}
+
+message WsAuthResponse {
+  bool authenticated = 1;
+  uint64 account_id = 2;
+  string error_code = 3;
+  bool retryable = 4;
+}
+
+message PingRequest {
+  uint64 client_time_ms = 1;
+}
+
+message PongResponse {
+  uint64 client_time_ms = 1;
+  uint64 server_time_ms = 2;
+}
+
+message ErrorResponse {
+  string error_code = 1;
+  bool retryable = 2;
+}
