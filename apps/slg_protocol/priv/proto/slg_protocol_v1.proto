@@ -22,6 +22,7 @@ message WsAuthResponse {
   uint64 account_id = 2;
   string error_code = 3;
   bool retryable = 4;
+  uint64 player_id = 5;
 }
 
 message PingRequest {
@@ -36,4 +37,52 @@ message PongResponse {
 message ErrorResponse {
   string error_code = 1;
   bool retryable = 2;
+}
+
+message GetPlayerSnapshotRequest {
+}
+
+message ResourceSnapshot {
+  string resource_type = 1;
+  uint64 amount = 2;
+  uint64 capacity = 3;
+  uint64 rate_per_second = 4;
+  uint64 version = 5;
+}
+
+message BuildingSnapshot {
+  uint64 building_id = 1;
+  uint32 slot_no = 2;
+  string building_type = 3;
+  uint32 level = 4;
+  string state = 5;
+  uint64 version = 6;
+}
+
+message TroopSnapshot {
+  uint64 troop_id = 1;
+  uint32 troop_no = 2;
+  string state = 3;
+  uint64 unit_count = 4;
+  uint64 version = 5;
+}
+
+message PlayerSnapshotResponse {
+  uint64 player_id = 1;
+  uint64 account_id = 2;
+  uint64 world_id = 3;
+  string player_name = 4;
+  uint64 player_version = 5;
+  uint64 city_id = 6;
+  string city_name = 7;
+  uint32 city_x = 8;
+  uint32 city_y = 9;
+  uint64 city_version = 10;
+  repeated ResourceSnapshot resources = 11;
+  repeated BuildingSnapshot buildings = 12;
+  repeated TroopSnapshot troops = 13;
+}
+
+message SessionReplaced {
+  uint64 player_id = 1;
 }

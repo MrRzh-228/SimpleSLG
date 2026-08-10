@@ -1,10 +1,13 @@
 -module(slg_account_real_SUITE).
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
--export([registration_login_refresh_logout/1, http_and_binary_websocket_auth/1]).
+-export([registration_saga_resume/1, registration_terminal_failure/1,
+    registration_login_refresh_logout/1, http_and_binary_websocket_auth/1]).
 
 -spec all() -> [atom()].
-all() -> [registration_login_refresh_logout, http_and_binary_websocket_auth].
+all() -> [registration_saga_resume, registration_terminal_failure,
+    registration_login_refresh_logout,
+    http_and_binary_websocket_auth].
 
 -spec init_per_suite(list()) -> list() | {skip, string()}.
 init_per_suite(Config) ->
@@ -32,6 +35,75 @@ end_per_suite(_Config) ->
     _ = application:stop(slg_account),
     ok.
 
+-spec registration_saga_resume(list()) -> ok.
+registration_saga_resume(_Config) ->
+    {AccountName, CommandId} = unique_account("saga"),
+    CorrelationId = unique_id("saga-correlation"),
+    Password = <<"saga-integration-password-123">>,
+    {ok, PasswordHash} = slg_account_password:hash(Password),
+    {ok, RequestHash} = slg_account_token:request_hash([AccountName, <<0>>, Password]),
+    {ok, RegistrationId} = slg_account_token:registration_id(CommandId),
+    World = slg_player_api:registration_world(),
+    {ok, Created} = slg_account_repository:register(CommandId, CorrelationId,
+        RequestHash, AccountName, PasswordHash, RegistrationId, World),
+    AccountId = maps:get(account_id, Created),
+    {ok, #{status := account_created}} = slg_player_api:registration_status(RegistrationId),
+    {ok, #{status := completed, player := #{player_id := PlayerId}}} =
+        slg_account_api:registration_status(RegistrationId),
+    %% 完成后重复恢复只读取 MySQL Saga，不产生第二份玩家聚合或 Outbox。
+    {ok, #{status := completed, player_id := PlayerId}} =
+        slg_player_api:resume_registration(RegistrationId),
+    {ok, Created} = slg_account_repository:register(CommandId, CorrelationId,
+        RequestHash, AccountName, PasswordHash, RegistrationId, World),
+    {ok, #{status := completed, player_id := PlayerId}} =
+        slg_player_api:registration_status(RegistrationId),
+    OwnerA = unique_id("lease-owner-a"),
+    OwnerB = unique_id("lease-owner-b"),
+    {ok, Epoch1} = slg_player_repository:acquire_lease(PlayerId, OwnerA, 30),
+    {error, #{class := not_owner, retryable := true}} =
+        slg_player_repository:acquire_lease(PlayerId, OwnerB, 30),
+    %% 显式过期避免分布式测试依赖真实等待；接管后 epoch 必须递增且旧 owner 被 fencing。
+    ok = slg_store_api:query(<<"UPDATE player_leases SET lease_until = "
+        "DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE player_id = ?">>, [PlayerId]),
+    {ok, Epoch2} = slg_player_repository:acquire_lease(PlayerId, OwnerB, 30),
+    true = Epoch2 > Epoch1,
+    {error, #{class := not_owner, retryable := true}} =
+        slg_player_repository:renew_lease(PlayerId, OwnerA, Epoch1, 30),
+    ok = slg_store_api:query(<<"DELETE FROM player_leases WHERE player_id = ?">>, [PlayerId]),
+    assert_initialized_once(AccountId, PlayerId),
+    cleanup(AccountId, CommandId),
+    ok.
+
+-spec registration_terminal_failure(list()) -> ok.
+registration_terminal_failure(_Config) ->
+    {AccountName, CommandId} = unique_account("terminal"),
+    CorrelationId = unique_id("terminal-correlation"),
+    Password = <<"terminal-integration-password-123">>,
+    {ok, PasswordHash} = slg_account_password:hash(Password),
+    {ok, RequestHash} = slg_account_token:request_hash([AccountName, <<0>>, Password]),
+    {ok, RegistrationId} = slg_account_token:registration_id(CommandId),
+    World = slg_player_api:registration_world(),
+    {ok, Created} = slg_account_repository:register(CommandId, CorrelationId,
+        RequestHash, AccountName, PasswordHash, RegistrationId, World),
+    AccountId = maps:get(account_id, Created),
+    OtherWorldId = 1000000000 + erlang:unique_integer([positive]),
+    ok = slg_store_api:query(<<"INSERT INTO worlds "
+        "(id, world_name, width, height) VALUES (?, ?, ?, ?)">>,
+        [OtherWorldId, unique_id("terminal-world"), maps:get(width, World),
+            maps:get(height, World)]),
+    ok = slg_store_api:query(<<"UPDATE registration_sagas SET world_id = ? "
+        "WHERE registration_id = ?">>, [OtherWorldId, RegistrationId]),
+    {ok, Failed = #{status := failed,
+        last_error_code := <<"registration_world_mismatch">>}} =
+        slg_account_api:registration_status(RegistrationId),
+    {ok, Failed} = slg_account_api:registration_status(RegistrationId),
+    {ok, _Columns, [[<<"failed">>, <<"registration_world_mismatch">>]]} =
+        slg_store_api:query(<<"SELECT status, last_error_code FROM registration_sagas "
+            "WHERE registration_id = ?">>, [RegistrationId]),
+    cleanup(AccountId, CommandId),
+    ok = slg_store_api:query(<<"DELETE FROM worlds WHERE id = ?">>, [OtherWorldId]),
+    ok.
+
 -spec registration_login_refresh_logout(list()) -> ok.
 registration_login_refresh_logout(_Config) ->
     {AccountName, CommandId} = unique_account("direct"),
@@ -41,6 +113,10 @@ registration_login_refresh_logout(_Config) ->
         account_name => AccountName, password => Password},
     {ok, Registered} = slg_account_api:register(Request),
     {ok, Registered} = slg_account_api:register(Request),
+    #{registration_status := completed, registration_id := RegistrationId,
+        player := #{player_id := PlayerId}} = Registered,
+    {ok, #{status := completed, player_id := PlayerId}} =
+        slg_account_api:registration_status(RegistrationId),
     {error, #{class := conflict, code := command_id_reused}} =
         slg_account_api:register(Request#{account_name => <<"another_account">>}),
     {error, #{class := unauthenticated}} = slg_account_api:login(#{
@@ -52,6 +128,7 @@ registration_login_refresh_logout(_Config) ->
         account_name => AccountName, password => Password},
     {ok, Login} = slg_account_api:login(LoginRequest),
     {ok, Login} = slg_account_api:login(LoginRequest),
+    #{player := #{player_id := PlayerId}} = Login,
     {ok, #{account_id := AccountId}} =
         slg_account_api:verify_access_token(maps:get(access_token, Login)),
     AccountId = maps:get(account_id, Registered),
@@ -61,6 +138,14 @@ registration_login_refresh_logout(_Config) ->
     {ok, _SessionEventColumns, [[1]]} = slg_store_api:query(
         <<"SELECT COUNT(*) FROM outbox_events WHERE aggregate_type = 'account' "
             "AND aggregate_id = ? AND event_type = 'account.session.created'">>, [AccountId]),
+    assert_initialized_once(AccountId, PlayerId),
+    ok = session_replacement(AccountId, PlayerId),
+    OldPlayerPid = global:whereis_name({slg_player, PlayerId}),
+    true = is_pid(OldPlayerPid),
+    exit(OldPlayerPid, kill),
+    {ok, NewPlayerPid} = wait_for_recovered_player(PlayerId, OldPlayerPid, 5000),
+    true = NewPlayerPid =/= OldPlayerPid,
+    {ok, #{player_id := PlayerId}} = slg_player_api:snapshot(PlayerId),
     OldRefresh = maps:get(refresh_token, Login),
     RefreshCommandId = unique_id("refresh-command"),
     RefreshRequest = #{command_id => RefreshCommandId,
@@ -97,6 +182,12 @@ http_and_binary_websocket_auth(_Config) ->
     {200, _LiveJson} = get_json(Port, "/health/live"),
     {200, _ReadyJson} = get_json(Port, "/health/ready"),
     {201, RegisterJson} = post_json(Port, "/v1/accounts/register", RegisterBody),
+    #{<<"data">> := #{<<"registration_id">> := RegistrationId,
+        <<"registration_status">> := <<"completed">>,
+        <<"player">> := #{<<"player_id">> := RegisteredPlayerId}}} = RegisterJson,
+    {200, #{<<"data">> := #{<<"status">> := <<"completed">>,
+        <<"player_id">> := RegisteredPlayerId}}} =
+        get_json(Port, "/v1/registrations/" ++ binary_to_list(RegistrationId)),
     LoginBody = json:encode(#{command_id => unique_id("http-login"),
         account_name => AccountName, password => Password}),
     {200, LoginJson} = post_json(Port, "/v1/sessions", LoginBody),
@@ -114,7 +205,7 @@ http_and_binary_websocket_auth(_Config) ->
         delete_json(Port, "/v1/sessions/current", LogoutBody),
     {200, #{<<"data">> := LogoutData}} =
         delete_json(Port, "/v1/sessions/current", LogoutBody),
-    ok = websocket_callback_auth(AccessToken),
+    ok = websocket_callback_auth(AccessToken, RegisteredPlayerId),
     {ok, _Columns, [[AccountId]]} = slg_store_api:query(
         <<"SELECT id FROM accounts WHERE account_name = ?">>, [AccountName]),
     #{<<"correlation_id">> := RegistrationCorrelation} = RegisterJson,
@@ -124,23 +215,118 @@ http_and_binary_websocket_auth(_Config) ->
     cleanup(AccountId, CommandId),
     ok.
 
--spec websocket_callback_auth(binary()) -> ok.
-websocket_callback_auth(AccessToken) ->
+-spec websocket_callback_auth(binary(), pos_integer()) -> ok.
+websocket_callback_auth(AccessToken, ExpectedPlayerId) ->
+    Parent = self(),
+    {FirstConnection, FirstMonitor} = spawn_monitor(fun() ->
+        first_websocket_connection(Parent, AccessToken, ExpectedPlayerId)
+    end),
+    receive
+        {first_websocket_ready, FirstConnection} -> ok
+    after 5000 -> ct:fail(first_websocket_auth_timeout)
+    end,
+    OldPlayerPid = global:whereis_name({slg_player, ExpectedPlayerId}),
+    true = is_pid(OldPlayerPid),
+    exit(OldPlayerPid, kill),
+    {ok, _RecoveredPid} = wait_for_recovered_player(ExpectedPlayerId, OldPlayerPid, 5000),
     {ok, AuthPayload} = slg_protocol_api:encode_payload(ws_auth_request,
         #{access_token => AccessToken}),
     {ok, Envelope} = slg_protocol_api:encode_envelope(#{
         message_type => slg_protocol_api:message_type(ws_auth_request),
         correlation_id => <<"ws-auth-correlation">>, payload => AuthPayload}),
     {[], State0} = slg_gateway_ws_handler:websocket_init(
-        #{authenticated => false, account_id => 0, auth_timer => undefined}),
-    {[{binary, Response}], State1 = #{authenticated := true, account_id := AccountId}} =
+        #{authenticated => false, account_id => 0, player_id => 0, auth_timer => undefined}),
+    {[{binary, Response}], State1 = #{authenticated := true, account_id := AccountId,
+        player_id := ExpectedPlayerId}} =
         slg_gateway_ws_handler:websocket_handle({binary, Envelope}, State0),
     true = AccountId > 0,
     {ok, ResponseEnvelope} = slg_protocol_api:decode_envelope(Response),
-    {ok, #{authenticated := true, account_id := AccountId}} =
+    {ok, #{authenticated := true, account_id := AccountId, player_id := ExpectedPlayerId}} =
         slg_protocol_api:decode_payload(ws_auth_response, maps:get(payload, ResponseEnvelope)),
+    receive
+        {first_websocket_replaced, FirstConnection, ReplacedFrame} ->
+            {ok, ReplacedEnvelope} = slg_protocol_api:decode_envelope(ReplacedFrame),
+            <<"session.replaced.v1">> = maps:get(message_type, ReplacedEnvelope),
+            ReplacedCorrelation = maps:get(correlation_id, ReplacedEnvelope),
+            true = is_binary(ReplacedCorrelation) andalso byte_size(ReplacedCorrelation) > 0,
+            {ok, #{player_id := ExpectedPlayerId}} = slg_protocol_api:decode_payload(
+                session_replaced, maps:get(payload, ReplacedEnvelope))
+    after 5000 -> ct:fail(first_websocket_not_replaced)
+    end,
+    {ok, SnapshotPayload} = slg_protocol_api:encode_payload(get_player_snapshot_request, #{}),
+    {ok, SnapshotEnvelope} = slg_protocol_api:encode_envelope(#{
+        message_type => slg_protocol_api:message_type(get_player_snapshot_request),
+        correlation_id => <<"snapshot-correlation">>, command_id => <<"snapshot-command-1">>,
+        actor_id => ExpectedPlayerId, payload => SnapshotPayload}),
+    {[{binary, SnapshotResponse}], State1} =
+        slg_gateway_ws_handler:websocket_handle({binary, SnapshotEnvelope}, State1),
+    {ok, SnapshotResponseEnvelope} = slg_protocol_api:decode_envelope(SnapshotResponse),
+    {ok, #{player_id := ExpectedPlayerId, resources := Resources,
+        buildings := Buildings, troops := Troops}} = slg_protocol_api:decode_payload(
+            player_snapshot_response, maps:get(payload, SnapshotResponseEnvelope)),
+    4 = length(Resources),
+    5 = length(Buildings),
+    1 = length(Troops),
+    ok = assert_fenced_snapshot_is_retryable(ExpectedPlayerId, State1),
     ok = slg_gateway_ws_handler:terminate(normal, #{}, State1),
+    receive
+        {'DOWN', FirstMonitor, process, FirstConnection, normal} -> ok;
+        {'DOWN', FirstMonitor, process, FirstConnection, Reason} ->
+            ct:fail({first_websocket_failed, Reason})
+    after 5000 -> ct:fail(first_websocket_did_not_stop)
+    end,
     ok.
+
+-spec assert_fenced_snapshot_is_retryable(pos_integer(), map()) -> ok.
+assert_fenced_snapshot_is_retryable(PlayerId, State) ->
+    PlayerPid = global:whereis_name({slg_player, PlayerId}),
+    true = is_pid(PlayerPid),
+    Monitor = erlang:monitor(process, PlayerPid),
+    ok = slg_store_api:query(<<"UPDATE player_leases SET lease_until = "
+        "DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE player_id = ?">>, [PlayerId]),
+    {ok, _NewEpoch} = slg_player_repository:acquire_lease(PlayerId,
+        unique_id("partition-owner"), 30),
+    PlayerPid ! renew_lease,
+    receive
+        {'DOWN', Monitor, process, PlayerPid, _Reason} -> ok
+    after 5000 -> ct:fail(fenced_player_did_not_stop)
+    end,
+    {ok, RequestPayload} = slg_protocol_api:encode_payload(get_player_snapshot_request, #{}),
+    {ok, RequestEnvelope} = slg_protocol_api:encode_envelope(#{
+        message_type => slg_protocol_api:message_type(get_player_snapshot_request),
+        correlation_id => <<"fenced-snapshot-correlation">>,
+        command_id => <<"fenced-snapshot-command">>, actor_id => PlayerId,
+        payload => RequestPayload}),
+    {[{binary, ErrorFrame}], State} =
+        slg_gateway_ws_handler:websocket_handle({binary, RequestEnvelope}, State),
+    {ok, ErrorEnvelope} = slg_protocol_api:decode_envelope(ErrorFrame),
+    {ok, #{error_code := <<"player_lease_held">>, retryable := true}} =
+        slg_protocol_api:decode_payload(error_response, maps:get(payload, ErrorEnvelope)),
+    ok = slg_store_api:query(<<"DELETE FROM player_leases WHERE player_id = ?">>, [PlayerId]),
+    ok.
+
+-spec first_websocket_connection(pid(), binary(), pos_integer()) -> ok.
+first_websocket_connection(Parent, AccessToken, ExpectedPlayerId) ->
+    {ok, AuthPayload} = slg_protocol_api:encode_payload(ws_auth_request,
+        #{access_token => AccessToken}),
+    {ok, Envelope} = slg_protocol_api:encode_envelope(#{
+        message_type => slg_protocol_api:message_type(ws_auth_request),
+        correlation_id => <<"first-ws-auth-correlation">>, payload => AuthPayload}),
+    {[], State0} = slg_gateway_ws_handler:websocket_init(
+        #{authenticated => false, account_id => 0, player_id => 0,
+            auth_timer => undefined, metrics_counted => false}),
+    {[{binary, _Response}], State1 = #{authenticated := true,
+        player_id := ExpectedPlayerId}} =
+        slg_gateway_ws_handler:websocket_handle({binary, Envelope}, State0),
+    Parent ! {first_websocket_ready, self()},
+    receive
+        Replaced = {slg_session_replaced, ExpectedPlayerId} ->
+            {[{binary, Frame}, {close, 1008, <<"session replaced">>}], State1} =
+                slg_gateway_ws_handler:websocket_info(Replaced, State1),
+            Parent ! {first_websocket_replaced, self(), Frame}
+    after 10000 -> ct:fail(session_replaced_message_timeout)
+    end,
+    ok = slg_gateway_ws_handler:terminate(normal, #{}, State1).
 
 -spec post_json(inet:port_number(), string(), iodata()) -> {integer(), map()}.
 post_json(Port, Path, Body) ->
@@ -167,6 +353,13 @@ get_json(Port, Path) ->
 
 -spec cleanup(pos_integer(), binary()) -> ok.
 cleanup(AccountId, CommandId) ->
+    {ok, _PlayerColumns, PlayerRows} = slg_store_api:query(
+        <<"SELECT id FROM players WHERE account_id = ?">>, [AccountId]),
+    lists:foreach(fun([PlayerId]) -> cleanup_player(PlayerId) end, PlayerRows),
+    ok = slg_store_api:query(<<"DELETE FROM registration_sagas WHERE account_id = ?">>,
+        [AccountId]),
+    ok = slg_store_api:query(<<"DELETE FROM outbox_events WHERE aggregate_type = 'player' "
+        "AND aggregate_id IN (SELECT id FROM players WHERE account_id = ?)">>, [AccountId]),
     ok = slg_store_api:query(<<"DELETE FROM outbox_events WHERE aggregate_type = 'account' "
         "AND aggregate_id = ?">>, [AccountId]),
     ok = slg_store_api:query(
@@ -174,6 +367,61 @@ cleanup(AccountId, CommandId) ->
         [AccountId, CommandId]),
     ok = slg_store_api:query(<<"DELETE FROM accounts WHERE id = ?">>, [AccountId]),
     ok.
+
+-spec cleanup_player(pos_integer()) -> ok.
+cleanup_player(PlayerId) ->
+    ok = slg_store_api:query(<<"DELETE FROM outbox_events WHERE aggregate_type = 'player' "
+        "AND aggregate_id = ?">>, [PlayerId]),
+    ok = slg_store_api:query(<<"DELETE FROM troops WHERE player_id = ?">>, [PlayerId]),
+    ok = slg_store_api:query(<<"DELETE FROM city_buildings WHERE city_id IN "
+        "(SELECT id FROM cities WHERE player_id = ?)">>, [PlayerId]),
+    ok = slg_store_api:query(<<"DELETE FROM player_resources WHERE player_id = ?">>,
+        [PlayerId]),
+    ok = slg_store_api:query(<<"DELETE FROM cities WHERE player_id = ?">>, [PlayerId]),
+    ok = slg_store_api:query(<<"DELETE FROM players WHERE id = ?">>, [PlayerId]),
+    ok.
+
+-spec assert_initialized_once(pos_integer(), pos_integer()) -> ok.
+assert_initialized_once(AccountId, PlayerId) ->
+    {ok, _PlayerColumns, [[1]]} = slg_store_api:query(
+        <<"SELECT COUNT(*) FROM players WHERE account_id = ?">>, [AccountId]),
+    {ok, _CityColumns, [[1]]} = slg_store_api:query(
+        <<"SELECT COUNT(*) FROM cities WHERE player_id = ?">>, [PlayerId]),
+    {ok, _ResourceColumns, [[4]]} = slg_store_api:query(
+        <<"SELECT COUNT(*) FROM player_resources WHERE player_id = ?">>, [PlayerId]),
+    {ok, _BuildingColumns, [[5]]} = slg_store_api:query(
+        <<"SELECT COUNT(*) FROM city_buildings b JOIN cities c ON c.id = b.city_id "
+            "WHERE c.player_id = ?">>, [PlayerId]),
+    {ok, _TroopColumns, [[1]]} = slg_store_api:query(
+        <<"SELECT COUNT(*) FROM troops WHERE player_id = ?">>, [PlayerId]),
+    {ok, _EventColumns, [[1]]} = slg_store_api:query(
+        <<"SELECT COUNT(*) FROM outbox_events WHERE aggregate_type = 'player' "
+            "AND aggregate_id = ? AND event_type = 'player.created'">>, [PlayerId]),
+    ok.
+
+-spec session_replacement(pos_integer(), pos_integer()) -> ok.
+session_replacement(AccountId, PlayerId) ->
+    Parent = self(),
+    FirstConnection = spawn(fun() ->
+        receive Message -> Parent ! {first_connection, Message} end
+    end),
+    {ok, #{player_id := PlayerId}} = slg_player_api:attach_account(AccountId, FirstConnection),
+    {ok, #{player_id := PlayerId}} = slg_player_api:attach_account(AccountId, self()),
+    receive
+        {first_connection, {slg_session_replaced, PlayerId}} -> ok
+    after 2000 -> ct:fail(session_replacement_not_delivered)
+    end,
+    ok = slg_player_api:detach(PlayerId, self()).
+
+-spec wait_for_recovered_player(pos_integer(), pid(), non_neg_integer()) ->
+    {ok, pid()} | {error, timeout}.
+wait_for_recovered_player(_PlayerId, _OldPid, Remaining) when Remaining =< 0 ->
+    {error, timeout};
+wait_for_recovered_player(PlayerId, OldPid, Remaining) ->
+    case global:whereis_name({slg_player, PlayerId}) of
+        Pid when is_pid(Pid), Pid =/= OldPid -> {ok, Pid};
+        _ -> timer:sleep(50), wait_for_recovered_player(PlayerId, OldPid, Remaining - 50)
+    end.
 
 -spec unique_account(string()) -> {binary(), binary()}.
 unique_account(Prefix) ->

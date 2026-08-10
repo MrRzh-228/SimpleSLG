@@ -70,7 +70,8 @@
       #{authenticated           => boolean() | 0 | 1, % = 1, optional
         account_id              => non_neg_integer(), % = 2, optional, 64 bits
         error_code              => unicode:chardata(), % = 3, optional
-        retryable               => boolean() | 0 | 1 % = 4, optional
+        retryable               => boolean() | 0 | 1, % = 4, optional
+        player_id               => non_neg_integer() % = 5, optional, 64 bits
        }.
 
 -type 'PingRequest'() ::
@@ -87,9 +88,58 @@
         retryable               => boolean() | 0 | 1 % = 2, optional
        }.
 
--export_type(['Envelope'/0, 'WsAuthRequest'/0, 'WsAuthResponse'/0, 'PingRequest'/0, 'PongResponse'/0, 'ErrorResponse'/0]).
--type '$msg_name'() :: 'Envelope' | 'WsAuthRequest' | 'WsAuthResponse' | 'PingRequest' | 'PongResponse' | 'ErrorResponse'.
--type '$msg'() :: 'Envelope'() | 'WsAuthRequest'() | 'WsAuthResponse'() | 'PingRequest'() | 'PongResponse'() | 'ErrorResponse'().
+-type 'GetPlayerSnapshotRequest'() ::
+      #{
+       }.
+
+-type 'ResourceSnapshot'() ::
+      #{resource_type           => unicode:chardata(), % = 1, optional
+        amount                  => non_neg_integer(), % = 2, optional, 64 bits
+        capacity                => non_neg_integer(), % = 3, optional, 64 bits
+        rate_per_second         => non_neg_integer(), % = 4, optional, 64 bits
+        version                 => non_neg_integer() % = 5, optional, 64 bits
+       }.
+
+-type 'BuildingSnapshot'() ::
+      #{building_id             => non_neg_integer(), % = 1, optional, 64 bits
+        slot_no                 => non_neg_integer(), % = 2, optional, 32 bits
+        building_type           => unicode:chardata(), % = 3, optional
+        level                   => non_neg_integer(), % = 4, optional, 32 bits
+        state                   => unicode:chardata(), % = 5, optional
+        version                 => non_neg_integer() % = 6, optional, 64 bits
+       }.
+
+-type 'TroopSnapshot'() ::
+      #{troop_id                => non_neg_integer(), % = 1, optional, 64 bits
+        troop_no                => non_neg_integer(), % = 2, optional, 32 bits
+        state                   => unicode:chardata(), % = 3, optional
+        unit_count              => non_neg_integer(), % = 4, optional, 64 bits
+        version                 => non_neg_integer() % = 5, optional, 64 bits
+       }.
+
+-type 'PlayerSnapshotResponse'() ::
+      #{player_id               => non_neg_integer(), % = 1, optional, 64 bits
+        account_id              => non_neg_integer(), % = 2, optional, 64 bits
+        world_id                => non_neg_integer(), % = 3, optional, 64 bits
+        player_name             => unicode:chardata(), % = 4, optional
+        player_version          => non_neg_integer(), % = 5, optional, 64 bits
+        city_id                 => non_neg_integer(), % = 6, optional, 64 bits
+        city_name               => unicode:chardata(), % = 7, optional
+        city_x                  => non_neg_integer(), % = 8, optional, 32 bits
+        city_y                  => non_neg_integer(), % = 9, optional, 32 bits
+        city_version            => non_neg_integer(), % = 10, optional, 64 bits
+        resources               => ['ResourceSnapshot'()], % = 11, repeated
+        buildings               => ['BuildingSnapshot'()], % = 12, repeated
+        troops                  => ['TroopSnapshot'()] % = 13, repeated
+       }.
+
+-type 'SessionReplaced'() ::
+      #{player_id               => non_neg_integer() % = 1, optional, 64 bits
+       }.
+
+-export_type(['Envelope'/0, 'WsAuthRequest'/0, 'WsAuthResponse'/0, 'PingRequest'/0, 'PongResponse'/0, 'ErrorResponse'/0, 'GetPlayerSnapshotRequest'/0, 'ResourceSnapshot'/0, 'BuildingSnapshot'/0, 'TroopSnapshot'/0, 'PlayerSnapshotResponse'/0, 'SessionReplaced'/0]).
+-type '$msg_name'() :: 'Envelope' | 'WsAuthRequest' | 'WsAuthResponse' | 'PingRequest' | 'PongResponse' | 'ErrorResponse' | 'GetPlayerSnapshotRequest' | 'ResourceSnapshot' | 'BuildingSnapshot' | 'TroopSnapshot' | 'PlayerSnapshotResponse' | 'SessionReplaced'.
+-type '$msg'() :: 'Envelope'() | 'WsAuthRequest'() | 'WsAuthResponse'() | 'PingRequest'() | 'PongResponse'() | 'ErrorResponse'() | 'GetPlayerSnapshotRequest'() | 'ResourceSnapshot'() | 'BuildingSnapshot'() | 'TroopSnapshot'() | 'PlayerSnapshotResponse'() | 'SessionReplaced'().
 -export_type(['$msg_name'/0, '$msg'/0]).
 
 -if(?OTP_RELEASE >= 24).
@@ -111,7 +161,13 @@ encode_msg(Msg, MsgName, Opts) ->
         'WsAuthResponse' -> encode_msg_WsAuthResponse(id(Msg, TrUserData), TrUserData);
         'PingRequest' -> encode_msg_PingRequest(id(Msg, TrUserData), TrUserData);
         'PongResponse' -> encode_msg_PongResponse(id(Msg, TrUserData), TrUserData);
-        'ErrorResponse' -> encode_msg_ErrorResponse(id(Msg, TrUserData), TrUserData)
+        'ErrorResponse' -> encode_msg_ErrorResponse(id(Msg, TrUserData), TrUserData);
+        'GetPlayerSnapshotRequest' -> encode_msg_GetPlayerSnapshotRequest(id(Msg, TrUserData), TrUserData);
+        'ResourceSnapshot' -> encode_msg_ResourceSnapshot(id(Msg, TrUserData), TrUserData);
+        'BuildingSnapshot' -> encode_msg_BuildingSnapshot(id(Msg, TrUserData), TrUserData);
+        'TroopSnapshot' -> encode_msg_TroopSnapshot(id(Msg, TrUserData), TrUserData);
+        'PlayerSnapshotResponse' -> encode_msg_PlayerSnapshotResponse(id(Msg, TrUserData), TrUserData);
+        'SessionReplaced' -> encode_msg_SessionReplaced(id(Msg, TrUserData), TrUserData)
     end.
 
 
@@ -245,15 +301,25 @@ encode_msg_WsAuthResponse(#{} = M, Bin, TrUserData) ->
                  end;
              _ -> B2
          end,
+    B4 = case M of
+             #{retryable := F4} ->
+                 begin
+                     TrF4 = id(F4, TrUserData),
+                     if TrF4 =:= false -> B3;
+                        true -> e_type_bool(TrF4, <<B3/binary, 32>>, TrUserData)
+                     end
+                 end;
+             _ -> B3
+         end,
     case M of
-        #{retryable := F4} ->
+        #{player_id := F5} ->
             begin
-                TrF4 = id(F4, TrUserData),
-                if TrF4 =:= false -> B3;
-                   true -> e_type_bool(TrF4, <<B3/binary, 32>>, TrUserData)
+                TrF5 = id(F5, TrUserData),
+                if TrF5 =:= 0 -> B4;
+                   true -> e_varint(TrF5, <<B4/binary, 40>>, TrUserData)
                 end
             end;
-        _ -> B3
+        _ -> B4
     end.
 
 encode_msg_PingRequest(Msg, TrUserData) -> encode_msg_PingRequest(Msg, <<>>, TrUserData).
@@ -321,6 +387,366 @@ encode_msg_ErrorResponse(#{} = M, Bin, TrUserData) ->
             end;
         _ -> B1
     end.
+
+encode_msg_GetPlayerSnapshotRequest(_Msg, _TrUserData) -> <<>>.
+
+encode_msg_ResourceSnapshot(Msg, TrUserData) -> encode_msg_ResourceSnapshot(Msg, <<>>, TrUserData).
+
+
+encode_msg_ResourceSnapshot(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{resource_type := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     case is_empty_string(TrF1) of
+                         true -> Bin;
+                         false -> e_type_string(TrF1, <<Bin/binary, 10>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    B2 = case M of
+             #{amount := F2} ->
+                 begin
+                     TrF2 = id(F2, TrUserData),
+                     if TrF2 =:= 0 -> B1;
+                        true -> e_varint(TrF2, <<B1/binary, 16>>, TrUserData)
+                     end
+                 end;
+             _ -> B1
+         end,
+    B3 = case M of
+             #{capacity := F3} ->
+                 begin
+                     TrF3 = id(F3, TrUserData),
+                     if TrF3 =:= 0 -> B2;
+                        true -> e_varint(TrF3, <<B2/binary, 24>>, TrUserData)
+                     end
+                 end;
+             _ -> B2
+         end,
+    B4 = case M of
+             #{rate_per_second := F4} ->
+                 begin
+                     TrF4 = id(F4, TrUserData),
+                     if TrF4 =:= 0 -> B3;
+                        true -> e_varint(TrF4, <<B3/binary, 32>>, TrUserData)
+                     end
+                 end;
+             _ -> B3
+         end,
+    case M of
+        #{version := F5} ->
+            begin
+                TrF5 = id(F5, TrUserData),
+                if TrF5 =:= 0 -> B4;
+                   true -> e_varint(TrF5, <<B4/binary, 40>>, TrUserData)
+                end
+            end;
+        _ -> B4
+    end.
+
+encode_msg_BuildingSnapshot(Msg, TrUserData) -> encode_msg_BuildingSnapshot(Msg, <<>>, TrUserData).
+
+
+encode_msg_BuildingSnapshot(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{building_id := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     if TrF1 =:= 0 -> Bin;
+                        true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    B2 = case M of
+             #{slot_no := F2} ->
+                 begin
+                     TrF2 = id(F2, TrUserData),
+                     if TrF2 =:= 0 -> B1;
+                        true -> e_varint(TrF2, <<B1/binary, 16>>, TrUserData)
+                     end
+                 end;
+             _ -> B1
+         end,
+    B3 = case M of
+             #{building_type := F3} ->
+                 begin
+                     TrF3 = id(F3, TrUserData),
+                     case is_empty_string(TrF3) of
+                         true -> B2;
+                         false -> e_type_string(TrF3, <<B2/binary, 26>>, TrUserData)
+                     end
+                 end;
+             _ -> B2
+         end,
+    B4 = case M of
+             #{level := F4} ->
+                 begin
+                     TrF4 = id(F4, TrUserData),
+                     if TrF4 =:= 0 -> B3;
+                        true -> e_varint(TrF4, <<B3/binary, 32>>, TrUserData)
+                     end
+                 end;
+             _ -> B3
+         end,
+    B5 = case M of
+             #{state := F5} ->
+                 begin
+                     TrF5 = id(F5, TrUserData),
+                     case is_empty_string(TrF5) of
+                         true -> B4;
+                         false -> e_type_string(TrF5, <<B4/binary, 42>>, TrUserData)
+                     end
+                 end;
+             _ -> B4
+         end,
+    case M of
+        #{version := F6} ->
+            begin
+                TrF6 = id(F6, TrUserData),
+                if TrF6 =:= 0 -> B5;
+                   true -> e_varint(TrF6, <<B5/binary, 48>>, TrUserData)
+                end
+            end;
+        _ -> B5
+    end.
+
+encode_msg_TroopSnapshot(Msg, TrUserData) -> encode_msg_TroopSnapshot(Msg, <<>>, TrUserData).
+
+
+encode_msg_TroopSnapshot(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{troop_id := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     if TrF1 =:= 0 -> Bin;
+                        true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    B2 = case M of
+             #{troop_no := F2} ->
+                 begin
+                     TrF2 = id(F2, TrUserData),
+                     if TrF2 =:= 0 -> B1;
+                        true -> e_varint(TrF2, <<B1/binary, 16>>, TrUserData)
+                     end
+                 end;
+             _ -> B1
+         end,
+    B3 = case M of
+             #{state := F3} ->
+                 begin
+                     TrF3 = id(F3, TrUserData),
+                     case is_empty_string(TrF3) of
+                         true -> B2;
+                         false -> e_type_string(TrF3, <<B2/binary, 26>>, TrUserData)
+                     end
+                 end;
+             _ -> B2
+         end,
+    B4 = case M of
+             #{unit_count := F4} ->
+                 begin
+                     TrF4 = id(F4, TrUserData),
+                     if TrF4 =:= 0 -> B3;
+                        true -> e_varint(TrF4, <<B3/binary, 32>>, TrUserData)
+                     end
+                 end;
+             _ -> B3
+         end,
+    case M of
+        #{version := F5} ->
+            begin
+                TrF5 = id(F5, TrUserData),
+                if TrF5 =:= 0 -> B4;
+                   true -> e_varint(TrF5, <<B4/binary, 40>>, TrUserData)
+                end
+            end;
+        _ -> B4
+    end.
+
+encode_msg_PlayerSnapshotResponse(Msg, TrUserData) -> encode_msg_PlayerSnapshotResponse(Msg, <<>>, TrUserData).
+
+
+encode_msg_PlayerSnapshotResponse(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{player_id := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     if TrF1 =:= 0 -> Bin;
+                        true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    B2 = case M of
+             #{account_id := F2} ->
+                 begin
+                     TrF2 = id(F2, TrUserData),
+                     if TrF2 =:= 0 -> B1;
+                        true -> e_varint(TrF2, <<B1/binary, 16>>, TrUserData)
+                     end
+                 end;
+             _ -> B1
+         end,
+    B3 = case M of
+             #{world_id := F3} ->
+                 begin
+                     TrF3 = id(F3, TrUserData),
+                     if TrF3 =:= 0 -> B2;
+                        true -> e_varint(TrF3, <<B2/binary, 24>>, TrUserData)
+                     end
+                 end;
+             _ -> B2
+         end,
+    B4 = case M of
+             #{player_name := F4} ->
+                 begin
+                     TrF4 = id(F4, TrUserData),
+                     case is_empty_string(TrF4) of
+                         true -> B3;
+                         false -> e_type_string(TrF4, <<B3/binary, 34>>, TrUserData)
+                     end
+                 end;
+             _ -> B3
+         end,
+    B5 = case M of
+             #{player_version := F5} ->
+                 begin
+                     TrF5 = id(F5, TrUserData),
+                     if TrF5 =:= 0 -> B4;
+                        true -> e_varint(TrF5, <<B4/binary, 40>>, TrUserData)
+                     end
+                 end;
+             _ -> B4
+         end,
+    B6 = case M of
+             #{city_id := F6} ->
+                 begin
+                     TrF6 = id(F6, TrUserData),
+                     if TrF6 =:= 0 -> B5;
+                        true -> e_varint(TrF6, <<B5/binary, 48>>, TrUserData)
+                     end
+                 end;
+             _ -> B5
+         end,
+    B7 = case M of
+             #{city_name := F7} ->
+                 begin
+                     TrF7 = id(F7, TrUserData),
+                     case is_empty_string(TrF7) of
+                         true -> B6;
+                         false -> e_type_string(TrF7, <<B6/binary, 58>>, TrUserData)
+                     end
+                 end;
+             _ -> B6
+         end,
+    B8 = case M of
+             #{city_x := F8} ->
+                 begin
+                     TrF8 = id(F8, TrUserData),
+                     if TrF8 =:= 0 -> B7;
+                        true -> e_varint(TrF8, <<B7/binary, 64>>, TrUserData)
+                     end
+                 end;
+             _ -> B7
+         end,
+    B9 = case M of
+             #{city_y := F9} ->
+                 begin
+                     TrF9 = id(F9, TrUserData),
+                     if TrF9 =:= 0 -> B8;
+                        true -> e_varint(TrF9, <<B8/binary, 72>>, TrUserData)
+                     end
+                 end;
+             _ -> B8
+         end,
+    B10 = case M of
+              #{city_version := F10} ->
+                  begin
+                      TrF10 = id(F10, TrUserData),
+                      if TrF10 =:= 0 -> B9;
+                         true -> e_varint(TrF10, <<B9/binary, 80>>, TrUserData)
+                      end
+                  end;
+              _ -> B9
+          end,
+    B11 = case M of
+              #{resources := F11} ->
+                  TrF11 = id(F11, TrUserData),
+                  if TrF11 == [] -> B10;
+                     true -> e_field_PlayerSnapshotResponse_resources(TrF11, B10, TrUserData)
+                  end;
+              _ -> B10
+          end,
+    B12 = case M of
+              #{buildings := F12} ->
+                  TrF12 = id(F12, TrUserData),
+                  if TrF12 == [] -> B11;
+                     true -> e_field_PlayerSnapshotResponse_buildings(TrF12, B11, TrUserData)
+                  end;
+              _ -> B11
+          end,
+    case M of
+        #{troops := F13} ->
+            TrF13 = id(F13, TrUserData),
+            if TrF13 == [] -> B12;
+               true -> e_field_PlayerSnapshotResponse_troops(TrF13, B12, TrUserData)
+            end;
+        _ -> B12
+    end.
+
+encode_msg_SessionReplaced(Msg, TrUserData) -> encode_msg_SessionReplaced(Msg, <<>>, TrUserData).
+
+
+encode_msg_SessionReplaced(#{} = M, Bin, TrUserData) ->
+    case M of
+        #{player_id := F1} ->
+            begin
+                TrF1 = id(F1, TrUserData),
+                if TrF1 =:= 0 -> Bin;
+                   true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                end
+            end;
+        _ -> Bin
+    end.
+
+e_mfield_PlayerSnapshotResponse_resources(Msg, Bin, TrUserData) ->
+    SubBin = encode_msg_ResourceSnapshot(Msg, <<>>, TrUserData),
+    Bin2 = e_varint(byte_size(SubBin), Bin),
+    <<Bin2/binary, SubBin/binary>>.
+
+e_field_PlayerSnapshotResponse_resources([Elem | Rest], Bin, TrUserData) ->
+    Bin2 = <<Bin/binary, 90>>,
+    Bin3 = e_mfield_PlayerSnapshotResponse_resources(id(Elem, TrUserData), Bin2, TrUserData),
+    e_field_PlayerSnapshotResponse_resources(Rest, Bin3, TrUserData);
+e_field_PlayerSnapshotResponse_resources([], Bin, _TrUserData) -> Bin.
+
+e_mfield_PlayerSnapshotResponse_buildings(Msg, Bin, TrUserData) ->
+    SubBin = encode_msg_BuildingSnapshot(Msg, <<>>, TrUserData),
+    Bin2 = e_varint(byte_size(SubBin), Bin),
+    <<Bin2/binary, SubBin/binary>>.
+
+e_field_PlayerSnapshotResponse_buildings([Elem | Rest], Bin, TrUserData) ->
+    Bin2 = <<Bin/binary, 98>>,
+    Bin3 = e_mfield_PlayerSnapshotResponse_buildings(id(Elem, TrUserData), Bin2, TrUserData),
+    e_field_PlayerSnapshotResponse_buildings(Rest, Bin3, TrUserData);
+e_field_PlayerSnapshotResponse_buildings([], Bin, _TrUserData) -> Bin.
+
+e_mfield_PlayerSnapshotResponse_troops(Msg, Bin, TrUserData) ->
+    SubBin = encode_msg_TroopSnapshot(Msg, <<>>, TrUserData),
+    Bin2 = e_varint(byte_size(SubBin), Bin),
+    <<Bin2/binary, SubBin/binary>>.
+
+e_field_PlayerSnapshotResponse_troops([Elem | Rest], Bin, TrUserData) ->
+    Bin2 = <<Bin/binary, 106>>,
+    Bin3 = e_mfield_PlayerSnapshotResponse_troops(id(Elem, TrUserData), Bin2, TrUserData),
+    e_field_PlayerSnapshotResponse_troops(Rest, Bin3, TrUserData);
+e_field_PlayerSnapshotResponse_troops([], Bin, _TrUserData) -> Bin.
 
 -compile({nowarn_unused_function,e_type_sint/3}).
 e_type_sint(Value, Bin, _TrUserData) when Value >= 0 -> e_varint(Value * 2, Bin);
@@ -456,7 +882,13 @@ decode_msg_2_doit('WsAuthRequest', Bin, TrUserData) -> id(decode_msg_WsAuthReque
 decode_msg_2_doit('WsAuthResponse', Bin, TrUserData) -> id(decode_msg_WsAuthResponse(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('PingRequest', Bin, TrUserData) -> id(decode_msg_PingRequest(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('PongResponse', Bin, TrUserData) -> id(decode_msg_PongResponse(Bin, TrUserData), TrUserData);
-decode_msg_2_doit('ErrorResponse', Bin, TrUserData) -> id(decode_msg_ErrorResponse(Bin, TrUserData), TrUserData).
+decode_msg_2_doit('ErrorResponse', Bin, TrUserData) -> id(decode_msg_ErrorResponse(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('GetPlayerSnapshotRequest', Bin, TrUserData) -> id(decode_msg_GetPlayerSnapshotRequest(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('ResourceSnapshot', Bin, TrUserData) -> id(decode_msg_ResourceSnapshot(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('BuildingSnapshot', Bin, TrUserData) -> id(decode_msg_BuildingSnapshot(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('TroopSnapshot', Bin, TrUserData) -> id(decode_msg_TroopSnapshot(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('PlayerSnapshotResponse', Bin, TrUserData) -> id(decode_msg_PlayerSnapshotResponse(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('SessionReplaced', Bin, TrUserData) -> id(decode_msg_SessionReplaced(Bin, TrUserData), TrUserData).
 
 
 
@@ -594,70 +1026,77 @@ skip_32_WsAuthRequest(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp
 
 skip_64_WsAuthRequest(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_WsAuthRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
 
-decode_msg_WsAuthResponse(Bin, TrUserData) -> dfp_read_field_def_WsAuthResponse(Bin, 0, 0, 0, id(false, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(false, TrUserData), TrUserData).
+decode_msg_WsAuthResponse(Bin, TrUserData) -> dfp_read_field_def_WsAuthResponse(Bin, 0, 0, 0, id(false, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(false, TrUserData), id(0, TrUserData), TrUserData).
 
-dfp_read_field_def_WsAuthResponse(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_WsAuthResponse_authenticated(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
-dfp_read_field_def_WsAuthResponse(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_WsAuthResponse_account_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
-dfp_read_field_def_WsAuthResponse(<<26, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_WsAuthResponse_error_code(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
-dfp_read_field_def_WsAuthResponse(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_WsAuthResponse_retryable(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
-dfp_read_field_def_WsAuthResponse(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, _) -> #{authenticated => F@_1, account_id => F@_2, error_code => F@_3, retryable => F@_4};
-dfp_read_field_def_WsAuthResponse(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dg_read_field_def_WsAuthResponse(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+dfp_read_field_def_WsAuthResponse(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_WsAuthResponse_authenticated(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_WsAuthResponse(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_WsAuthResponse_account_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_WsAuthResponse(<<26, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_WsAuthResponse_error_code(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_WsAuthResponse(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_WsAuthResponse_retryable(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_WsAuthResponse(<<40, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_WsAuthResponse_player_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_WsAuthResponse(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, _) -> #{authenticated => F@_1, account_id => F@_2, error_code => F@_3, retryable => F@_4, player_id => F@_5};
+dfp_read_field_def_WsAuthResponse(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dg_read_field_def_WsAuthResponse(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
 
-dg_read_field_def_WsAuthResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 32 - 7 -> dg_read_field_def_WsAuthResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
-dg_read_field_def_WsAuthResponse(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, TrUserData) ->
+dg_read_field_def_WsAuthResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 32 - 7 -> dg_read_field_def_WsAuthResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dg_read_field_def_WsAuthResponse(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
     Key = X bsl N + Acc,
     case Key of
-        8 -> d_field_WsAuthResponse_authenticated(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
-        16 -> d_field_WsAuthResponse_account_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
-        26 -> d_field_WsAuthResponse_error_code(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
-        32 -> d_field_WsAuthResponse_retryable(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
+        8 -> d_field_WsAuthResponse_authenticated(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        16 -> d_field_WsAuthResponse_account_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        26 -> d_field_WsAuthResponse_error_code(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        32 -> d_field_WsAuthResponse_retryable(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        40 -> d_field_WsAuthResponse_player_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
         _ ->
             case Key band 7 of
-                0 -> skip_varint_WsAuthResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
-                1 -> skip_64_WsAuthResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
-                2 -> skip_length_delimited_WsAuthResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
-                3 -> skip_group_WsAuthResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
-                5 -> skip_32_WsAuthResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData)
+                0 -> skip_varint_WsAuthResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+                1 -> skip_64_WsAuthResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+                2 -> skip_length_delimited_WsAuthResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+                3 -> skip_group_WsAuthResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+                5 -> skip_32_WsAuthResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData)
             end
     end;
-dg_read_field_def_WsAuthResponse(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, _) -> #{authenticated => F@_1, account_id => F@_2, error_code => F@_3, retryable => F@_4}.
+dg_read_field_def_WsAuthResponse(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, _) -> #{authenticated => F@_1, account_id => F@_2, error_code => F@_3, retryable => F@_4, player_id => F@_5}.
 
-d_field_WsAuthResponse_authenticated(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_WsAuthResponse_authenticated(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
-d_field_WsAuthResponse_authenticated(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, TrUserData) ->
+d_field_WsAuthResponse_authenticated(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_WsAuthResponse_authenticated(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_WsAuthResponse_authenticated(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
     {NewFValue, RestF} = {id(X bsl N + Acc =/= 0, TrUserData), Rest},
-    dfp_read_field_def_WsAuthResponse(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, TrUserData).
+    dfp_read_field_def_WsAuthResponse(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, TrUserData).
 
-d_field_WsAuthResponse_account_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_WsAuthResponse_account_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
-d_field_WsAuthResponse_account_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, TrUserData) ->
+d_field_WsAuthResponse_account_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_WsAuthResponse_account_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_WsAuthResponse_account_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, TrUserData) ->
     {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
-    dfp_read_field_def_WsAuthResponse(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, TrUserData).
+    dfp_read_field_def_WsAuthResponse(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, TrUserData).
 
-d_field_WsAuthResponse_error_code(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_WsAuthResponse_error_code(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
-d_field_WsAuthResponse_error_code(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, TrUserData) ->
+d_field_WsAuthResponse_error_code(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_WsAuthResponse_error_code(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_WsAuthResponse_error_code(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, TrUserData) ->
     {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
-    dfp_read_field_def_WsAuthResponse(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, TrUserData).
+    dfp_read_field_def_WsAuthResponse(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, TrUserData).
 
-d_field_WsAuthResponse_retryable(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_WsAuthResponse_retryable(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
-d_field_WsAuthResponse_retryable(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, TrUserData) ->
+d_field_WsAuthResponse_retryable(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_WsAuthResponse_retryable(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_WsAuthResponse_retryable(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, TrUserData) ->
     {NewFValue, RestF} = {id(X bsl N + Acc =/= 0, TrUserData), Rest},
-    dfp_read_field_def_WsAuthResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, TrUserData).
+    dfp_read_field_def_WsAuthResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, TrUserData).
 
-skip_varint_WsAuthResponse(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> skip_varint_WsAuthResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
-skip_varint_WsAuthResponse(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dfp_read_field_def_WsAuthResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+d_field_WsAuthResponse_player_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_WsAuthResponse_player_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_WsAuthResponse_player_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_WsAuthResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, TrUserData).
 
-skip_length_delimited_WsAuthResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> skip_length_delimited_WsAuthResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
-skip_length_delimited_WsAuthResponse(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) ->
+skip_varint_WsAuthResponse(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> skip_varint_WsAuthResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+skip_varint_WsAuthResponse(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dfp_read_field_def_WsAuthResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+skip_length_delimited_WsAuthResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> skip_length_delimited_WsAuthResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+skip_length_delimited_WsAuthResponse(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
     Length = X bsl N + Acc,
     <<_:Length/binary, Rest2/binary>> = Rest,
-    dfp_read_field_def_WsAuthResponse(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+    dfp_read_field_def_WsAuthResponse(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
 
-skip_group_WsAuthResponse(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, TrUserData) ->
+skip_group_WsAuthResponse(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
     {_, Rest} = read_group(Bin, FNum),
-    dfp_read_field_def_WsAuthResponse(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, TrUserData).
+    dfp_read_field_def_WsAuthResponse(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
 
-skip_32_WsAuthResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dfp_read_field_def_WsAuthResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+skip_32_WsAuthResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dfp_read_field_def_WsAuthResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
 
-skip_64_WsAuthResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dfp_read_field_def_WsAuthResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+skip_64_WsAuthResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dfp_read_field_def_WsAuthResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
 
 decode_msg_PingRequest(Bin, TrUserData) -> dfp_read_field_def_PingRequest(Bin, 0, 0, 0, id(0, TrUserData), TrUserData).
 
@@ -805,6 +1244,510 @@ skip_32_ErrorResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) 
 
 skip_64_ErrorResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dfp_read_field_def_ErrorResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData).
 
+decode_msg_GetPlayerSnapshotRequest(Bin, TrUserData) -> dfp_read_field_def_GetPlayerSnapshotRequest(Bin, 0, 0, 0, TrUserData).
+
+dfp_read_field_def_GetPlayerSnapshotRequest(<<>>, 0, 0, _, _) -> #{};
+dfp_read_field_def_GetPlayerSnapshotRequest(Other, Z1, Z2, F, TrUserData) -> dg_read_field_def_GetPlayerSnapshotRequest(Other, Z1, Z2, F, TrUserData).
+
+dg_read_field_def_GetPlayerSnapshotRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, TrUserData) when N < 32 - 7 -> dg_read_field_def_GetPlayerSnapshotRequest(Rest, N + 7, X bsl N + Acc, F, TrUserData);
+dg_read_field_def_GetPlayerSnapshotRequest(<<0:1, X:7, Rest/binary>>, N, Acc, _, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key band 7 of
+        0 -> skip_varint_GetPlayerSnapshotRequest(Rest, 0, 0, Key bsr 3, TrUserData);
+        1 -> skip_64_GetPlayerSnapshotRequest(Rest, 0, 0, Key bsr 3, TrUserData);
+        2 -> skip_length_delimited_GetPlayerSnapshotRequest(Rest, 0, 0, Key bsr 3, TrUserData);
+        3 -> skip_group_GetPlayerSnapshotRequest(Rest, 0, 0, Key bsr 3, TrUserData);
+        5 -> skip_32_GetPlayerSnapshotRequest(Rest, 0, 0, Key bsr 3, TrUserData)
+    end;
+dg_read_field_def_GetPlayerSnapshotRequest(<<>>, 0, 0, _, _) -> #{}.
+
+skip_varint_GetPlayerSnapshotRequest(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, TrUserData) -> skip_varint_GetPlayerSnapshotRequest(Rest, Z1, Z2, F, TrUserData);
+skip_varint_GetPlayerSnapshotRequest(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, TrUserData) -> dfp_read_field_def_GetPlayerSnapshotRequest(Rest, Z1, Z2, F, TrUserData).
+
+skip_length_delimited_GetPlayerSnapshotRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, TrUserData) when N < 57 -> skip_length_delimited_GetPlayerSnapshotRequest(Rest, N + 7, X bsl N + Acc, F, TrUserData);
+skip_length_delimited_GetPlayerSnapshotRequest(<<0:1, X:7, Rest/binary>>, N, Acc, F, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_GetPlayerSnapshotRequest(Rest2, 0, 0, F, TrUserData).
+
+skip_group_GetPlayerSnapshotRequest(Bin, _, Z2, FNum, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_GetPlayerSnapshotRequest(Rest, 0, Z2, FNum, TrUserData).
+
+skip_32_GetPlayerSnapshotRequest(<<_:32, Rest/binary>>, Z1, Z2, F, TrUserData) -> dfp_read_field_def_GetPlayerSnapshotRequest(Rest, Z1, Z2, F, TrUserData).
+
+skip_64_GetPlayerSnapshotRequest(<<_:64, Rest/binary>>, Z1, Z2, F, TrUserData) -> dfp_read_field_def_GetPlayerSnapshotRequest(Rest, Z1, Z2, F, TrUserData).
+
+decode_msg_ResourceSnapshot(Bin, TrUserData) -> dfp_read_field_def_ResourceSnapshot(Bin, 0, 0, 0, id(<<>>, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), TrUserData).
+
+dfp_read_field_def_ResourceSnapshot(<<10, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_ResourceSnapshot_resource_type(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_ResourceSnapshot(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_ResourceSnapshot_amount(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_ResourceSnapshot(<<24, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_ResourceSnapshot_capacity(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_ResourceSnapshot(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_ResourceSnapshot_rate_per_second(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_ResourceSnapshot(<<40, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_ResourceSnapshot_version(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_ResourceSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, _) -> #{resource_type => F@_1, amount => F@_2, capacity => F@_3, rate_per_second => F@_4, version => F@_5};
+dfp_read_field_def_ResourceSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dg_read_field_def_ResourceSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+dg_read_field_def_ResourceSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 32 - 7 -> dg_read_field_def_ResourceSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dg_read_field_def_ResourceSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        10 -> d_field_ResourceSnapshot_resource_type(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        16 -> d_field_ResourceSnapshot_amount(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        24 -> d_field_ResourceSnapshot_capacity(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        32 -> d_field_ResourceSnapshot_rate_per_second(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        40 -> d_field_ResourceSnapshot_version(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_ResourceSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+                1 -> skip_64_ResourceSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+                2 -> skip_length_delimited_ResourceSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+                3 -> skip_group_ResourceSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+                5 -> skip_32_ResourceSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData)
+            end
+    end;
+dg_read_field_def_ResourceSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, _) -> #{resource_type => F@_1, amount => F@_2, capacity => F@_3, rate_per_second => F@_4, version => F@_5}.
+
+d_field_ResourceSnapshot_resource_type(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_ResourceSnapshot_resource_type(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_ResourceSnapshot_resource_type(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_ResourceSnapshot(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+d_field_ResourceSnapshot_amount(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_ResourceSnapshot_amount(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_ResourceSnapshot_amount(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_ResourceSnapshot(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, TrUserData).
+
+d_field_ResourceSnapshot_capacity(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_ResourceSnapshot_capacity(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_ResourceSnapshot_capacity(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_ResourceSnapshot(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, TrUserData).
+
+d_field_ResourceSnapshot_rate_per_second(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_ResourceSnapshot_rate_per_second(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_ResourceSnapshot_rate_per_second(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_ResourceSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, TrUserData).
+
+d_field_ResourceSnapshot_version(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_ResourceSnapshot_version(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_ResourceSnapshot_version(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_ResourceSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, TrUserData).
+
+skip_varint_ResourceSnapshot(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> skip_varint_ResourceSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+skip_varint_ResourceSnapshot(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dfp_read_field_def_ResourceSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+skip_length_delimited_ResourceSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> skip_length_delimited_ResourceSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+skip_length_delimited_ResourceSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_ResourceSnapshot(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+skip_group_ResourceSnapshot(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_ResourceSnapshot(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+skip_32_ResourceSnapshot(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dfp_read_field_def_ResourceSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+skip_64_ResourceSnapshot(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dfp_read_field_def_ResourceSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+decode_msg_BuildingSnapshot(Bin, TrUserData) -> dfp_read_field_def_BuildingSnapshot(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), TrUserData).
+
+dfp_read_field_def_BuildingSnapshot(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_BuildingSnapshot_building_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_BuildingSnapshot_slot_no(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<26, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_BuildingSnapshot_building_type(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_BuildingSnapshot_level(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<42, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_BuildingSnapshot_state(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<48, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_BuildingSnapshot_version(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _) -> #{building_id => F@_1, slot_no => F@_2, building_type => F@_3, level => F@_4, state => F@_5, version => F@_6};
+dfp_read_field_def_BuildingSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dg_read_field_def_BuildingSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+dg_read_field_def_BuildingSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 32 - 7 ->
+    dg_read_field_def_BuildingSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dg_read_field_def_BuildingSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_BuildingSnapshot_building_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        16 -> d_field_BuildingSnapshot_slot_no(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        26 -> d_field_BuildingSnapshot_building_type(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        32 -> d_field_BuildingSnapshot_level(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        42 -> d_field_BuildingSnapshot_state(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        48 -> d_field_BuildingSnapshot_version(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+                1 -> skip_64_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+                2 -> skip_length_delimited_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+                3 -> skip_group_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+                5 -> skip_32_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData)
+            end
+    end;
+dg_read_field_def_BuildingSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _) -> #{building_id => F@_1, slot_no => F@_2, building_type => F@_3, level => F@_4, state => F@_5, version => F@_6}.
+
+d_field_BuildingSnapshot_building_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 ->
+    d_field_BuildingSnapshot_building_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_BuildingSnapshot_building_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+d_field_BuildingSnapshot_slot_no(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_BuildingSnapshot_slot_no(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_BuildingSnapshot_slot_no(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+d_field_BuildingSnapshot_building_type(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 ->
+    d_field_BuildingSnapshot_building_type(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_BuildingSnapshot_building_type(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, F@_6, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, F@_6, TrUserData).
+
+d_field_BuildingSnapshot_level(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_BuildingSnapshot_level(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_BuildingSnapshot_level(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, F@_6, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, F@_6, TrUserData).
+
+d_field_BuildingSnapshot_state(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_BuildingSnapshot_state(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_BuildingSnapshot_state(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, F@_6, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, F@_6, TrUserData).
+
+d_field_BuildingSnapshot_version(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_BuildingSnapshot_version(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_BuildingSnapshot_version(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, NewFValue, TrUserData).
+
+skip_varint_BuildingSnapshot(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> skip_varint_BuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+skip_varint_BuildingSnapshot(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dfp_read_field_def_BuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+skip_length_delimited_BuildingSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 ->
+    skip_length_delimited_BuildingSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+skip_length_delimited_BuildingSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_BuildingSnapshot(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+skip_group_BuildingSnapshot(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_BuildingSnapshot(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+skip_32_BuildingSnapshot(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dfp_read_field_def_BuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+skip_64_BuildingSnapshot(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dfp_read_field_def_BuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+decode_msg_TroopSnapshot(Bin, TrUserData) -> dfp_read_field_def_TroopSnapshot(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(0, TrUserData), TrUserData).
+
+dfp_read_field_def_TroopSnapshot(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_TroopSnapshot_troop_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_TroopSnapshot(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_TroopSnapshot_troop_no(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_TroopSnapshot(<<26, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_TroopSnapshot_state(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_TroopSnapshot(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_TroopSnapshot_unit_count(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_TroopSnapshot(<<40, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_TroopSnapshot_version(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dfp_read_field_def_TroopSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, _) -> #{troop_id => F@_1, troop_no => F@_2, state => F@_3, unit_count => F@_4, version => F@_5};
+dfp_read_field_def_TroopSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dg_read_field_def_TroopSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+dg_read_field_def_TroopSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 32 - 7 -> dg_read_field_def_TroopSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+dg_read_field_def_TroopSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_TroopSnapshot_troop_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        16 -> d_field_TroopSnapshot_troop_no(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        26 -> d_field_TroopSnapshot_state(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        32 -> d_field_TroopSnapshot_unit_count(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        40 -> d_field_TroopSnapshot_version(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+                1 -> skip_64_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+                2 -> skip_length_delimited_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+                3 -> skip_group_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+                5 -> skip_32_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData)
+            end
+    end;
+dg_read_field_def_TroopSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, _) -> #{troop_id => F@_1, troop_no => F@_2, state => F@_3, unit_count => F@_4, version => F@_5}.
+
+d_field_TroopSnapshot_troop_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_TroopSnapshot_troop_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_TroopSnapshot_troop_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+d_field_TroopSnapshot_troop_no(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_TroopSnapshot_troop_no(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_TroopSnapshot_troop_no(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, TrUserData).
+
+d_field_TroopSnapshot_state(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_TroopSnapshot_state(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_TroopSnapshot_state(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, TrUserData).
+
+d_field_TroopSnapshot_unit_count(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_TroopSnapshot_unit_count(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_TroopSnapshot_unit_count(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, TrUserData).
+
+d_field_TroopSnapshot_version(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_TroopSnapshot_version(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+d_field_TroopSnapshot_version(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, TrUserData).
+
+skip_varint_TroopSnapshot(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> skip_varint_TroopSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+skip_varint_TroopSnapshot(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dfp_read_field_def_TroopSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+skip_length_delimited_TroopSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> skip_length_delimited_TroopSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+skip_length_delimited_TroopSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_TroopSnapshot(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+skip_group_TroopSnapshot(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_TroopSnapshot(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+skip_32_TroopSnapshot(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dfp_read_field_def_TroopSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+skip_64_TroopSnapshot(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dfp_read_field_def_TroopSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+
+decode_msg_PlayerSnapshotResponse(Bin, TrUserData) ->
+    dfp_read_field_def_PlayerSnapshotResponse(Bin,
+                                              0,
+                                              0,
+                                              0,
+                                              id(0, TrUserData),
+                                              id(0, TrUserData),
+                                              id(0, TrUserData),
+                                              id(<<>>, TrUserData),
+                                              id(0, TrUserData),
+                                              id(0, TrUserData),
+                                              id(<<>>, TrUserData),
+                                              id(0, TrUserData),
+                                              id(0, TrUserData),
+                                              id(0, TrUserData),
+                                              id([], TrUserData),
+                                              id([], TrUserData),
+                                              id([], TrUserData),
+                                              TrUserData).
+
+dfp_read_field_def_PlayerSnapshotResponse(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    d_field_PlayerSnapshotResponse_player_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dfp_read_field_def_PlayerSnapshotResponse(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    d_field_PlayerSnapshotResponse_account_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dfp_read_field_def_PlayerSnapshotResponse(<<24, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    d_field_PlayerSnapshotResponse_world_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dfp_read_field_def_PlayerSnapshotResponse(<<34, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    d_field_PlayerSnapshotResponse_player_name(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dfp_read_field_def_PlayerSnapshotResponse(<<40, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    d_field_PlayerSnapshotResponse_player_version(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dfp_read_field_def_PlayerSnapshotResponse(<<48, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    d_field_PlayerSnapshotResponse_city_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dfp_read_field_def_PlayerSnapshotResponse(<<58, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    d_field_PlayerSnapshotResponse_city_name(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dfp_read_field_def_PlayerSnapshotResponse(<<64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    d_field_PlayerSnapshotResponse_city_x(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dfp_read_field_def_PlayerSnapshotResponse(<<72, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    d_field_PlayerSnapshotResponse_city_y(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dfp_read_field_def_PlayerSnapshotResponse(<<80, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    d_field_PlayerSnapshotResponse_city_version(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dfp_read_field_def_PlayerSnapshotResponse(<<90, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    d_field_PlayerSnapshotResponse_resources(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dfp_read_field_def_PlayerSnapshotResponse(<<98, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    d_field_PlayerSnapshotResponse_buildings(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dfp_read_field_def_PlayerSnapshotResponse(<<106, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    d_field_PlayerSnapshotResponse_troops(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dfp_read_field_def_PlayerSnapshotResponse(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, R1, R2, R3, TrUserData) ->
+    S1 = #{player_id => F@_1, account_id => F@_2, world_id => F@_3, player_name => F@_4, player_version => F@_5, city_id => F@_6, city_name => F@_7, city_x => F@_8, city_y => F@_9, city_version => F@_10},
+    S2 = if R1 == '$undef' -> S1;
+            true -> S1#{resources => lists_reverse(R1, TrUserData)}
+         end,
+    S3 = if R2 == '$undef' -> S2;
+            true -> S2#{buildings => lists_reverse(R2, TrUserData)}
+         end,
+    if R3 == '$undef' -> S3;
+       true -> S3#{troops => lists_reverse(R3, TrUserData)}
+    end;
+dfp_read_field_def_PlayerSnapshotResponse(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    dg_read_field_def_PlayerSnapshotResponse(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+dg_read_field_def_PlayerSnapshotResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 32 - 7 ->
+    dg_read_field_def_PlayerSnapshotResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+dg_read_field_def_PlayerSnapshotResponse(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_PlayerSnapshotResponse_player_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+        16 -> d_field_PlayerSnapshotResponse_account_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+        24 -> d_field_PlayerSnapshotResponse_world_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+        34 -> d_field_PlayerSnapshotResponse_player_name(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+        40 -> d_field_PlayerSnapshotResponse_player_version(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+        48 -> d_field_PlayerSnapshotResponse_city_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+        58 -> d_field_PlayerSnapshotResponse_city_name(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+        64 -> d_field_PlayerSnapshotResponse_city_x(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+        72 -> d_field_PlayerSnapshotResponse_city_y(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+        80 -> d_field_PlayerSnapshotResponse_city_version(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+        90 -> d_field_PlayerSnapshotResponse_resources(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+        98 -> d_field_PlayerSnapshotResponse_buildings(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+        106 -> d_field_PlayerSnapshotResponse_troops(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_PlayerSnapshotResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+                1 -> skip_64_PlayerSnapshotResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+                2 -> skip_length_delimited_PlayerSnapshotResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+                3 -> skip_group_PlayerSnapshotResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+                5 -> skip_32_PlayerSnapshotResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData)
+            end
+    end;
+dg_read_field_def_PlayerSnapshotResponse(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, R1, R2, R3, TrUserData) ->
+    S1 = #{player_id => F@_1, account_id => F@_2, world_id => F@_3, player_name => F@_4, player_version => F@_5, city_id => F@_6, city_name => F@_7, city_x => F@_8, city_y => F@_9, city_version => F@_10},
+    S2 = if R1 == '$undef' -> S1;
+            true -> S1#{resources => lists_reverse(R1, TrUserData)}
+         end,
+    S3 = if R2 == '$undef' -> S2;
+            true -> S2#{buildings => lists_reverse(R2, TrUserData)}
+         end,
+    if R3 == '$undef' -> S3;
+       true -> S3#{troops => lists_reverse(R3, TrUserData)}
+    end.
+
+d_field_PlayerSnapshotResponse_player_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    d_field_PlayerSnapshotResponse_player_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+d_field_PlayerSnapshotResponse_player_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_PlayerSnapshotResponse(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+d_field_PlayerSnapshotResponse_account_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    d_field_PlayerSnapshotResponse_account_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+d_field_PlayerSnapshotResponse_account_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_PlayerSnapshotResponse(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+d_field_PlayerSnapshotResponse_world_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    d_field_PlayerSnapshotResponse_world_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+d_field_PlayerSnapshotResponse_world_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_PlayerSnapshotResponse(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+d_field_PlayerSnapshotResponse_player_name(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    d_field_PlayerSnapshotResponse_player_name(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+d_field_PlayerSnapshotResponse_player_name(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_PlayerSnapshotResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+d_field_PlayerSnapshotResponse_player_version(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    d_field_PlayerSnapshotResponse_player_version(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+d_field_PlayerSnapshotResponse_player_version(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_PlayerSnapshotResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+d_field_PlayerSnapshotResponse_city_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    d_field_PlayerSnapshotResponse_city_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+d_field_PlayerSnapshotResponse_city_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, _, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_PlayerSnapshotResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, NewFValue, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+d_field_PlayerSnapshotResponse_city_name(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    d_field_PlayerSnapshotResponse_city_name(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+d_field_PlayerSnapshotResponse_city_name(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_PlayerSnapshotResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, NewFValue, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+d_field_PlayerSnapshotResponse_city_x(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    d_field_PlayerSnapshotResponse_city_x(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+d_field_PlayerSnapshotResponse_city_x(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, _, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_PlayerSnapshotResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, NewFValue, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+d_field_PlayerSnapshotResponse_city_y(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    d_field_PlayerSnapshotResponse_city_y(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+d_field_PlayerSnapshotResponse_city_y(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, _, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_PlayerSnapshotResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, NewFValue, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+d_field_PlayerSnapshotResponse_city_version(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    d_field_PlayerSnapshotResponse_city_version(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+d_field_PlayerSnapshotResponse_city_version(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, _, F@_11, F@_12, F@_13, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_PlayerSnapshotResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, NewFValue, F@_11, F@_12, F@_13, TrUserData).
+
+d_field_PlayerSnapshotResponse_resources(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    d_field_PlayerSnapshotResponse_resources(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+d_field_PlayerSnapshotResponse_resources(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, Prev, F@_12, F@_13, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bs:Len/binary, Rest2/binary>> = Rest, {id(decode_msg_ResourceSnapshot(Bs, TrUserData), TrUserData), Rest2} end,
+    dfp_read_field_def_PlayerSnapshotResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, cons(NewFValue, Prev, TrUserData), F@_12, F@_13, TrUserData).
+
+d_field_PlayerSnapshotResponse_buildings(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    d_field_PlayerSnapshotResponse_buildings(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+d_field_PlayerSnapshotResponse_buildings(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, Prev, F@_13, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bs:Len/binary, Rest2/binary>> = Rest, {id(decode_msg_BuildingSnapshot(Bs, TrUserData), TrUserData), Rest2} end,
+    dfp_read_field_def_PlayerSnapshotResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, cons(NewFValue, Prev, TrUserData), F@_13, TrUserData).
+
+d_field_PlayerSnapshotResponse_troops(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    d_field_PlayerSnapshotResponse_troops(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+d_field_PlayerSnapshotResponse_troops(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, Prev, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bs:Len/binary, Rest2/binary>> = Rest, {id(decode_msg_TroopSnapshot(Bs, TrUserData), TrUserData), Rest2} end,
+    dfp_read_field_def_PlayerSnapshotResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, cons(NewFValue, Prev, TrUserData), TrUserData).
+
+skip_varint_PlayerSnapshotResponse(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    skip_varint_PlayerSnapshotResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+skip_varint_PlayerSnapshotResponse(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    dfp_read_field_def_PlayerSnapshotResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+skip_length_delimited_PlayerSnapshotResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) when N < 57 ->
+    skip_length_delimited_PlayerSnapshotResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData);
+skip_length_delimited_PlayerSnapshotResponse(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_PlayerSnapshotResponse(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+skip_group_PlayerSnapshotResponse(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_PlayerSnapshotResponse(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+skip_32_PlayerSnapshotResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    dfp_read_field_def_PlayerSnapshotResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+skip_64_PlayerSnapshotResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData) ->
+    dfp_read_field_def_PlayerSnapshotResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, F@_12, F@_13, TrUserData).
+
+decode_msg_SessionReplaced(Bin, TrUserData) -> dfp_read_field_def_SessionReplaced(Bin, 0, 0, 0, id(0, TrUserData), TrUserData).
+
+dfp_read_field_def_SessionReplaced(<<8, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> d_field_SessionReplaced_player_id(Rest, Z1, Z2, F, F@_1, TrUserData);
+dfp_read_field_def_SessionReplaced(<<>>, 0, 0, _, F@_1, _) -> #{player_id => F@_1};
+dfp_read_field_def_SessionReplaced(Other, Z1, Z2, F, F@_1, TrUserData) -> dg_read_field_def_SessionReplaced(Other, Z1, Z2, F, F@_1, TrUserData).
+
+dg_read_field_def_SessionReplaced(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 32 - 7 -> dg_read_field_def_SessionReplaced(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+dg_read_field_def_SessionReplaced(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_SessionReplaced_player_id(Rest, 0, 0, 0, F@_1, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_SessionReplaced(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                1 -> skip_64_SessionReplaced(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                2 -> skip_length_delimited_SessionReplaced(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                3 -> skip_group_SessionReplaced(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                5 -> skip_32_SessionReplaced(Rest, 0, 0, Key bsr 3, F@_1, TrUserData)
+            end
+    end;
+dg_read_field_def_SessionReplaced(<<>>, 0, 0, _, F@_1, _) -> #{player_id => F@_1}.
+
+d_field_SessionReplaced_player_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> d_field_SessionReplaced_player_id(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+d_field_SessionReplaced_player_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_SessionReplaced(RestF, 0, 0, F, NewFValue, TrUserData).
+
+skip_varint_SessionReplaced(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> skip_varint_SessionReplaced(Rest, Z1, Z2, F, F@_1, TrUserData);
+skip_varint_SessionReplaced(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_SessionReplaced(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_length_delimited_SessionReplaced(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> skip_length_delimited_SessionReplaced(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+skip_length_delimited_SessionReplaced(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_SessionReplaced(Rest2, 0, 0, F, F@_1, TrUserData).
+
+skip_group_SessionReplaced(Bin, _, Z2, FNum, F@_1, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_SessionReplaced(Rest, 0, Z2, FNum, F@_1, TrUserData).
+
+skip_32_SessionReplaced(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_SessionReplaced(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_64_SessionReplaced(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_SessionReplaced(Rest, Z1, Z2, F, F@_1, TrUserData).
+
 read_group(Bin, FieldNum) ->
     {NumBytes, EndTagLen} = read_gr_b(Bin, 0, 0, 0, 0, FieldNum),
     <<Group:NumBytes/binary, _:EndTagLen/binary, Rest/binary>> = Bin,
@@ -873,7 +1816,13 @@ merge_msgs(Prev, New, MsgName, Opts) ->
         'WsAuthResponse' -> merge_msg_WsAuthResponse(Prev, New, TrUserData);
         'PingRequest' -> merge_msg_PingRequest(Prev, New, TrUserData);
         'PongResponse' -> merge_msg_PongResponse(Prev, New, TrUserData);
-        'ErrorResponse' -> merge_msg_ErrorResponse(Prev, New, TrUserData)
+        'ErrorResponse' -> merge_msg_ErrorResponse(Prev, New, TrUserData);
+        'GetPlayerSnapshotRequest' -> merge_msg_GetPlayerSnapshotRequest(Prev, New, TrUserData);
+        'ResourceSnapshot' -> merge_msg_ResourceSnapshot(Prev, New, TrUserData);
+        'BuildingSnapshot' -> merge_msg_BuildingSnapshot(Prev, New, TrUserData);
+        'TroopSnapshot' -> merge_msg_TroopSnapshot(Prev, New, TrUserData);
+        'PlayerSnapshotResponse' -> merge_msg_PlayerSnapshotResponse(Prev, New, TrUserData);
+        'SessionReplaced' -> merge_msg_SessionReplaced(Prev, New, TrUserData)
     end.
 
 -compile({nowarn_unused_function,merge_msg_Envelope/3}).
@@ -942,10 +1891,15 @@ merge_msg_WsAuthResponse(PMsg, NMsg, _) ->
              {#{error_code := PFerror_code}, _} -> S3#{error_code => PFerror_code};
              _ -> S3
          end,
+    S5 = case {PMsg, NMsg} of
+             {_, #{retryable := NFretryable}} -> S4#{retryable => NFretryable};
+             {#{retryable := PFretryable}, _} -> S4#{retryable => PFretryable};
+             _ -> S4
+         end,
     case {PMsg, NMsg} of
-        {_, #{retryable := NFretryable}} -> S4#{retryable => NFretryable};
-        {#{retryable := PFretryable}, _} -> S4#{retryable => PFretryable};
-        _ -> S4
+        {_, #{player_id := NFplayer_id}} -> S5#{player_id => NFplayer_id};
+        {#{player_id := PFplayer_id}, _} -> S5#{player_id => PFplayer_id};
+        _ -> S5
     end.
 
 -compile({nowarn_unused_function,merge_msg_PingRequest/3}).
@@ -985,6 +1939,182 @@ merge_msg_ErrorResponse(PMsg, NMsg, _) ->
         _ -> S2
     end.
 
+-compile({nowarn_unused_function,merge_msg_GetPlayerSnapshotRequest/3}).
+merge_msg_GetPlayerSnapshotRequest(_Prev, New, _TrUserData) -> New.
+
+-compile({nowarn_unused_function,merge_msg_ResourceSnapshot/3}).
+merge_msg_ResourceSnapshot(PMsg, NMsg, _) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{resource_type := NFresource_type}} -> S1#{resource_type => NFresource_type};
+             {#{resource_type := PFresource_type}, _} -> S1#{resource_type => PFresource_type};
+             _ -> S1
+         end,
+    S3 = case {PMsg, NMsg} of
+             {_, #{amount := NFamount}} -> S2#{amount => NFamount};
+             {#{amount := PFamount}, _} -> S2#{amount => PFamount};
+             _ -> S2
+         end,
+    S4 = case {PMsg, NMsg} of
+             {_, #{capacity := NFcapacity}} -> S3#{capacity => NFcapacity};
+             {#{capacity := PFcapacity}, _} -> S3#{capacity => PFcapacity};
+             _ -> S3
+         end,
+    S5 = case {PMsg, NMsg} of
+             {_, #{rate_per_second := NFrate_per_second}} -> S4#{rate_per_second => NFrate_per_second};
+             {#{rate_per_second := PFrate_per_second}, _} -> S4#{rate_per_second => PFrate_per_second};
+             _ -> S4
+         end,
+    case {PMsg, NMsg} of
+        {_, #{version := NFversion}} -> S5#{version => NFversion};
+        {#{version := PFversion}, _} -> S5#{version => PFversion};
+        _ -> S5
+    end.
+
+-compile({nowarn_unused_function,merge_msg_BuildingSnapshot/3}).
+merge_msg_BuildingSnapshot(PMsg, NMsg, _) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{building_id := NFbuilding_id}} -> S1#{building_id => NFbuilding_id};
+             {#{building_id := PFbuilding_id}, _} -> S1#{building_id => PFbuilding_id};
+             _ -> S1
+         end,
+    S3 = case {PMsg, NMsg} of
+             {_, #{slot_no := NFslot_no}} -> S2#{slot_no => NFslot_no};
+             {#{slot_no := PFslot_no}, _} -> S2#{slot_no => PFslot_no};
+             _ -> S2
+         end,
+    S4 = case {PMsg, NMsg} of
+             {_, #{building_type := NFbuilding_type}} -> S3#{building_type => NFbuilding_type};
+             {#{building_type := PFbuilding_type}, _} -> S3#{building_type => PFbuilding_type};
+             _ -> S3
+         end,
+    S5 = case {PMsg, NMsg} of
+             {_, #{level := NFlevel}} -> S4#{level => NFlevel};
+             {#{level := PFlevel}, _} -> S4#{level => PFlevel};
+             _ -> S4
+         end,
+    S6 = case {PMsg, NMsg} of
+             {_, #{state := NFstate}} -> S5#{state => NFstate};
+             {#{state := PFstate}, _} -> S5#{state => PFstate};
+             _ -> S5
+         end,
+    case {PMsg, NMsg} of
+        {_, #{version := NFversion}} -> S6#{version => NFversion};
+        {#{version := PFversion}, _} -> S6#{version => PFversion};
+        _ -> S6
+    end.
+
+-compile({nowarn_unused_function,merge_msg_TroopSnapshot/3}).
+merge_msg_TroopSnapshot(PMsg, NMsg, _) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{troop_id := NFtroop_id}} -> S1#{troop_id => NFtroop_id};
+             {#{troop_id := PFtroop_id}, _} -> S1#{troop_id => PFtroop_id};
+             _ -> S1
+         end,
+    S3 = case {PMsg, NMsg} of
+             {_, #{troop_no := NFtroop_no}} -> S2#{troop_no => NFtroop_no};
+             {#{troop_no := PFtroop_no}, _} -> S2#{troop_no => PFtroop_no};
+             _ -> S2
+         end,
+    S4 = case {PMsg, NMsg} of
+             {_, #{state := NFstate}} -> S3#{state => NFstate};
+             {#{state := PFstate}, _} -> S3#{state => PFstate};
+             _ -> S3
+         end,
+    S5 = case {PMsg, NMsg} of
+             {_, #{unit_count := NFunit_count}} -> S4#{unit_count => NFunit_count};
+             {#{unit_count := PFunit_count}, _} -> S4#{unit_count => PFunit_count};
+             _ -> S4
+         end,
+    case {PMsg, NMsg} of
+        {_, #{version := NFversion}} -> S5#{version => NFversion};
+        {#{version := PFversion}, _} -> S5#{version => PFversion};
+        _ -> S5
+    end.
+
+-compile({nowarn_unused_function,merge_msg_PlayerSnapshotResponse/3}).
+merge_msg_PlayerSnapshotResponse(PMsg, NMsg, TrUserData) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{player_id := NFplayer_id}} -> S1#{player_id => NFplayer_id};
+             {#{player_id := PFplayer_id}, _} -> S1#{player_id => PFplayer_id};
+             _ -> S1
+         end,
+    S3 = case {PMsg, NMsg} of
+             {_, #{account_id := NFaccount_id}} -> S2#{account_id => NFaccount_id};
+             {#{account_id := PFaccount_id}, _} -> S2#{account_id => PFaccount_id};
+             _ -> S2
+         end,
+    S4 = case {PMsg, NMsg} of
+             {_, #{world_id := NFworld_id}} -> S3#{world_id => NFworld_id};
+             {#{world_id := PFworld_id}, _} -> S3#{world_id => PFworld_id};
+             _ -> S3
+         end,
+    S5 = case {PMsg, NMsg} of
+             {_, #{player_name := NFplayer_name}} -> S4#{player_name => NFplayer_name};
+             {#{player_name := PFplayer_name}, _} -> S4#{player_name => PFplayer_name};
+             _ -> S4
+         end,
+    S6 = case {PMsg, NMsg} of
+             {_, #{player_version := NFplayer_version}} -> S5#{player_version => NFplayer_version};
+             {#{player_version := PFplayer_version}, _} -> S5#{player_version => PFplayer_version};
+             _ -> S5
+         end,
+    S7 = case {PMsg, NMsg} of
+             {_, #{city_id := NFcity_id}} -> S6#{city_id => NFcity_id};
+             {#{city_id := PFcity_id}, _} -> S6#{city_id => PFcity_id};
+             _ -> S6
+         end,
+    S8 = case {PMsg, NMsg} of
+             {_, #{city_name := NFcity_name}} -> S7#{city_name => NFcity_name};
+             {#{city_name := PFcity_name}, _} -> S7#{city_name => PFcity_name};
+             _ -> S7
+         end,
+    S9 = case {PMsg, NMsg} of
+             {_, #{city_x := NFcity_x}} -> S8#{city_x => NFcity_x};
+             {#{city_x := PFcity_x}, _} -> S8#{city_x => PFcity_x};
+             _ -> S8
+         end,
+    S10 = case {PMsg, NMsg} of
+              {_, #{city_y := NFcity_y}} -> S9#{city_y => NFcity_y};
+              {#{city_y := PFcity_y}, _} -> S9#{city_y => PFcity_y};
+              _ -> S9
+          end,
+    S11 = case {PMsg, NMsg} of
+              {_, #{city_version := NFcity_version}} -> S10#{city_version => NFcity_version};
+              {#{city_version := PFcity_version}, _} -> S10#{city_version => PFcity_version};
+              _ -> S10
+          end,
+    S12 = case {PMsg, NMsg} of
+              {#{resources := PFresources}, #{resources := NFresources}} -> S11#{resources => 'erlang_++'(PFresources, NFresources, TrUserData)};
+              {_, #{resources := NFresources}} -> S11#{resources => NFresources};
+              {#{resources := PFresources}, _} -> S11#{resources => PFresources};
+              {_, _} -> S11
+          end,
+    S13 = case {PMsg, NMsg} of
+              {#{buildings := PFbuildings}, #{buildings := NFbuildings}} -> S12#{buildings => 'erlang_++'(PFbuildings, NFbuildings, TrUserData)};
+              {_, #{buildings := NFbuildings}} -> S12#{buildings => NFbuildings};
+              {#{buildings := PFbuildings}, _} -> S12#{buildings => PFbuildings};
+              {_, _} -> S12
+          end,
+    case {PMsg, NMsg} of
+        {#{troops := PFtroops}, #{troops := NFtroops}} -> S13#{troops => 'erlang_++'(PFtroops, NFtroops, TrUserData)};
+        {_, #{troops := NFtroops}} -> S13#{troops => NFtroops};
+        {#{troops := PFtroops}, _} -> S13#{troops => PFtroops};
+        {_, _} -> S13
+    end.
+
+-compile({nowarn_unused_function,merge_msg_SessionReplaced/3}).
+merge_msg_SessionReplaced(PMsg, NMsg, _) ->
+    S1 = #{},
+    case {PMsg, NMsg} of
+        {_, #{player_id := NFplayer_id}} -> S1#{player_id => NFplayer_id};
+        {#{player_id := PFplayer_id}, _} -> S1#{player_id => PFplayer_id};
+        _ -> S1
+    end.
+
 
 verify_msg(Msg, MsgName) when is_atom(MsgName) -> verify_msg(Msg, MsgName, []).
 
@@ -997,6 +2127,12 @@ verify_msg(Msg, MsgName, Opts) ->
         'PingRequest' -> v_msg_PingRequest(Msg, [MsgName], TrUserData);
         'PongResponse' -> v_msg_PongResponse(Msg, [MsgName], TrUserData);
         'ErrorResponse' -> v_msg_ErrorResponse(Msg, [MsgName], TrUserData);
+        'GetPlayerSnapshotRequest' -> v_msg_GetPlayerSnapshotRequest(Msg, [MsgName], TrUserData);
+        'ResourceSnapshot' -> v_msg_ResourceSnapshot(Msg, [MsgName], TrUserData);
+        'BuildingSnapshot' -> v_msg_BuildingSnapshot(Msg, [MsgName], TrUserData);
+        'TroopSnapshot' -> v_msg_TroopSnapshot(Msg, [MsgName], TrUserData);
+        'PlayerSnapshotResponse' -> v_msg_PlayerSnapshotResponse(Msg, [MsgName], TrUserData);
+        'SessionReplaced' -> v_msg_SessionReplaced(Msg, [MsgName], TrUserData);
         _ -> mk_type_error(not_a_known_message, Msg, [])
     end.
 
@@ -1080,10 +2216,15 @@ v_msg_WsAuthResponse(#{} = M, Path, TrUserData) ->
         #{retryable := F4} -> v_type_bool(F4, [retryable | Path], TrUserData);
         _ -> ok
     end,
+    case M of
+        #{player_id := F5} -> v_type_uint64(F5, [player_id | Path], TrUserData);
+        _ -> ok
+    end,
     lists:foreach(fun (authenticated) -> ok;
                       (account_id) -> ok;
                       (error_code) -> ok;
                       (retryable) -> ok;
+                      (player_id) -> ok;
                       (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
                   end,
                   maps:keys(M)),
@@ -1145,6 +2286,241 @@ v_msg_ErrorResponse(#{} = M, Path, TrUserData) ->
     ok;
 v_msg_ErrorResponse(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'ErrorResponse'}, M, Path);
 v_msg_ErrorResponse(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'ErrorResponse'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_GetPlayerSnapshotRequest/3}).
+-dialyzer({nowarn_function,v_msg_GetPlayerSnapshotRequest/3}).
+v_msg_GetPlayerSnapshotRequest(#{} = M, Path, _) ->
+    lists:foreach(fun (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path) end, maps:keys(M)),
+    ok;
+v_msg_GetPlayerSnapshotRequest(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'GetPlayerSnapshotRequest'}, M, Path);
+v_msg_GetPlayerSnapshotRequest(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'GetPlayerSnapshotRequest'}, X, Path).
+
+-compile({nowarn_unused_function,v_submsg_ResourceSnapshot/3}).
+-dialyzer({nowarn_function,v_submsg_ResourceSnapshot/3}).
+v_submsg_ResourceSnapshot(Msg, Path, TrUserData) -> v_msg_ResourceSnapshot(Msg, Path, TrUserData).
+
+-compile({nowarn_unused_function,v_msg_ResourceSnapshot/3}).
+-dialyzer({nowarn_function,v_msg_ResourceSnapshot/3}).
+v_msg_ResourceSnapshot(#{} = M, Path, TrUserData) ->
+    case M of
+        #{resource_type := F1} -> v_type_string(F1, [resource_type | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{amount := F2} -> v_type_uint64(F2, [amount | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{capacity := F3} -> v_type_uint64(F3, [capacity | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{rate_per_second := F4} -> v_type_uint64(F4, [rate_per_second | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{version := F5} -> v_type_uint64(F5, [version | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (resource_type) -> ok;
+                      (amount) -> ok;
+                      (capacity) -> ok;
+                      (rate_per_second) -> ok;
+                      (version) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_ResourceSnapshot(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'ResourceSnapshot'}, M, Path);
+v_msg_ResourceSnapshot(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'ResourceSnapshot'}, X, Path).
+
+-compile({nowarn_unused_function,v_submsg_BuildingSnapshot/3}).
+-dialyzer({nowarn_function,v_submsg_BuildingSnapshot/3}).
+v_submsg_BuildingSnapshot(Msg, Path, TrUserData) -> v_msg_BuildingSnapshot(Msg, Path, TrUserData).
+
+-compile({nowarn_unused_function,v_msg_BuildingSnapshot/3}).
+-dialyzer({nowarn_function,v_msg_BuildingSnapshot/3}).
+v_msg_BuildingSnapshot(#{} = M, Path, TrUserData) ->
+    case M of
+        #{building_id := F1} -> v_type_uint64(F1, [building_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{slot_no := F2} -> v_type_uint32(F2, [slot_no | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{building_type := F3} -> v_type_string(F3, [building_type | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{level := F4} -> v_type_uint32(F4, [level | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{state := F5} -> v_type_string(F5, [state | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{version := F6} -> v_type_uint64(F6, [version | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (building_id) -> ok;
+                      (slot_no) -> ok;
+                      (building_type) -> ok;
+                      (level) -> ok;
+                      (state) -> ok;
+                      (version) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_BuildingSnapshot(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'BuildingSnapshot'}, M, Path);
+v_msg_BuildingSnapshot(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'BuildingSnapshot'}, X, Path).
+
+-compile({nowarn_unused_function,v_submsg_TroopSnapshot/3}).
+-dialyzer({nowarn_function,v_submsg_TroopSnapshot/3}).
+v_submsg_TroopSnapshot(Msg, Path, TrUserData) -> v_msg_TroopSnapshot(Msg, Path, TrUserData).
+
+-compile({nowarn_unused_function,v_msg_TroopSnapshot/3}).
+-dialyzer({nowarn_function,v_msg_TroopSnapshot/3}).
+v_msg_TroopSnapshot(#{} = M, Path, TrUserData) ->
+    case M of
+        #{troop_id := F1} -> v_type_uint64(F1, [troop_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{troop_no := F2} -> v_type_uint32(F2, [troop_no | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{state := F3} -> v_type_string(F3, [state | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{unit_count := F4} -> v_type_uint64(F4, [unit_count | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{version := F5} -> v_type_uint64(F5, [version | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (troop_id) -> ok;
+                      (troop_no) -> ok;
+                      (state) -> ok;
+                      (unit_count) -> ok;
+                      (version) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_TroopSnapshot(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'TroopSnapshot'}, M, Path);
+v_msg_TroopSnapshot(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'TroopSnapshot'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_PlayerSnapshotResponse/3}).
+-dialyzer({nowarn_function,v_msg_PlayerSnapshotResponse/3}).
+v_msg_PlayerSnapshotResponse(#{} = M, Path, TrUserData) ->
+    case M of
+        #{player_id := F1} -> v_type_uint64(F1, [player_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{account_id := F2} -> v_type_uint64(F2, [account_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{world_id := F3} -> v_type_uint64(F3, [world_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{player_name := F4} -> v_type_string(F4, [player_name | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{player_version := F5} -> v_type_uint64(F5, [player_version | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{city_id := F6} -> v_type_uint64(F6, [city_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{city_name := F7} -> v_type_string(F7, [city_name | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{city_x := F8} -> v_type_uint32(F8, [city_x | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{city_y := F9} -> v_type_uint32(F9, [city_y | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{city_version := F10} -> v_type_uint64(F10, [city_version | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{resources := F11} ->
+            if is_list(F11) ->
+                   _ = [v_submsg_ResourceSnapshot(Elem, [resources | Path], TrUserData) || Elem <- F11],
+                   ok;
+               true -> mk_type_error({invalid_list_of, {msg, 'ResourceSnapshot'}}, F11, [resources | Path])
+            end;
+        _ -> ok
+    end,
+    case M of
+        #{buildings := F12} ->
+            if is_list(F12) ->
+                   _ = [v_submsg_BuildingSnapshot(Elem, [buildings | Path], TrUserData) || Elem <- F12],
+                   ok;
+               true -> mk_type_error({invalid_list_of, {msg, 'BuildingSnapshot'}}, F12, [buildings | Path])
+            end;
+        _ -> ok
+    end,
+    case M of
+        #{troops := F13} ->
+            if is_list(F13) ->
+                   _ = [v_submsg_TroopSnapshot(Elem, [troops | Path], TrUserData) || Elem <- F13],
+                   ok;
+               true -> mk_type_error({invalid_list_of, {msg, 'TroopSnapshot'}}, F13, [troops | Path])
+            end;
+        _ -> ok
+    end,
+    lists:foreach(fun (player_id) -> ok;
+                      (account_id) -> ok;
+                      (world_id) -> ok;
+                      (player_name) -> ok;
+                      (player_version) -> ok;
+                      (city_id) -> ok;
+                      (city_name) -> ok;
+                      (city_x) -> ok;
+                      (city_y) -> ok;
+                      (city_version) -> ok;
+                      (resources) -> ok;
+                      (buildings) -> ok;
+                      (troops) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_PlayerSnapshotResponse(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'PlayerSnapshotResponse'}, M, Path);
+v_msg_PlayerSnapshotResponse(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'PlayerSnapshotResponse'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_SessionReplaced/3}).
+-dialyzer({nowarn_function,v_msg_SessionReplaced/3}).
+v_msg_SessionReplaced(#{} = M, Path, TrUserData) ->
+    case M of
+        #{player_id := F1} -> v_type_uint64(F1, [player_id | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (player_id) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_SessionReplaced(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'SessionReplaced'}, M, Path);
+v_msg_SessionReplaced(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'SessionReplaced'}, X, Path).
 
 -compile({nowarn_unused_function,v_type_uint32/3}).
 -dialyzer({nowarn_function,v_type_uint32/3}).
@@ -1234,19 +2610,56 @@ get_msg_defs() ->
       [#{name => authenticated, fnum => 1, rnum => 2, type => bool, occurrence => optional, opts => []},
        #{name => account_id, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
        #{name => error_code, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
-       #{name => retryable, fnum => 4, rnum => 5, type => bool, occurrence => optional, opts => []}]},
+       #{name => retryable, fnum => 4, rnum => 5, type => bool, occurrence => optional, opts => []},
+       #{name => player_id, fnum => 5, rnum => 6, type => uint64, occurrence => optional, opts => []}]},
      {{msg, 'PingRequest'}, [#{name => client_time_ms, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}]},
      {{msg, 'PongResponse'}, [#{name => client_time_ms, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}, #{name => server_time_ms, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []}]},
-     {{msg, 'ErrorResponse'}, [#{name => error_code, fnum => 1, rnum => 2, type => string, occurrence => optional, opts => []}, #{name => retryable, fnum => 2, rnum => 3, type => bool, occurrence => optional, opts => []}]}].
+     {{msg, 'ErrorResponse'}, [#{name => error_code, fnum => 1, rnum => 2, type => string, occurrence => optional, opts => []}, #{name => retryable, fnum => 2, rnum => 3, type => bool, occurrence => optional, opts => []}]},
+     {{msg, 'GetPlayerSnapshotRequest'}, []},
+     {{msg, 'ResourceSnapshot'},
+      [#{name => resource_type, fnum => 1, rnum => 2, type => string, occurrence => optional, opts => []},
+       #{name => amount, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
+       #{name => capacity, fnum => 3, rnum => 4, type => uint64, occurrence => optional, opts => []},
+       #{name => rate_per_second, fnum => 4, rnum => 5, type => uint64, occurrence => optional, opts => []},
+       #{name => version, fnum => 5, rnum => 6, type => uint64, occurrence => optional, opts => []}]},
+     {{msg, 'BuildingSnapshot'},
+      [#{name => building_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+       #{name => slot_no, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+       #{name => building_type, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
+       #{name => level, fnum => 4, rnum => 5, type => uint32, occurrence => optional, opts => []},
+       #{name => state, fnum => 5, rnum => 6, type => string, occurrence => optional, opts => []},
+       #{name => version, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []}]},
+     {{msg, 'TroopSnapshot'},
+      [#{name => troop_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+       #{name => troop_no, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+       #{name => state, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
+       #{name => unit_count, fnum => 4, rnum => 5, type => uint64, occurrence => optional, opts => []},
+       #{name => version, fnum => 5, rnum => 6, type => uint64, occurrence => optional, opts => []}]},
+     {{msg, 'PlayerSnapshotResponse'},
+      [#{name => player_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+       #{name => account_id, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
+       #{name => world_id, fnum => 3, rnum => 4, type => uint64, occurrence => optional, opts => []},
+       #{name => player_name, fnum => 4, rnum => 5, type => string, occurrence => optional, opts => []},
+       #{name => player_version, fnum => 5, rnum => 6, type => uint64, occurrence => optional, opts => []},
+       #{name => city_id, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []},
+       #{name => city_name, fnum => 7, rnum => 8, type => string, occurrence => optional, opts => []},
+       #{name => city_x, fnum => 8, rnum => 9, type => uint32, occurrence => optional, opts => []},
+       #{name => city_y, fnum => 9, rnum => 10, type => uint32, occurrence => optional, opts => []},
+       #{name => city_version, fnum => 10, rnum => 11, type => uint64, occurrence => optional, opts => []},
+       #{name => resources, fnum => 11, rnum => 12, type => {msg, 'ResourceSnapshot'}, occurrence => repeated, opts => []},
+       #{name => buildings, fnum => 12, rnum => 13, type => {msg, 'BuildingSnapshot'}, occurrence => repeated, opts => []},
+       #{name => troops, fnum => 13, rnum => 14, type => {msg, 'TroopSnapshot'}, occurrence => repeated, opts => []}]},
+     {{msg, 'SessionReplaced'}, [#{name => player_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}]}].
 
 
-get_msg_names() -> ['Envelope', 'WsAuthRequest', 'WsAuthResponse', 'PingRequest', 'PongResponse', 'ErrorResponse'].
+get_msg_names() -> ['Envelope', 'WsAuthRequest', 'WsAuthResponse', 'PingRequest', 'PongResponse', 'ErrorResponse', 'GetPlayerSnapshotRequest', 'ResourceSnapshot', 'BuildingSnapshot', 'TroopSnapshot', 'PlayerSnapshotResponse', 'SessionReplaced'].
 
 
 get_group_names() -> [].
 
 
-get_msg_or_group_names() -> ['Envelope', 'WsAuthRequest', 'WsAuthResponse', 'PingRequest', 'PongResponse', 'ErrorResponse'].
+get_msg_or_group_names() ->
+    ['Envelope', 'WsAuthRequest', 'WsAuthResponse', 'PingRequest', 'PongResponse', 'ErrorResponse', 'GetPlayerSnapshotRequest', 'ResourceSnapshot', 'BuildingSnapshot', 'TroopSnapshot', 'PlayerSnapshotResponse', 'SessionReplaced'].
 
 
 get_enum_names() -> [].
@@ -1276,10 +2689,46 @@ find_msg_def('WsAuthResponse') ->
     [#{name => authenticated, fnum => 1, rnum => 2, type => bool, occurrence => optional, opts => []},
      #{name => account_id, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
      #{name => error_code, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
-     #{name => retryable, fnum => 4, rnum => 5, type => bool, occurrence => optional, opts => []}];
+     #{name => retryable, fnum => 4, rnum => 5, type => bool, occurrence => optional, opts => []},
+     #{name => player_id, fnum => 5, rnum => 6, type => uint64, occurrence => optional, opts => []}];
 find_msg_def('PingRequest') -> [#{name => client_time_ms, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}];
 find_msg_def('PongResponse') -> [#{name => client_time_ms, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}, #{name => server_time_ms, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []}];
 find_msg_def('ErrorResponse') -> [#{name => error_code, fnum => 1, rnum => 2, type => string, occurrence => optional, opts => []}, #{name => retryable, fnum => 2, rnum => 3, type => bool, occurrence => optional, opts => []}];
+find_msg_def('GetPlayerSnapshotRequest') -> [];
+find_msg_def('ResourceSnapshot') ->
+    [#{name => resource_type, fnum => 1, rnum => 2, type => string, occurrence => optional, opts => []},
+     #{name => amount, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
+     #{name => capacity, fnum => 3, rnum => 4, type => uint64, occurrence => optional, opts => []},
+     #{name => rate_per_second, fnum => 4, rnum => 5, type => uint64, occurrence => optional, opts => []},
+     #{name => version, fnum => 5, rnum => 6, type => uint64, occurrence => optional, opts => []}];
+find_msg_def('BuildingSnapshot') ->
+    [#{name => building_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+     #{name => slot_no, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+     #{name => building_type, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
+     #{name => level, fnum => 4, rnum => 5, type => uint32, occurrence => optional, opts => []},
+     #{name => state, fnum => 5, rnum => 6, type => string, occurrence => optional, opts => []},
+     #{name => version, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []}];
+find_msg_def('TroopSnapshot') ->
+    [#{name => troop_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+     #{name => troop_no, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+     #{name => state, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
+     #{name => unit_count, fnum => 4, rnum => 5, type => uint64, occurrence => optional, opts => []},
+     #{name => version, fnum => 5, rnum => 6, type => uint64, occurrence => optional, opts => []}];
+find_msg_def('PlayerSnapshotResponse') ->
+    [#{name => player_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+     #{name => account_id, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
+     #{name => world_id, fnum => 3, rnum => 4, type => uint64, occurrence => optional, opts => []},
+     #{name => player_name, fnum => 4, rnum => 5, type => string, occurrence => optional, opts => []},
+     #{name => player_version, fnum => 5, rnum => 6, type => uint64, occurrence => optional, opts => []},
+     #{name => city_id, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []},
+     #{name => city_name, fnum => 7, rnum => 8, type => string, occurrence => optional, opts => []},
+     #{name => city_x, fnum => 8, rnum => 9, type => uint32, occurrence => optional, opts => []},
+     #{name => city_y, fnum => 9, rnum => 10, type => uint32, occurrence => optional, opts => []},
+     #{name => city_version, fnum => 10, rnum => 11, type => uint64, occurrence => optional, opts => []},
+     #{name => resources, fnum => 11, rnum => 12, type => {msg, 'ResourceSnapshot'}, occurrence => repeated, opts => []},
+     #{name => buildings, fnum => 12, rnum => 13, type => {msg, 'BuildingSnapshot'}, occurrence => repeated, opts => []},
+     #{name => troops, fnum => 13, rnum => 14, type => {msg, 'TroopSnapshot'}, occurrence => repeated, opts => []}];
+find_msg_def('SessionReplaced') -> [#{name => player_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}];
 find_msg_def(_) -> error.
 
 
@@ -1344,6 +2793,12 @@ fqbin_to_msg_name(<<"slg.protocol.v1.WsAuthResponse">>) -> 'WsAuthResponse';
 fqbin_to_msg_name(<<"slg.protocol.v1.PingRequest">>) -> 'PingRequest';
 fqbin_to_msg_name(<<"slg.protocol.v1.PongResponse">>) -> 'PongResponse';
 fqbin_to_msg_name(<<"slg.protocol.v1.ErrorResponse">>) -> 'ErrorResponse';
+fqbin_to_msg_name(<<"slg.protocol.v1.GetPlayerSnapshotRequest">>) -> 'GetPlayerSnapshotRequest';
+fqbin_to_msg_name(<<"slg.protocol.v1.ResourceSnapshot">>) -> 'ResourceSnapshot';
+fqbin_to_msg_name(<<"slg.protocol.v1.BuildingSnapshot">>) -> 'BuildingSnapshot';
+fqbin_to_msg_name(<<"slg.protocol.v1.TroopSnapshot">>) -> 'TroopSnapshot';
+fqbin_to_msg_name(<<"slg.protocol.v1.PlayerSnapshotResponse">>) -> 'PlayerSnapshotResponse';
+fqbin_to_msg_name(<<"slg.protocol.v1.SessionReplaced">>) -> 'SessionReplaced';
 fqbin_to_msg_name(E) -> error({gpb_error, {badmsg, E}}).
 
 
@@ -1353,6 +2808,12 @@ msg_name_to_fqbin('WsAuthResponse') -> <<"slg.protocol.v1.WsAuthResponse">>;
 msg_name_to_fqbin('PingRequest') -> <<"slg.protocol.v1.PingRequest">>;
 msg_name_to_fqbin('PongResponse') -> <<"slg.protocol.v1.PongResponse">>;
 msg_name_to_fqbin('ErrorResponse') -> <<"slg.protocol.v1.ErrorResponse">>;
+msg_name_to_fqbin('GetPlayerSnapshotRequest') -> <<"slg.protocol.v1.GetPlayerSnapshotRequest">>;
+msg_name_to_fqbin('ResourceSnapshot') -> <<"slg.protocol.v1.ResourceSnapshot">>;
+msg_name_to_fqbin('BuildingSnapshot') -> <<"slg.protocol.v1.BuildingSnapshot">>;
+msg_name_to_fqbin('TroopSnapshot') -> <<"slg.protocol.v1.TroopSnapshot">>;
+msg_name_to_fqbin('PlayerSnapshotResponse') -> <<"slg.protocol.v1.PlayerSnapshotResponse">>;
+msg_name_to_fqbin('SessionReplaced') -> <<"slg.protocol.v1.SessionReplaced">>;
 msg_name_to_fqbin(E) -> error({gpb_error, {badmsg, E}}).
 
 
@@ -1391,7 +2852,8 @@ get_all_source_basenames() -> ["slg_protocol_v1.proto"].
 get_all_proto_names() -> ["slg_protocol_v1"].
 
 
-get_msg_containment("slg_protocol_v1") -> ['Envelope', 'ErrorResponse', 'PingRequest', 'PongResponse', 'WsAuthRequest', 'WsAuthResponse'];
+get_msg_containment("slg_protocol_v1") ->
+    ['BuildingSnapshot', 'Envelope', 'ErrorResponse', 'GetPlayerSnapshotRequest', 'PingRequest', 'PlayerSnapshotResponse', 'PongResponse', 'ResourceSnapshot', 'SessionReplaced', 'TroopSnapshot', 'WsAuthRequest', 'WsAuthResponse'];
 get_msg_containment(P) -> error({gpb_error, {badproto, P}}).
 
 
@@ -1417,6 +2879,12 @@ get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WsAuthResponse">>) -> "slg_pro
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PingRequest">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PongResponse">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.ErrorResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetPlayerSnapshotRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.ResourceSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.BuildingSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TroopSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PlayerSnapshotResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.SessionReplaced">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(E) -> error({gpb_error, {badmsg, E}}).
 
 

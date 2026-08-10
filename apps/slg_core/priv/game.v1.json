@@ -2,12 +2,34 @@
   "schema_version": 1,
   "game_version": "2026.08.1",
   "world": {
+    "default_world_id": 1,
+    "default_world_name": "开拓之境",
     "width": 256,
     "height": 256,
     "partition_width": 32,
-    "partition_height": 32
+    "partition_height": 32,
+    "spawn_margin": 2,
+    "spawn_spacing": 4,
+    "territory_radius": 1
   },
   "resources": {
-    "types": ["wood", "stone", "iron", "food"]
+    "types": ["wood", "stone", "iron", "food"],
+    "initial": {
+      "wood": {"amount": 1000, "capacity": 10000, "rate_per_second": 1},
+      "stone": {"amount": 1000, "capacity": 10000, "rate_per_second": 1},
+      "iron": {"amount": 1000, "capacity": 10000, "rate_per_second": 1},
+      "food": {"amount": 1000, "capacity": 10000, "rate_per_second": 1}
+    }
+  },
+  "registration": {
+    "city_name": "主城",
+    "initial_troop_units": 100,
+    "buildings": [
+      {"slot": 1, "type": "wood_field", "level": 1},
+      {"slot": 2, "type": "quarry", "level": 1},
+      {"slot": 3, "type": "iron_mine", "level": 1},
+      {"slot": 4, "type": "farm", "level": 1},
+      {"slot": 5, "type": "warehouse", "level": 1}
+    ]
   }
 }

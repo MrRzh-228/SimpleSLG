@@ -3,7 +3,7 @@
     {vsn, "0.1.0"},
     {registered, [slg_account_sup, slg_account_password_server]},
     {mod, {slg_account_app, []}},
-    {applications, [kernel, stdlib, crypto, jose, slg_core, slg_store]},
+    {applications, [kernel, stdlib, crypto, jose, slg_core, slg_store, slg_player]},
     {optional_applications, [bcrypt]},
     {env, [
         {bcrypt_log_rounds, 12},

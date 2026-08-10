@@ -72,6 +72,9 @@ message_type(ws_auth_request) -> <<"ws.auth.request.v1">>;
 message_type(ws_auth_response) -> <<"ws.auth.response.v1">>;
 message_type(ping_request) -> <<"ping.request.v1">>;
 message_type(pong_response) -> <<"pong.response.v1">>;
+message_type(get_player_snapshot_request) -> <<"player.snapshot.request.v1">>;
+message_type(player_snapshot_response) -> <<"player.snapshot.response.v1">>;
+message_type(session_replaced) -> <<"session.replaced.v1">>;
 message_type(error_response) -> <<"error.response.v1">>.
 
 -spec with_message(atom(), fun((atom()) -> term())) -> term().
@@ -79,6 +82,9 @@ with_message(ws_auth_request, Fun) -> Fun('WsAuthRequest');
 with_message(ws_auth_response, Fun) -> Fun('WsAuthResponse');
 with_message(ping_request, Fun) -> Fun('PingRequest');
 with_message(pong_response, Fun) -> Fun('PongResponse');
+with_message(get_player_snapshot_request, Fun) -> Fun('GetPlayerSnapshotRequest');
+with_message(player_snapshot_response, Fun) -> Fun('PlayerSnapshotResponse');
+with_message(session_replaced, Fun) -> Fun('SessionReplaced');
 with_message(error_response, Fun) -> Fun('ErrorResponse');
 with_message(_Type, _Fun) -> failure(unknown_message_type).
 

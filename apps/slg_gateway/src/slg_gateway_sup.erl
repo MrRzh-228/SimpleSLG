@@ -11,6 +11,12 @@ start_link() -> supervisor:start_link({local, ?MODULE}, ?MODULE, []).
 -spec init([]) -> {ok, {supervisor:sup_flags(), [supervisor:child_spec()]}}.
 init([]) ->
     Children = [
+        #{id => slg_gateway_session_metrics,
+            start => {slg_gateway_session_metrics, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [slg_gateway_session_metrics]},
         #{id => slg_gateway_auth_limiter,
             start => {slg_gateway_auth_limiter, start_link, []},
             restart => permanent,

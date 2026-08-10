@@ -28,6 +28,7 @@ init([]) ->
         {<<"/v1/sessions">>, slg_gateway_account_handler, login},
         {<<"/v1/sessions/refresh">>, slg_gateway_account_handler, refresh},
         {<<"/v1/sessions/current">>, slg_gateway_account_handler, logout},
+        {<<"/v1/registrations/:id">>, slg_gateway_registration_handler, #{}},
         %% 旧路径仅作为兼容别名；新客户端与文档统一使用上面的资源式路径。
         {<<"/v1/account/register">>, slg_gateway_account_handler, register},
         {<<"/v1/account/login">>, slg_gateway_account_handler, login},

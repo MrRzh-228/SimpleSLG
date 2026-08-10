@@ -39,6 +39,10 @@ HTTP 请求体为 `application/json`，最大 16 KiB。客户端可以通过
 }
 ```
 
+第 5 周起，注册成功响应会追加 `registration_id`、`registration_status` 和角色摘要；
+初始化暂时不可用时返回 HTTP 202 与 `pending`，客户端使用相同 `command_id` 重试或查询
+`GET /v1/registrations/{id}`。完整恢复语义见 `stage-5-registration-player.md`。
+
 登录同样使用稳定 `command_id`。Refresh Token、命令结果与 `account.session.created`
 Outbox 事件在同一事务提交；响应丢失后可跨 logic 节点重放并重建完全相同的令牌：
 

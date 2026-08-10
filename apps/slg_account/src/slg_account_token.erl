@@ -6,7 +6,7 @@
 
 -export([issue_access/1, issue_access_for_command/3, verify/1,
     refresh_hash/1, request_hash/1, login_request_hash/2, refresh_request_hash/1,
-    logout_request_hash/1, login_refresh/2, replacement_refresh/2]).
+    logout_request_hash/1, registration_id/1, login_refresh/2, replacement_refresh/2]).
 
 -define(ISSUER, <<"slg-server">>).
 -define(AUDIENCE, <<"slg-game">>).
@@ -78,6 +78,13 @@ refresh_request_hash(CurrentToken) ->
 -spec logout_request_hash(binary()) -> {ok, binary()} | {error, map()}.
 logout_request_hash(CurrentToken) ->
     keyed_hash(<<"account.logout.request">>, CurrentToken).
+
+-spec registration_id(binary()) -> {ok, binary()} | {error, map()}.
+registration_id(CommandId) ->
+    case keyed_hash(<<"account.registration.id">>, CommandId) of
+        {ok, Bytes} -> {ok, base64url(Bytes)};
+        {error, Reason} -> {error, Reason}
+    end.
 
 -spec login_refresh(binary(), pos_integer()) ->
     {ok, {binary(), binary()}} | {error, map()}.

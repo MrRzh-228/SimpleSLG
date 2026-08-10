@@ -3,11 +3,14 @@
 %% @doc Gateway 到账号领域的本地/跨节点调用适配器。
 %% 只依赖 slg_account_api facade，并把节点退出、超时和异常收敛为稳定错误。
 
--export([register/1, login/1, refresh/1, logout/1, verify_access_token/1,
+-export([register/1, registration_status/1, login/1, refresh/1, logout/1, verify_access_token/1,
     health/0, logic_nodes/0]).
 
 -spec register(map()) -> {ok, map()} | {error, map()}.
 register(Request) -> call(register, [Request]).
+
+-spec registration_status(binary()) -> {ok, map()} | {error, map()}.
+registration_status(RegistrationId) -> call(registration_status, [RegistrationId]).
 
 -spec login(map()) -> {ok, map()} | {error, map()}.
 login(Request) -> call(login, [Request]).

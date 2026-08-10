@@ -73,7 +73,7 @@ invoke(logout, Request) -> slg_gateway_account_client:logout(Request).
 respond({ok, Data}, Req0, Action, CorrelationId) ->
     Body = iolist_to_binary(json:encode(#{schema_version => 1,
         correlation_id => CorrelationId, ok => true, data => Data})),
-    Req = cowboy_req:reply(success_status(Action), response_headers(CorrelationId), Body, Req0),
+    Req = cowboy_req:reply(success_status(Action, Data), response_headers(CorrelationId), Body, Req0),
     {ok, Req, Action};
 respond({error, Error}, Req, Action, CorrelationId) ->
     respond_error(error_status(Error), maps:get(code, Error, internal_error),
@@ -112,9 +112,11 @@ is_json(Req) ->
         _ -> false
     end.
 
--spec success_status(atom()) -> 200 | 201.
-success_status(register) -> 201;
-success_status(_) -> 200.
+-spec success_status(atom(), map()) -> 200 | 201 | 202.
+success_status(register, #{registration_status := pending}) -> 202;
+success_status(register, #{registration_status := failed}) -> 202;
+success_status(register, _Data) -> 201;
+success_status(_Action, _Data) -> 200.
 
 -spec expected_method(atom()) -> binary().
 expected_method(logout) -> <<"DELETE">>;

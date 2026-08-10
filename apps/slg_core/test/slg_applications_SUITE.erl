@@ -51,8 +51,10 @@ all_applications_start(_Config) ->
             slg_core_cluster_probe_sup,
             slg_core_cluster,
             slg_account_password_server,
+            slg_player_metrics,
             slg_player_session_sup,
             slg_world_partition_sup,
+            slg_gateway_session_metrics,
             slg_gateway_auth_limiter,
             slg_gateway_http
         ]
@@ -94,6 +96,8 @@ gateway_operational_routes(_Config) ->
     %% DELETE JSON body 是注销契约的一部分；存储禁用时应到达领域层并失败为 503，而非 404/405。
     {503, _LogoutBody} = json_request(delete, Port, "/v1/sessions/current", #{
         command_id => <<"logout-command-1">>, refresh_token => binary:copy(<<"r">>, 43)}),
+    {503, _RegistrationHeaders, _RegistrationBody} = get(Port,
+        "/v1/registrations/registration-test-id"),
     ok.
 
 -spec distributed_service_registry(list()) -> ok | {skip, string()}.

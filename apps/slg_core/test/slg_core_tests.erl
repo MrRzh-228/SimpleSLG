@@ -3,32 +3,21 @@
 -include_lib("eunit/include/eunit.hrl").
 
 valid_game_config_test() ->
-    Config = #{
-        <<"schema_version">> => 1,
-        <<"game_version">> => <<"test">>,
-        <<"world">> => #{
-            <<"width">> => 256,
-            <<"height">> => 256,
-            <<"partition_width">> => 32,
-            <<"partition_height">> => 32
-        },
-        <<"resources">> => #{<<"types">> => [<<"wood">>, <<"stone">>]}
-    },
+    Config = valid_config(),
     ?assertEqual(ok, slg_core_config:validate(Config)).
 
 invalid_partition_config_test() ->
-    Config = #{
-        <<"schema_version">> => 1,
-        <<"game_version">> => <<"test">>,
-        <<"world">> => #{
-            <<"width">> => 250,
-            <<"height">> => 256,
-            <<"partition_width">> => 32,
-            <<"partition_height">> => 32
-        },
-        <<"resources">> => #{<<"types">> => [<<"wood">>]}
-    },
+    Config0 = valid_config(),
+    World = maps:get(<<"world">>, Config0),
+    Config = Config0#{<<"world">> := World#{<<"width">> := 250}},
     ?assertMatch({error, [#{reason := not_divisor}]}, slg_core_config:validate(Config)).
+
+invalid_registration_config_test() ->
+    Config0 = valid_config(),
+    World = maps:get(<<"world">>, Config0),
+    Config = Config0#{<<"world">> := World#{<<"spawn_spacing">> := 2}},
+    ?assertMatch({error, [#{reason := overlaps_initial_territory}]},
+        slg_core_config:validate(Config)).
 
 parse_seed_nodes_test() ->
     ?assertEqual(
@@ -76,3 +65,24 @@ service_registry_test() ->
         ok = slg_core_api:leave_service(Service, self()),
         lists:foreach(fun application:stop/1, lists:reverse(Started))
     end.
+
+-spec valid_config() -> map().
+valid_config() -> #{
+    <<"schema_version">> => 1,
+    <<"game_version">> => <<"test">>,
+    <<"world">> => #{<<"default_world_id">> => 1,
+        <<"default_world_name">> => <<"test-world">>, <<"width">> => 256,
+        <<"height">> => 256, <<"partition_width">> => 32,
+        <<"partition_height">> => 32, <<"spawn_margin">> => 2,
+        <<"spawn_spacing">> => 4, <<"territory_radius">> => 1},
+    <<"resources">> => #{<<"types">> => [<<"wood">>, <<"stone">>],
+        <<"initial">> => #{
+            <<"wood">> => #{<<"amount">> => 1, <<"capacity">> => 10,
+                <<"rate_per_second">> => 1},
+            <<"stone">> => #{<<"amount">> => 1, <<"capacity">> => 10,
+                <<"rate_per_second">> => 1}}},
+    <<"registration">> => #{<<"city_name">> => <<"city">>,
+        <<"initial_troop_units">> => 10,
+        <<"buildings">> => [#{<<"slot">> => 1, <<"type">> => <<"warehouse">>,
+            <<"level">> => 1}]}
+}.

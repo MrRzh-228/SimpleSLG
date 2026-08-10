@@ -1,0 +1,15 @@
+CREATE TABLE IF NOT EXISTS cities (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    player_id BIGINT UNSIGNED NOT NULL,
+    world_id BIGINT UNSIGNED NOT NULL,
+    city_name VARCHAR(64) NOT NULL,
+    x INT UNSIGNED NOT NULL,
+    y INT UNSIGNED NOT NULL,
+    version BIGINT UNSIGNED NOT NULL DEFAULT 1,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    UNIQUE KEY uk_cities_player (player_id),
+    UNIQUE KEY uk_cities_world_position (world_id, x, y),
+    CONSTRAINT fk_cities_player FOREIGN KEY (player_id) REFERENCES players(id),
+    CONSTRAINT fk_cities_world FOREIGN KEY (world_id) REFERENCES worlds(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci

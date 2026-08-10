@@ -3,17 +3,18 @@
 %% @doc 账号权威状态与幂等命令的 MySQL 仓储。
 %% 注册、刷新令牌轮换/撤销、命令结果和 Outbox 事件必须在各自同一个事务中提交。
 
--export([register/5, find_credentials/1, create_session/6, rotate_refresh/5,
+-export([register/7, find_credentials/1, create_session/6, rotate_refresh/5,
     revoke_refresh/4]).
 
--spec register(binary(), binary(), binary(), binary(), binary()) ->
+-spec register(binary(), binary(), binary(), binary(), binary(), binary(), map()) ->
     {ok, map()} | {error, map()}.
-register(CommandId, CorrelationId, RequestHash, AccountName, PasswordHash) ->
+register(CommandId, CorrelationId, RequestHash, AccountName, PasswordHash,
+        RegistrationId, World) ->
     case slg_store_api:transaction(fun(Tx) ->
             register_tx(Tx, CommandId, CorrelationId, RequestHash,
-                AccountName, PasswordHash)
+                AccountName, PasswordHash, RegistrationId, World)
         end) of
-        {ok, AccountId} -> {ok, #{account_id => AccountId, account_name => AccountName}};
+        {ok, Result} when is_map(Result) -> {ok, Result#{account_name => AccountName}};
         {error, #{class := StoreClass} = StoreError}
                 when StoreClass =:= unavailable; StoreClass =:= busy;
                     StoreClass =:= concurrency; StoreClass =:= constraint;
@@ -85,9 +86,10 @@ revoke_refresh(CommandId, CorrelationId, RequestHash, CurrentHash) ->
         {error, _Reason} -> {error, slg_account_error:new(internal, logout_failed)}
     end.
 
--spec register_tx(slg_store_api:tx(), binary(), binary(), binary(), binary(), binary()) ->
-    {ok, pos_integer()} | {error, term()}.
-register_tx(Tx, CommandId, CorrelationId, RequestHash, AccountName, PasswordHash) ->
+-spec register_tx(slg_store_api:tx(), binary(), binary(), binary(), binary(), binary(),
+    binary(), map()) -> {ok, map()} | {error, term()}.
+register_tx(Tx, CommandId, CorrelationId, RequestHash, AccountName, PasswordHash,
+        RegistrationId, World) ->
     %% 先占位 processed_commands；唯一键把并发重复请求串行化为同一条命令记录。
     %% ON DUPLICATE KEY 只做无副作用更新，随后在行锁内核对命令类型与请求摘要。
     InsertCommand = <<"INSERT INTO processed_commands "
@@ -96,13 +98,14 @@ register_tx(Tx, CommandId, CorrelationId, RequestHash, AccountName, PasswordHash
         "ON DUPLICATE KEY UPDATE command_id = VALUES(command_id)">>,
     case slg_store_api:query(Tx, InsertCommand, [CommandId, RequestHash]) of
         ok -> resolve_registration(Tx, CommandId, CorrelationId, RequestHash,
-            AccountName, PasswordHash);
+            AccountName, PasswordHash, RegistrationId, World);
         {error, Reason} -> {error, Reason}
     end.
 
--spec resolve_registration(slg_store_api:tx(), binary(), binary(), binary(), binary(), binary()) ->
-    {ok, pos_integer()} | {error, term()}.
-resolve_registration(Tx, CommandId, CorrelationId, RequestHash, AccountName, PasswordHash) ->
+-spec resolve_registration(slg_store_api:tx(), binary(), binary(), binary(), binary(), binary(),
+    binary(), map()) -> {ok, map()} | {error, term()}.
+resolve_registration(Tx, CommandId, CorrelationId, RequestHash, AccountName, PasswordHash,
+        RegistrationId, World) ->
     %% FOR UPDATE 保证只有一个事务创建账号；同 ID 不同请求会命中 command_id_reused。
     Sql = <<"SELECT command_type, request_hash, CAST(result_payload AS CHAR) "
         "FROM processed_commands WHERE command_id = ? FOR UPDATE">>,
@@ -110,8 +113,8 @@ resolve_registration(Tx, CommandId, CorrelationId, RequestHash, AccountName, Pas
         {ok, _Columns, [[<<"account.register">>, RequestHash, Result]]} ->
             case nullish(Result) of
                 true -> create_account(Tx, CommandId, CorrelationId,
-                    AccountName, PasswordHash);
-                false -> existing_account_id(Result)
+                    AccountName, PasswordHash, RegistrationId, World);
+                false -> existing_registration(Result)
             end;
         {ok, _Columns, [_Other]} ->
             {error, slg_account_error:new(conflict, command_id_reused)};
@@ -119,27 +122,52 @@ resolve_registration(Tx, CommandId, CorrelationId, RequestHash, AccountName, Pas
         _ -> {error, slg_account_error:new(internal, command_resolution_failed)}
     end.
 
--spec create_account(slg_store_api:tx(), binary(), binary(), binary(), binary()) ->
-    {ok, pos_integer()} | {error, term()}.
-create_account(Tx, CommandId, CorrelationId, AccountName, PasswordHash) ->
+-spec create_account(slg_store_api:tx(), binary(), binary(), binary(), binary(), binary(), map()) ->
+    {ok, map()} | {error, term()}.
+create_account(Tx, CommandId, CorrelationId, AccountName, PasswordHash,
+        RegistrationId, World) ->
     case slg_store_api:query(Tx,
             <<"INSERT INTO accounts (account_name, password_hash) VALUES (?, ?)">>,
             [AccountName, PasswordHash]) of
         ok ->
             case slg_store_api:query(Tx, <<"SELECT LAST_INSERT_ID()">>, []) of
                 {ok, _Columns, [[AccountId]]} ->
-                    finish_registration(Tx, CommandId, CorrelationId,
-                        AccountId, AccountName);
+                    create_registration_saga(Tx, CommandId, CorrelationId,
+                        AccountId, AccountName, RegistrationId, World);
                 {error, Reason} -> {error, Reason};
                 _ -> {error, slg_account_error:new(internal, account_id_missing)}
             end;
         {error, Reason} -> {error, Reason}
     end.
 
--spec finish_registration(slg_store_api:tx(), binary(), binary(), pos_integer(), binary()) ->
-    {ok, pos_integer()} | {error, term()}.
-finish_registration(Tx, CommandId, CorrelationId, AccountId, AccountName) ->
-    Payload = iolist_to_binary(json:encode(#{account_id => AccountId})),
+-spec create_registration_saga(slg_store_api:tx(), binary(), binary(), pos_integer(), binary(),
+    binary(), map()) -> {ok, map()} | {error, term()}.
+create_registration_saga(Tx, CommandId, CorrelationId, AccountId, AccountName,
+        RegistrationId, World) ->
+    WorldId = maps:get(world_id, World),
+    EnsureWorld = <<"INSERT INTO worlds (id, world_name, width, height) VALUES (?, ?, ?, ?) "
+        "ON DUPLICATE KEY UPDATE id = VALUES(id)">>,
+    case slg_store_api:query(Tx, EnsureWorld, [WorldId, maps:get(world_name, World),
+            maps:get(width, World), maps:get(height, World)]) of
+        ok ->
+            SagaSql = <<"INSERT INTO registration_sagas "
+                "(registration_id, command_id, correlation_id, account_id, world_id, "
+                "player_name, player_name_normalized, status) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 'account_created')">>,
+            case slg_store_api:query(Tx, SagaSql, [RegistrationId, CommandId,
+                    CorrelationId, AccountId, WorldId, AccountName, AccountName]) of
+                ok -> finish_registration(Tx, CommandId, CorrelationId, AccountId,
+                    AccountName, RegistrationId);
+                {error, Reason} -> {error, Reason}
+            end;
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec finish_registration(slg_store_api:tx(), binary(), binary(), pos_integer(), binary(),
+    binary()) -> {ok, map()} | {error, term()}.
+finish_registration(Tx, CommandId, CorrelationId, AccountId, AccountName, RegistrationId) ->
+    Result = #{account_id => AccountId, registration_id => RegistrationId},
+    Payload = iolist_to_binary(json:encode(Result)),
     case slg_store_api:query(Tx,
             <<"UPDATE processed_commands SET owner_id = ?, result_payload = ?, "
                 "processed_at = UTC_TIMESTAMP(6) WHERE command_id = ?">>,
@@ -152,16 +180,28 @@ finish_registration(Tx, CommandId, CorrelationId, AccountId, AccountName) ->
                 payload => #{account_id => AccountId, account_name => AccountName},
                 payload_version => 1},
             case slg_store_api:enqueue_outbox(Tx, Event) of
-                ok -> {ok, AccountId};
+                ok -> {ok, Result};
                 {error, Reason} -> {error, Reason}
             end;
         {error, Reason} -> {error, Reason}
     end.
 
+-spec existing_registration(binary()) -> {ok, map()} | {error, map()}.
+existing_registration(Json) ->
+    try json:decode(Json) of
+        #{<<"account_id">> := AccountId, <<"registration_id">> := RegistrationId}
+                when is_integer(AccountId), AccountId > 0, is_binary(RegistrationId) ->
+            {ok, #{account_id => AccountId, registration_id => RegistrationId}};
+        _ -> {error, slg_account_error:new(internal, invalid_command_result)}
+    catch
+        _:_ -> {error, slg_account_error:new(internal, invalid_command_result)}
+    end.
+
 -spec existing_account_id(binary()) -> {ok, pos_integer()} | {error, map()}.
 existing_account_id(Json) ->
     try json:decode(Json) of
-        #{<<"account_id">> := AccountId} when is_integer(AccountId), AccountId > 0 -> {ok, AccountId};
+        #{<<"account_id">> := AccountId} when is_integer(AccountId), AccountId > 0 ->
+            {ok, AccountId};
         _ -> {error, slg_account_error:new(internal, invalid_command_result)}
     catch
         _:_ -> {error, slg_account_error:new(internal, invalid_command_result)}

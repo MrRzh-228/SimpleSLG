@@ -36,11 +36,20 @@ validate(Config) when is_map(Config) ->
     Errors = lists:append([
         exact_integer(Config, [<<"schema_version">>], 1),
         non_empty_binary(Config, [<<"game_version">>]),
+        positive_integer(Config, [<<"world">>, <<"default_world_id">>]),
+        non_empty_binary(Config, [<<"world">>, <<"default_world_name">>]),
         positive_integer(Config, [<<"world">>, <<"width">>]),
         positive_integer(Config, [<<"world">>, <<"height">>]),
         positive_integer(Config, [<<"world">>, <<"partition_width">>]),
         positive_integer(Config, [<<"world">>, <<"partition_height">>]),
-        resource_types(Config)
+        non_negative_integer(Config, [<<"world">>, <<"spawn_margin">>]),
+        positive_integer(Config, [<<"world">>, <<"spawn_spacing">>]),
+        positive_integer(Config, [<<"world">>, <<"territory_radius">>]),
+        resource_types(Config),
+        initial_resources(Config),
+        non_empty_binary(Config, [<<"registration">>, <<"city_name">>]),
+        non_negative_integer(Config, [<<"registration">>, <<"initial_troop_units">>]),
+        initial_buildings(Config)
     ]),
     case Errors of
         [] -> validate_partitioning(Config);
@@ -85,6 +94,13 @@ positive_integer(Config, Path) ->
         _ -> [validation_error(Path, expected_positive_integer)]
     end.
 
+-spec non_negative_integer(map(), [binary()]) -> [validation_error()].
+non_negative_integer(Config, Path) ->
+    case value_at(Config, Path) of
+        Value when is_integer(Value), Value >= 0 -> [];
+        _ -> [validation_error(Path, expected_non_negative_integer)]
+    end.
+
 -spec resource_types(map()) -> [validation_error()].
 resource_types(Config) ->
     Path = [<<"resources">>, <<"types">>],
@@ -99,6 +115,50 @@ resource_types(Config) ->
             [validation_error(Path, invalid_resource_types)]
     end.
 
+-spec initial_resources(map()) -> [validation_error()].
+initial_resources(Config) ->
+    Types = value_at(Config, [<<"resources">>, <<"types">>]),
+    Initial = value_at(Config, [<<"resources">>, <<"initial">>]),
+    case is_list(Types) andalso is_map(Initial) andalso
+            lists:sort(Types) =:= lists:sort(maps:keys(Initial)) andalso
+            lists:all(fun(Type) -> valid_initial_resource(maps:get(Type, Initial)) end, Types) of
+        true -> [];
+        false -> [validation_error([<<"resources">>, <<"initial">>],
+            invalid_initial_resources)]
+    end.
+
+-spec valid_initial_resource(term()) -> boolean().
+valid_initial_resource(#{<<"amount">> := Amount, <<"capacity">> := Capacity,
+        <<"rate_per_second">> := Rate}) ->
+    is_integer(Amount) andalso Amount >= 0 andalso
+    is_integer(Capacity) andalso Capacity >= Amount andalso
+    is_integer(Rate) andalso Rate >= 0;
+valid_initial_resource(_Resource) -> false.
+
+-spec initial_buildings(map()) -> [validation_error()].
+initial_buildings(Config) ->
+    Path = [<<"registration">>, <<"buildings">>],
+    case value_at(Config, Path) of
+        Buildings when is_list(Buildings), Buildings =/= [] ->
+            Slots = [maps:get(<<"slot">>, Building, undefined) || Building <- Buildings,
+                is_map(Building)],
+            Valid = length(Slots) =:= length(Buildings) andalso
+                length(Slots) =:= length(lists:usort(Slots)) andalso
+                lists:all(fun valid_initial_building/1, Buildings),
+            case Valid of
+                true -> [];
+                false -> [validation_error(Path, invalid_initial_buildings)]
+            end;
+        _ -> [validation_error(Path, invalid_initial_buildings)]
+    end.
+
+-spec valid_initial_building(term()) -> boolean().
+valid_initial_building(#{<<"slot">> := Slot, <<"type">> := Type, <<"level">> := Level}) ->
+    is_integer(Slot) andalso Slot > 0 andalso Slot =< 65535 andalso
+    is_non_empty_binary(Type) andalso byte_size(Type) =< 32 andalso
+    is_integer(Level) andalso Level > 0;
+valid_initial_building(_Building) -> false.
+
 -spec validate_partitioning(map()) -> ok | {error, [validation_error()]}.
 validate_partitioning(Config) ->
     %% 首版要求世界尺寸能被 Partition 尺寸整除，保证坐标到逻辑分区的映射没有残缺边界。
@@ -107,13 +167,28 @@ validate_partitioning(Config) ->
     Height = maps:get(<<"height">>, World),
     PartitionWidth = maps:get(<<"partition_width">>, World),
     PartitionHeight = maps:get(<<"partition_height">>, World),
+    SpawnMargin = maps:get(<<"spawn_margin">>, World),
+    SpawnSpacing = maps:get(<<"spawn_spacing">>, World),
+    TerritoryRadius = maps:get(<<"territory_radius">>, World),
     Errors0 = case Width rem PartitionWidth of
         0 -> [];
         _ -> [validation_error([<<"world">>, <<"partition_width">>], not_divisor)]
     end,
-    Errors = case Height rem PartitionHeight of
+    Errors1 = case Height rem PartitionHeight of
         0 -> Errors0;
         _ -> [validation_error([<<"world">>, <<"partition_height">>], not_divisor) | Errors0]
+    end,
+    MinimumSpacing = TerritoryRadius * 2 + 1,
+    Errors2 = case SpawnSpacing >= MinimumSpacing of
+        true -> Errors1;
+        false -> [validation_error([<<"world">>, <<"spawn_spacing">>],
+            overlaps_initial_territory) | Errors1]
+    end,
+    Errors = case SpawnMargin >= TerritoryRadius andalso
+            Width > SpawnMargin * 2 andalso Height > SpawnMargin * 2 of
+        true -> Errors2;
+        false -> [validation_error([<<"world">>, <<"spawn_margin">>],
+            invalid_spawn_area) | Errors2]
     end,
     case Errors of
         [] -> ok;

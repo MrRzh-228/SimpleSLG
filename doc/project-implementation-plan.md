@@ -186,14 +186,14 @@ HTTP 使用 JSON：
 | POST | `/v1/sessions` | 密码登录，返回访问令牌和刷新令牌；角色摘要在角色切片完成后追加 | 第 4～5 周 |
 | POST | `/v1/sessions/refresh` | 幂等轮换刷新令牌 | 第 4 周 |
 | DELETE | `/v1/sessions/current` | 幂等注销并撤销指定刷新令牌 | 第 4 周 |
-| GET | `/v1/registrations/{id}` | 查询异常中断后的注册初始化状态 | 第 5 周 |
+| GET | `/v1/registrations/{id}` | 查询并幂等恢复异常中断后的注册初始化状态 | 第 5 周 |
 | GET | `/health/live` | Gateway 进程与监听器存活检查 | 第 4 周 |
 | GET | `/health/ready` | 至少一个账号服务及其 bcrypt、MySQL、Redis 依赖就绪检查 | 第 4 周 |
 | GET | `/metrics` | 暴露本节点 Prometheus 文本指标 | 第 4 周建立端点，后续阶段持续补充指标 |
 
 `/v1/account/register`、`/v1/account/login`、`/v1/account/refresh` 和 `/health` 仅作为早期客户端兼容别名保留；新客户端、测试和文档统一使用上表 canonical 路径。兼容别名不得承载 canonical 接口没有的语义。
 
-注册、登录、刷新和注销请求体都要求稳定 `command_id`，HTTP 不再维护一套含义重复的 `Idempotency-Key`。第 5 周扩展后的注册流程使用持久化 Saga：账号创建、出生地预留、角色/城市/资源初始化分别可重试；重复请求返回同一结果。
+注册、登录、刷新和注销请求体都要求稳定 `command_id`，HTTP 不再维护一套含义重复的 `Idempotency-Key`。第 5 周扩展后的注册流程使用持久化 Saga：账号创建、出生地预留、角色/城市/资源初始化分别可重试；状态查询会主动推进中间态，不可重试错误持久化为 `failed` 和稳定错误码，重复请求返回同一结果。
 
 认证策略：
 
@@ -318,6 +318,10 @@ pending -> running -> succeeded
 | 第 14 周 | relx release、Docker 镜像、运维手册、接口文档、验收报告 | 全量质量门禁和 Compose 冒烟通过 |
 | 第 15–16 周 | 依赖、NIF、性能或分布式缺陷缓冲 | 不扩大 MVP 范围 |
 
+截至 2026-08-10，代码已完成第 1～5 周切片。第 5 周实现细节与恢复验收记录见
+[`stage-5-registration-player.md`](stage-5-registration-player.md)；第 6 周从四资源惰性结算开始，
+不得把当前初始化配置误当作已完成离线结算与资源消费语义。
+
 ## 四、测试、验收与交付
 
 ### 4.1 自动化测试
@@ -337,6 +341,7 @@ Common Test 单节点：
 - 注册、登录、刷新、注销和顶号。
 - 注册 Saga 中断恢复。
 - 角色进程退出后的状态恢复。
+- 玩家租约接管递增 epoch，旧 owner 续租和服务请求被 fencing。
 - 离线资源结算。
 - 城市建筑及世界要塞建造。
 - Redis 清空后的任务与路由恢复。
