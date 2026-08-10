@@ -318,9 +318,10 @@ pending -> running -> succeeded
 | 第 14 周 | relx release、Docker 镜像、运维手册、接口文档、验收报告 | 全量质量门禁和 Compose 冒烟通过 |
 | 第 15–16 周 | 依赖、NIF、性能或分布式缺陷缓冲 | 不扩大 MVP 范围 |
 
-截至 2026-08-10，代码已完成第 1～5 周切片。第 5 周实现细节与恢复验收记录见
-[`stage-5-registration-player.md`](stage-5-registration-player.md)；第 6 周从四资源惰性结算开始，
-不得把当前初始化配置误当作已完成离线结算与资源消费语义。
+截至 2026-08-10，代码已完成第 1～6 周切片。注册与玩家恢复见
+[`stage-5-registration-player.md`](stage-5-registration-player.md)，资源惰性结算见
+[`stage-6-resource-settlement.md`](stage-6-resource-settlement.md)；第 7 周从持久 deadline task、
+Redis 到期索引与恢复扫描开始，不得在玩家进程内创建不可恢复 timer。
 
 ## 四、测试、验收与交付
 

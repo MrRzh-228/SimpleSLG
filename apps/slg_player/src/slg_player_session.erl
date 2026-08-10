@@ -32,16 +32,11 @@ init(PlayerId) ->
     end.
 
 -spec handle_call(term(), gen_server:from(), map()) ->
-    {reply, term(), map()} | {stop, term(), term(), map()}.
-handle_call({attach, ConnectionPid}, _From, State) when is_pid(ConnectionPid) ->
-    with_valid_lease(State, fun() ->
-        State1 = replace_connection(ConnectionPid, State),
-        {reply, {ok, maps:get(snapshot, State1)}, State1}
-    end);
-handle_call(snapshot, _From, State) ->
-    with_valid_lease(State, fun() ->
-        {reply, {ok, maps:get(snapshot, State)}, State}
-    end);
+    {reply, term(), map()} | {noreply, map()} | {stop, term(), term(), map()}.
+handle_call({attach, ConnectionPid}, From, State) when is_pid(ConnectionPid) ->
+    handle_io_request({attach, ConnectionPid}, From, State);
+handle_call(snapshot, From, State) ->
+    handle_io_request(snapshot, From, State);
 handle_call(_Request, _From, State) ->
     {reply, {error, slg_player_error:new(validation, unsupported_player_command)}, State}.
 
@@ -55,26 +50,70 @@ handle_cast(_Request, State) -> {noreply, State}.
 handle_info({'DOWN', Monitor, process, ConnectionPid, _Reason},
         State = #{connection_monitor := Monitor, connection_pid := ConnectionPid}) ->
     {noreply, State#{connection_pid := undefined, connection_monitor := undefined}};
-handle_info(renew_lease, State = #{player_id := PlayerId, owner_instance_id := OwnerId,
-        lease_epoch := Epoch}) ->
-    Duration = slg_player_config:lease_duration_seconds(),
-    StartedAt = erlang:monotonic_time(millisecond),
-    case slg_player_repository:renew_lease(PlayerId, OwnerId, Epoch, Duration) of
-        {ok, Epoch} ->
-            Timer = schedule_renewal(),
-            {noreply, State#{lease_deadline_ms := StartedAt + Duration * 1000,
-                lease_timer := Timer}};
-        {error, _Reason} ->
-            %% 任意续租失败都 fail-closed；下一次 facade 调用会在依赖恢复后启动新 owner。
-            {stop, {shutdown, player_lease_lost}, State}
+handle_info({'DOWN', Monitor, process, WorkerPid, Reason},
+        State = #{io_task := #{monitor := Monitor, pid := WorkerPid, kind := Kind}}) ->
+    handle_io_worker_down(Kind, Reason, clear_io_task(State));
+handle_info({slg_player_io_result, Ref, Result},
+        State = #{io_task := #{ref := Ref, kind := Kind}}) ->
+    State1 = clear_io_task(State),
+    handle_io_result(Kind, Result, State1);
+handle_info(renew_lease, State = #{io_task := undefined}) ->
+    State1 = State#{lease_timer := undefined},
+    case start_renewal_task(State1) of
+        {ok, State2} -> {noreply, State2};
+        {error, _Error, State2} -> {stop, {shutdown, player_lease_lost}, State2}
     end;
+handle_info(renew_lease, State = #{io_task := #{kind := settlement}}) ->
+    %% 续租不能与结算并发争抢 lease 行；标记后由结算结果串行启动，owner mailbox 保持可服务。
+    {noreply, State#{lease_timer := undefined, renewal_pending := true}};
+handle_info(renew_lease, State = #{io_task := #{kind := renewal}}) ->
+    %% 取消/投递边界可能留下一个旧 timer 消息，正在进行的续租已覆盖它。
+    {noreply, State#{lease_timer := undefined}};
+handle_info({slg_player_io_result, _StaleRef, _Result}, State) ->
+    {noreply, State};
+handle_info({'DOWN', _Monitor, process, _Pid, _Reason}, State) ->
+    {noreply, State};
 handle_info(_Info, State) -> {noreply, State}.
+
+-spec handle_io_request(snapshot | {attach, pid()}, gen_server:from(), map()) ->
+    {reply, term(), map()} | {noreply, map()} | {stop, term(), term(), map()}.
+handle_io_request(Request, From, State = #{lease_deadline_ms := Deadline}) ->
+    case erlang:monotonic_time(millisecond) < Deadline of
+        false ->
+            Error = slg_player_error:new(not_owner, player_lease_expired, true),
+            {stop, {shutdown, player_lease_expired}, {error, Error}, State};
+        true -> enqueue_io_request(Request, From, State)
+    end.
+
+-spec enqueue_io_request(snapshot | {attach, pid()}, gen_server:from(), map()) ->
+    {reply, term(), map()} | {noreply, map()}.
+enqueue_io_request(Request, From, State = #{pending_request_count := Count}) ->
+    case Count >= slg_player_config:max_pending_io_requests() of
+        true ->
+            {reply, {error, slg_player_error:new(retryable,
+                player_io_backpressure, true)}, State};
+        false ->
+            Pending = maps:get(pending_requests, State),
+            State1 = State#{pending_requests := [{Request, From} | Pending],
+                pending_request_count := Count + 1},
+            case maps:get(io_task, State1) of
+                undefined ->
+                    case start_settlement_task(State1) of
+                        {ok, State2} -> {noreply, State2};
+                        {error, Error, State2} ->
+                            {noreply, reply_pending_error(Error, State2)}
+                    end;
+                _Task -> {noreply, State1}
+            end
+    end.
 
 -spec terminate(term(), map()) -> ok.
 terminate(_Reason, State) ->
     clear_monitor(maps:get(connection_monitor, State, undefined)),
+    clear_monitor(io_monitor(State)),
     cancel_timer(maps:get(lease_timer, State, undefined)),
-    %% 不在 terminate callback 中阻塞访问 MySQL；异常退出依靠 UTC lease 到期接管。
+    %% temporary I/O worker 受 supervisor 管理且受 query timeout 约束；owner 退出后迟到结果被丢弃，
+    %% 写入仍必须通过 repository 的 DB lease 末尾校验，不在 terminate callback 中阻塞清理。
     ok.
 
 -spec load(pos_integer(), binary(), pos_integer(), integer()) -> {ok, map()} | {stop, term()}.
@@ -88,20 +127,135 @@ load(PlayerId, OwnerId, Epoch, LeaseDeadline) ->
             {ok, #{player_id => PlayerId, snapshot => Snapshot,
                 connection_pid => undefined, connection_monitor => undefined,
                 owner_instance_id => OwnerId, lease_epoch => Epoch,
-                lease_deadline_ms => LeaseDeadline, lease_timer => Timer}};
+                lease_deadline_ms => LeaseDeadline, lease_timer => Timer,
+                io_task => undefined, pending_requests => [], pending_request_count => 0,
+                renewal_pending => false}};
         {error, Reason} ->
             ok = slg_player_repository:release_lease(PlayerId, OwnerId, Epoch),
             {stop, {player_restore_failed, Reason}}
     end.
 
--spec with_valid_lease(map(), fun(() -> tuple())) -> tuple().
-with_valid_lease(State = #{lease_deadline_ms := Deadline}, Fun) ->
-    case erlang:monotonic_time(millisecond) < Deadline of
-        true -> Fun();
-        false ->
-            Error = slg_player_error:new(not_owner, player_lease_expired, true),
-            {stop, {shutdown, player_lease_expired}, {error, Error}, State}
+-spec start_settlement_task(map()) -> {ok, map()} | {error, map(), map()}.
+start_settlement_task(State = #{player_id := PlayerId, owner_instance_id := OwnerId,
+        lease_epoch := Epoch}) ->
+    Operation = {settle_resources, PlayerId, OwnerId, Epoch, slg_core_api:utc_seconds()},
+    start_io_task(settlement, Operation, State).
+
+-spec start_renewal_task(map()) -> {ok, map()} | {error, map(), map()}.
+start_renewal_task(State = #{player_id := PlayerId, owner_instance_id := OwnerId,
+        lease_epoch := Epoch}) ->
+    Duration = slg_player_config:lease_duration_seconds(),
+    Operation = {renew_lease, PlayerId, OwnerId, Epoch, Duration},
+    start_io_task(renewal, Operation, State#{renewal_pending := false}).
+
+-spec start_io_task(settlement | renewal, term(), map()) ->
+    {ok, map()} | {error, map(), map()}.
+start_io_task(Kind, Operation, State) ->
+    Ref = make_ref(),
+    StartedAt = erlang:monotonic_time(millisecond),
+    case slg_player_io_sup:start_task(self(), Ref, Operation) of
+        {ok, WorkerPid} ->
+            Monitor = erlang:monitor(process, WorkerPid),
+            {ok, State#{io_task := #{kind => Kind, ref => Ref, pid => WorkerPid,
+                monitor => Monitor, started_at_ms => StartedAt}}};
+        {error, _Reason} ->
+            Error = slg_player_error:new(retryable, player_io_worker_unavailable, true),
+            {error, Error, State}
     end.
+
+-spec handle_io_result(settlement | renewal, term(), map()) ->
+    {noreply, map()} | {stop, term(), map()}.
+handle_io_result(settlement, {ok, Resources}, State = #{snapshot := Snapshot})
+        when is_list(Resources) ->
+    State1 = reply_pending_success(State#{snapshot := Snapshot#{resources := Resources}}),
+    case lease_deadline_valid(State1) of
+        false -> {stop, {shutdown, player_lease_expired}, State1};
+        true -> maybe_start_pending_renewal(State1)
+    end;
+handle_io_result(settlement, {error, Error = #{class := not_owner}}, State) ->
+    %% DB fencing 一旦判定失去 epoch，所有合并请求得到同一事实，随后旧 owner 立即退出。
+    State1 = reply_pending_error(Error, State),
+    {stop, {shutdown, player_lease_lost}, State1};
+handle_io_result(settlement, {error, Error}, State) when is_map(Error) ->
+    maybe_start_pending_renewal(reply_pending_error(Error, State));
+handle_io_result(settlement, _InvalidResult, State) ->
+    Error = slg_player_error:new(internal, invalid_player_io_result),
+    maybe_start_pending_renewal(reply_pending_error(Error, State));
+handle_io_result(renewal, {ok, Epoch}, State = #{lease_epoch := Epoch}) ->
+    Duration = slg_player_config:lease_duration_seconds(),
+    Timer = schedule_renewal(),
+    State1 = State#{lease_deadline_ms := erlang:monotonic_time(millisecond) +
+        Duration * 1000, lease_timer := Timer, renewal_pending := false},
+    maybe_start_waiting_settlement(State1);
+handle_io_result(renewal, {error, Error}, State) when is_map(Error) ->
+    State1 = reply_pending_error(Error, State),
+    %% 续租失败结果不确定时也 fail-closed，不能继续接受玩家写入。
+    {stop, {shutdown, player_lease_lost}, State1};
+handle_io_result(renewal, _InvalidResult, State) ->
+    Error = slg_player_error:new(retryable, player_lease_renew_failed, true),
+    {stop, {shutdown, player_lease_lost}, reply_pending_error(Error, State)}.
+
+-spec handle_io_worker_down(settlement | renewal, term(), map()) ->
+    {noreply, map()} | {stop, term(), map()}.
+handle_io_worker_down(renewal, _Reason, State) ->
+    Error = slg_player_error:new(retryable, player_io_worker_failed, true),
+    {stop, {shutdown, player_lease_lost}, reply_pending_error(Error, State)};
+handle_io_worker_down(settlement, _Reason,
+        State = #{renewal_pending := RenewalPending}) ->
+    Error = slg_player_error:new(retryable, player_io_worker_failed, true),
+    State1 = reply_pending_error(Error, State),
+    case RenewalPending of
+        true -> maybe_start_pending_renewal(State1);
+        false -> {noreply, State1}
+    end.
+
+-spec maybe_start_pending_renewal(map()) -> {noreply, map()} | {stop, term(), map()}.
+maybe_start_pending_renewal(State = #{renewal_pending := false}) -> {noreply, State};
+maybe_start_pending_renewal(State) ->
+    case start_renewal_task(State) of
+        {ok, State1} -> {noreply, State1};
+        {error, _Error, State1} -> {stop, {shutdown, player_lease_lost}, State1}
+    end.
+
+-spec maybe_start_waiting_settlement(map()) -> {noreply, map()}.
+maybe_start_waiting_settlement(State = #{pending_request_count := 0}) -> {noreply, State};
+maybe_start_waiting_settlement(State) ->
+    case start_settlement_task(State) of
+        {ok, State1} -> {noreply, State1};
+        {error, Error, State1} -> {noreply, reply_pending_error(Error, State1)}
+    end.
+
+-spec reply_pending_success(map()) -> map().
+reply_pending_success(State = #{snapshot := Snapshot, pending_requests := Pending}) ->
+    State1 = State#{pending_requests := [], pending_request_count := 0},
+    lists:foldl(fun
+        ({snapshot, From}, Acc) ->
+            gen_server:reply(From, {ok, Snapshot}),
+            Acc;
+        ({{attach, ConnectionPid}, From}, Acc) ->
+            Acc1 = replace_connection(ConnectionPid, Acc),
+            gen_server:reply(From, {ok, Snapshot}),
+            Acc1
+    end, State1, lists:reverse(Pending)).
+
+-spec reply_pending_error(map(), map()) -> map().
+reply_pending_error(Error, State = #{pending_requests := Pending}) ->
+    lists:foreach(fun({_Request, From}) -> gen_server:reply(From, {error, Error}) end,
+        Pending),
+    State#{pending_requests := [], pending_request_count := 0}.
+
+-spec clear_io_task(map()) -> map().
+clear_io_task(State) ->
+    clear_monitor(io_monitor(State)),
+    State#{io_task := undefined}.
+
+-spec io_monitor(map()) -> undefined | reference().
+io_monitor(#{io_task := #{monitor := Monitor}}) -> Monitor;
+io_monitor(_State) -> undefined.
+
+-spec lease_deadline_valid(map()) -> boolean().
+lease_deadline_valid(#{lease_deadline_ms := Deadline}) ->
+    erlang:monotonic_time(millisecond) < Deadline.
 
 -spec safe_call(pid(), term()) -> {ok, map()} | {error, map()}.
 safe_call(PlayerPid, Request) ->

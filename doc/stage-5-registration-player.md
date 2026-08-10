@@ -66,8 +66,9 @@ Gateway 连接认证后绑定 `player_id`。新连接成功绑定时，旧连接
 - `session.replaced.v1` / `SessionReplaced`；
 - `ResourceSnapshot`、`BuildingSnapshot`、`TroopSnapshot`。
 
-快照命令必须携带 8～64 字节的稳定 `command_id`。当前快照读取已持久状态；第 6 周会在
-读取前增加服务端时钟驱动的资源惰性结算。
+快照命令必须携带 8～64 字节的稳定 `command_id`。第 6 周已经在读取前增加服务端时钟
+驱动且带 lease epoch fencing 的资源惰性结算，详见
+[`stage-6-resource-settlement.md`](stage-6-resource-settlement.md)。
 
 ## Migration 与配置
 

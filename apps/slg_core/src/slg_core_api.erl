@@ -2,7 +2,7 @@
 
 %% @doc 所有 application 健康 facade 的公共节点摘要；connected_nodes 只是临时通信视图。
 
--export([health/0, join_service/2, leave_service/2, service_nodes/1]).
+-export([health/0, utc_seconds/0, join_service/2, leave_service/2, service_nodes/1]).
 
 -type health() :: #{
     status := up,
@@ -21,6 +21,10 @@ health() ->
         connected_nodes => nodes(),
         otp_release => erlang:system_info(otp_release)
     }.
+
+%% @doc 返回可替换 clock 提供的 UTC Unix 秒；领域代码不得直接依赖客户端时间。
+-spec utc_seconds() -> non_neg_integer().
+utc_seconds() -> slg_core_clock:utc_seconds().
 
 %% @doc 将受监督进程注册为临时服务成员。
 %% pg 成员资格跟随进程生命周期自动清理，只用于路由发现，不承担业务归属权威。

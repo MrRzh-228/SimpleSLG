@@ -4,7 +4,8 @@
 
 -export([world/0, initial_resources/0, initial_buildings/0,
     initial_city_name/0, initial_troop_units/0, init_owner_instance_id/0,
-    owner_instance_id/0, lease_duration_seconds/0, lease_renew_interval_ms/0]).
+    owner_instance_id/0, lease_duration_seconds/0, lease_renew_interval_ms/0,
+    max_pending_io_requests/0, io_module/0]).
 
 -define(OWNER_INSTANCE_KEY, {?MODULE, owner_instance_id}).
 
@@ -68,6 +69,21 @@ lease_renew_interval_ms() ->
     Interval = positive_env(lease_renew_interval_ms, 5000),
     true = Interval < lease_duration_seconds() * 1000,
     Interval.
+
+%% @doc 单玩家只允许有界数量的等待请求，防止慢 MySQL 将 mailbox 转换成无上限内存占用。
+-spec max_pending_io_requests() -> pos_integer().
+max_pending_io_requests() ->
+    Value = positive_env(max_pending_io_requests, 32),
+    true = Value =< 128,
+    Value.
+
+%% @doc 阻塞 I/O provider 可替换仅用于确定性故障测试；production 默认始终进入 MySQL repository。
+-spec io_module() -> module().
+io_module() ->
+    case application:get_env(slg_player, io_module, slg_player_repository) of
+        Module when is_atom(Module) -> Module;
+        _ -> error({invalid_player_config, io_module})
+    end.
 
 -spec positive_env(atom(), pos_integer()) -> pos_integer().
 positive_env(Key, Default) ->

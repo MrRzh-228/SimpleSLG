@@ -7,6 +7,7 @@
     {applications, [kernel, stdlib]},
     {env, [
         {game_config_file, default},
+        {clock_module, slg_core_system_clock},
         {cluster_reconnect_interval_ms, 5000},
         {cluster_probe_timeout_ms, 2000},
         {cluster_max_probe_workers, 8}

@@ -21,6 +21,14 @@ init([]) ->
             modules => [slg_player_metrics]
         },
         #{
+            id => slg_player_io_sup,
+            start => {slg_player_io_sup, start_link, []},
+            restart => permanent,
+            shutdown => infinity,
+            type => supervisor,
+            modules => [slg_player_io_sup]
+        },
+        #{
             id => slg_player_session_sup,
             start => {slg_player_session_sup, start_link, []},
             restart => permanent,

@@ -2,6 +2,8 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
+-export([utc_seconds/0]).
+
 valid_game_config_test() ->
     Config = valid_config(),
     ?assertEqual(ok, slg_core_config:validate(Config)).
@@ -55,6 +57,16 @@ health_test() ->
     ?assertEqual(up, maps:get(status, Health)),
     ?assertEqual(node(), maps:get(node, Health)).
 
+replaceable_clock_test() ->
+    Previous = application:get_env(slg_core, clock_module),
+    ok = application:set_env(slg_core, clock_module, ?MODULE),
+    try ?assertEqual(1700000000, slg_core_api:utc_seconds())
+    after restore_env(slg_core, clock_module, Previous)
+    end.
+
+-spec utc_seconds() -> non_neg_integer().
+utc_seconds() -> 1700000000.
+
 service_registry_test() ->
     {ok, Started} = application:ensure_all_started(slg_core),
     Service = slg_core_test_service,
@@ -65,6 +77,10 @@ service_registry_test() ->
         ok = slg_core_api:leave_service(Service, self()),
         lists:foreach(fun application:stop/1, lists:reverse(Started))
     end.
+
+-spec restore_env(atom(), atom(), undefined | {ok, term()}) -> ok.
+restore_env(Application, Key, undefined) -> application:unset_env(Application, Key);
+restore_env(Application, Key, {ok, Value}) -> application:set_env(Application, Key, Value).
 
 -spec valid_config() -> map().
 valid_config() -> #{

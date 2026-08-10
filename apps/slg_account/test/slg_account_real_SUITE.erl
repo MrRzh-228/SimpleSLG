@@ -2,11 +2,14 @@
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([registration_saga_resume/1, registration_terminal_failure/1,
-    registration_login_refresh_logout/1, http_and_binary_websocket_auth/1]).
+    registration_login_refresh_logout/1, resource_lazy_settlement/1,
+    settlement_commit_fence/1, resource_async_backpressure/1,
+    http_and_binary_websocket_auth/1, utc_seconds/0, settle_resources/4, renew_lease/4]).
 
 -spec all() -> [atom()].
 all() -> [registration_saga_resume, registration_terminal_failure,
-    registration_login_refresh_logout,
+    registration_login_refresh_logout, resource_lazy_settlement, settlement_commit_fence,
+    resource_async_backpressure,
     http_and_binary_websocket_auth].
 
 -spec init_per_suite(list()) -> list() | {skip, string()}.
@@ -171,6 +174,238 @@ registration_login_refresh_logout(_Config) ->
             "AND aggregate_id = ? AND event_type = 'account.session.revoked'">>, [AccountId]),
     cleanup(AccountId, CommandId),
     ok.
+
+-spec resource_lazy_settlement(list()) -> ok.
+resource_lazy_settlement(_Config) ->
+    {AccountName, CommandId} = unique_account("resources"),
+    Request = #{command_id => CommandId, correlation_id => unique_id("resource-correlation"),
+        account_name => AccountName, password => <<"resource-integration-password-123">>},
+    {ok, #{account_id := AccountId, player := #{player_id := PlayerId}}} =
+        slg_account_api:register(Request),
+    PreviousClock = application:get_env(slg_core, clock_module),
+    PreviousTestTime = application:get_env(slg_core, test_utc_seconds),
+    Now = 1700000000,
+    ok = application:set_env(slg_core, clock_module, ?MODULE),
+    ok = application:set_env(slg_core, test_utc_seconds, Now),
+    try
+        ok = set_resource(PlayerId, <<"wood">>, 100, 200, 3, Now - 10),
+        ok = set_resource(PlayerId, <<"stone">>, 195, 200, 2, Now - 10),
+        ok = set_resource(PlayerId, <<"iron">>, 100, 200, 0, Now - 10),
+        ok = set_resource(PlayerId, <<"food">>, 100, 200, 1, Now + 10),
+        {ok, Snapshot1} = slg_player_api:snapshot(PlayerId),
+        assert_resource(Snapshot1, <<"wood">>, 130, 2),
+        assert_resource(Snapshot1, <<"stone">>, 200, 2),
+        assert_resource(Snapshot1, <<"iron">>, 100, 2),
+        assert_resource(Snapshot1, <<"food">>, 100, 1),
+        %% 同一 wall-clock 的重复读取不得再次产出或推进版本。
+        {ok, Snapshot1Again} = slg_player_api:snapshot(PlayerId),
+        assert_resource(Snapshot1Again, <<"wood">>, 130, 2),
+        OldPid = global:whereis_name({slg_player, PlayerId}),
+        true = is_pid(OldPid),
+        exit(OldPid, kill),
+        {ok, _NewPid} = wait_for_recovered_player(PlayerId, OldPid, 5000),
+        {ok, Recovered} = slg_player_api:snapshot(PlayerId),
+        assert_resource(Recovered, <<"wood">>, 130, 2),
+        ok = application:set_env(slg_core, test_utc_seconds, Now + 5),
+        {ok, Snapshot2} = slg_player_api:snapshot(PlayerId),
+        assert_resource(Snapshot2, <<"wood">>, 145, 3),
+        assert_resource(Snapshot2, <<"stone">>, 200, 3),
+        assert_resource(Snapshot2, <<"food">>, 100, 1),
+        ok = assert_old_epoch_cannot_settle(PlayerId, Now + 20)
+    after
+        stop_player(PlayerId),
+        restore_env(slg_core, clock_module, PreviousClock),
+        restore_env(slg_core, test_utc_seconds, PreviousTestTime),
+        cleanup(AccountId, CommandId)
+    end,
+    ok.
+
+-spec utc_seconds() -> non_neg_integer().
+utc_seconds() -> application:get_env(slg_core, test_utc_seconds, 1700000000).
+
+-spec set_resource(pos_integer(), binary(), non_neg_integer(), non_neg_integer(),
+    non_neg_integer(), non_neg_integer()) -> ok.
+set_resource(PlayerId, Type, Amount, Capacity, Rate, LastSettledSeconds) ->
+    slg_store_api:query(<<"UPDATE player_resources SET amount = ?, capacity = ?, "
+        "rate_per_second = ?, last_settled_at = FROM_UNIXTIME(?), version = 1 "
+        "WHERE player_id = ? AND resource_type = ?">>,
+        [Amount, Capacity, Rate, LastSettledSeconds, PlayerId, Type]).
+
+-spec assert_resource(map(), binary(), non_neg_integer(), pos_integer()) -> ok.
+assert_resource(Snapshot, Type, Amount, Version) ->
+    Resources = maps:get(resources, Snapshot),
+    Resource = hd([Value || Value = #{resource_type := ResourceType} <- Resources,
+        ResourceType =:= Type]),
+    Amount = maps:get(amount, Resource),
+    Version = maps:get(version, Resource),
+    ok.
+
+-spec assert_old_epoch_cannot_settle(pos_integer(), non_neg_integer()) -> ok.
+assert_old_epoch_cannot_settle(PlayerId, Now) ->
+    OldPlayerPid = global:whereis_name({slg_player, PlayerId}),
+    true = is_pid(OldPlayerPid),
+    Monitor = erlang:monitor(process, OldPlayerPid),
+    {ok, _Columns, [[OwnerId0, Epoch]]} = slg_store_api:query(
+        <<"SELECT owner_instance_id, epoch FROM player_leases WHERE player_id = ?">>,
+        [PlayerId]),
+    OwnerId = iolist_to_binary(OwnerId0),
+    {ok, _BeforeColumns, [[AmountBefore, VersionBefore]]} = slg_store_api:query(
+        <<"SELECT amount, version FROM player_resources "
+            "WHERE player_id = ? AND resource_type = 'wood'">>, [PlayerId]),
+    ok = slg_store_api:query(<<"UPDATE player_leases SET lease_until = "
+        "DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE player_id = ?">>, [PlayerId]),
+    {ok, NewEpoch} = slg_player_repository:acquire_lease(PlayerId,
+        unique_id("resource-takeover"), 30),
+    true = NewEpoch > Epoch,
+    {error, #{class := not_owner, retryable := true}} =
+        slg_player_repository:settle_resources(PlayerId, OwnerId, Epoch, Now),
+    %% facade 仍可能短暂路由到旧进程，但同一 DB fencing 校验必须令其拒写并退出。
+    {error, #{class := not_owner, retryable := true}} = slg_player_api:snapshot(PlayerId),
+    receive
+        {'DOWN', Monitor, process, OldPlayerPid, _Reason} -> ok
+    after 5000 -> ct:fail({stale_player_did_not_stop, PlayerId})
+    end,
+    {ok, _AfterColumns, [[AmountBefore, VersionBefore]]} = slg_store_api:query(
+        <<"SELECT amount, version FROM player_resources "
+            "WHERE player_id = ? AND resource_type = 'wood'">>, [PlayerId]),
+    ok.
+
+%% @doc 结算开始时 lease 有效，但等待资源行锁期间到期；事务末尾 fencing 必须回滚全部更新。
+-spec settlement_commit_fence(list()) -> ok.
+settlement_commit_fence(_Config) ->
+    {AccountName, CommandId} = unique_account("commit_fence"),
+    Request = #{command_id => CommandId, correlation_id => unique_id("fence-correlation"),
+        account_name => AccountName, password => <<"commit-fence-password-123">>},
+    {ok, #{account_id := AccountId, player := #{player_id := PlayerId}}} =
+        slg_account_api:register(Request),
+    OwnerId = unique_id("commit-fence-owner"),
+    try
+        {ok, Epoch} = slg_player_repository:acquire_lease(PlayerId, OwnerId, 30),
+        Now = slg_core_api:utc_seconds(),
+        ok = set_resource(PlayerId, <<"wood">>, 100, 200, 3, Now - 10),
+        {ok, _BeforeColumns, [[AmountBefore, VersionBefore]]} = slg_store_api:query(
+            <<"SELECT amount, version FROM player_resources "
+                "WHERE player_id = ? AND resource_type = 'wood'">>, [PlayerId]),
+        {HolderPid, HolderMonitor} = start_resource_lock_holder(PlayerId, self()),
+        receive
+            {resource_lock_held, HolderPid} -> ok
+        after 5000 -> ct:fail(resource_lock_not_acquired)
+        end,
+        %% 两秒足以让被测事务完成首次 lease 校验并阻塞在资源锁；之后按可观察的 DB
+        %% deadline 等待到期，不用 sleep 猜测事务进度。
+        ok = slg_store_api:query(<<"UPDATE player_leases SET lease_until = "
+            "TIMESTAMPADD(SECOND, 2, UTC_TIMESTAMP(6)) WHERE player_id = ?">>, [PlayerId]),
+        {SettlementPid, SettlementMonitor} = spawn_monitor(fun() ->
+            Result = slg_player_repository:settle_resources(
+                PlayerId, OwnerId, Epoch, Now + 20),
+            exit({settlement_result, Result})
+        end),
+        ok = wait_until(fun() -> lease_expired(PlayerId) end, 5000),
+        HolderPid ! release_resource_lock,
+        receive
+            {'DOWN', HolderMonitor, process, HolderPid, normal} -> ok;
+            {'DOWN', HolderMonitor, process, HolderPid, Reason} ->
+                ct:fail({resource_lock_holder_failed, Reason})
+        after 5000 -> ct:fail(resource_lock_holder_did_not_stop)
+        end,
+        receive
+            {'DOWN', SettlementMonitor, process, SettlementPid,
+                    {settlement_result,
+                        {error, #{class := not_owner, retryable := true}}}} -> ok;
+            {'DOWN', SettlementMonitor, process, SettlementPid, Reason2} ->
+                ct:fail({unexpected_settlement_result, Reason2})
+        after 5000 -> ct:fail(settlement_did_not_finish)
+        end,
+        {ok, _AfterColumns, [[AmountBefore, VersionBefore]]} = slg_store_api:query(
+            <<"SELECT amount, version FROM player_resources "
+                "WHERE player_id = ? AND resource_type = 'wood'">>, [PlayerId])
+    after
+        cleanup(AccountId, CommandId)
+    end,
+    ok.
+
+%% @doc 慢结算只占用临时 worker；owner callback 继续合并请求并对超限请求立即背压。
+-spec resource_async_backpressure(list()) -> ok.
+resource_async_backpressure(_Config) ->
+    {AccountName, CommandId} = unique_account("async_io"),
+    Request = #{command_id => CommandId, correlation_id => unique_id("async-correlation"),
+        account_name => AccountName, password => <<"async-io-password-123">>},
+    {ok, #{account_id := AccountId, player := #{player_id := PlayerId}}} =
+        slg_account_api:register(Request),
+    {ok, BaselineSnapshot} = slg_player_api:snapshot(PlayerId),
+    PlayerPid = global:whereis_name({slg_player, PlayerId}),
+    true = is_pid(PlayerPid),
+    PreviousIoModule = application:get_env(slg_player, io_module),
+    PreviousMaxPending = application:get_env(slg_player, max_pending_io_requests),
+    PreviousController = application:get_env(slg_player, test_io_controller),
+    PreviousMode = application:get_env(slg_player, test_io_mode),
+    ok = application:set_env(slg_player, io_module, ?MODULE),
+    ok = application:set_env(slg_player, max_pending_io_requests, 2),
+    ok = application:set_env(slg_player, test_io_controller, self()),
+    ok = application:set_env(slg_player, test_io_mode, slow),
+    try
+        CallerA = start_snapshot_caller(a, PlayerId, self()),
+        WorkerPid = receive
+            {test_settlement_started, Pid, PlayerId} -> Pid
+        after 5000 -> ct:fail(settlement_worker_not_started)
+        end,
+        CallerB = start_snapshot_caller(b, PlayerId, self()),
+        ok = wait_until(fun() ->
+            case sys:get_state(PlayerPid, 1000) of
+                #{pending_request_count := 2,
+                    io_task := #{kind := settlement, pid := WorkerPid}} -> true;
+                _ -> false
+            end
+        end, 2000),
+        %% sys:get_state 能在 worker 挂起时返回，证明玩家 callback 没有被 MySQL 操作占住。
+        {error, #{code := player_io_backpressure, retryable := true}} =
+            slg_player_api:snapshot(PlayerId),
+        WorkerPid ! {complete_test_settlement, maps:get(resources, BaselineSnapshot)},
+        {ok, _} = await_snapshot_caller(CallerA, a),
+        {ok, _} = await_snapshot_caller(CallerB, b),
+        ok = wait_until(fun() ->
+            case sys:get_state(PlayerPid, 1000) of
+                #{pending_request_count := 0, io_task := undefined} -> true;
+                _ -> false
+            end
+        end, 2000),
+        ok = application:set_env(slg_player, test_io_mode, crash),
+        {error, #{code := player_io_worker_failed, retryable := true}} =
+            slg_player_api:snapshot(PlayerId),
+        true = is_process_alive(PlayerPid),
+        ok = application:set_env(slg_player, io_module, slg_player_repository),
+        {ok, _RecoveredSnapshot} = slg_player_api:snapshot(PlayerId)
+    after
+        restore_env(slg_player, io_module, PreviousIoModule),
+        restore_env(slg_player, max_pending_io_requests, PreviousMaxPending),
+        restore_env(slg_player, test_io_controller, PreviousController),
+        restore_env(slg_player, test_io_mode, PreviousMode),
+        stop_player(PlayerId),
+        cleanup(AccountId, CommandId)
+    end,
+    ok.
+
+%% slg_player_io 测试 provider：慢路径由用例显式释放，崩溃路径验证 monitor 恢复。
+-spec settle_resources(pos_integer(), binary(), pos_integer(), non_neg_integer()) ->
+    {ok, [map()]} | {error, map()}.
+settle_resources(PlayerId, OwnerId, Epoch, NowSeconds) ->
+    case application:get_env(slg_player, test_io_mode, delegate) of
+        slow ->
+            Controller = application:get_env(slg_player, test_io_controller, undefined),
+            Controller ! {test_settlement_started, self(), PlayerId},
+            receive
+                {complete_test_settlement, Resources} -> {ok, Resources}
+            after 5000 -> exit(test_settlement_timeout)
+            end;
+        crash -> exit(injected_settlement_worker_crash);
+        delegate -> slg_player_repository:settle_resources(
+            PlayerId, OwnerId, Epoch, NowSeconds)
+    end.
+
+-spec renew_lease(pos_integer(), binary(), pos_integer(), pos_integer()) ->
+    {ok, pos_integer()} | {error, map()}.
+renew_lease(PlayerId, OwnerId, Epoch, DurationSeconds) ->
+    slg_player_repository:renew_lease(PlayerId, OwnerId, Epoch, DurationSeconds).
 
 -spec http_and_binary_websocket_auth(list()) -> ok.
 http_and_binary_websocket_auth(_Config) ->
@@ -420,8 +655,76 @@ wait_for_recovered_player(_PlayerId, _OldPid, Remaining) when Remaining =< 0 ->
 wait_for_recovered_player(PlayerId, OldPid, Remaining) ->
     case global:whereis_name({slg_player, PlayerId}) of
         Pid when is_pid(Pid), Pid =/= OldPid -> {ok, Pid};
-        _ -> timer:sleep(50), wait_for_recovered_player(PlayerId, OldPid, Remaining - 50)
+        _ ->
+            receive after 50 ->
+                wait_for_recovered_player(PlayerId, OldPid, Remaining - 50)
+            end
     end.
+
+-spec start_resource_lock_holder(pos_integer(), pid()) -> {pid(), reference()}.
+start_resource_lock_holder(PlayerId, Parent) ->
+    spawn_monitor(fun() ->
+        Result = slg_store_api:transaction(fun(Tx) ->
+            {ok, _Columns, [_Row]} = slg_store_api:query(Tx,
+                <<"SELECT amount FROM player_resources "
+                    "WHERE player_id = ? AND resource_type = 'wood' FOR UPDATE">>,
+                [PlayerId]),
+            Parent ! {resource_lock_held, self()},
+            receive
+                release_resource_lock -> {ok, released}
+            after 5000 -> {error, resource_lock_timeout}
+            end
+        end),
+        case Result of
+            {ok, released} -> ok;
+            Other -> exit({resource_lock_failed, Other})
+        end
+    end).
+
+-spec lease_expired(pos_integer()) -> boolean().
+lease_expired(PlayerId) ->
+    case slg_store_api:query(
+            <<"SELECT lease_until <= UTC_TIMESTAMP(6) FROM player_leases "
+                "WHERE player_id = ?">>, [PlayerId]) of
+        {ok, _Columns, [[1]]} -> true;
+        _ -> false
+    end.
+
+-spec start_snapshot_caller(atom(), pos_integer(), pid()) -> {pid(), reference()}.
+start_snapshot_caller(Tag, PlayerId, Parent) ->
+    spawn_monitor(fun() ->
+        Parent ! {snapshot_caller_result, Tag, slg_player_api:snapshot(PlayerId)}
+    end).
+
+-spec await_snapshot_caller({pid(), reference()}, atom()) -> term().
+await_snapshot_caller({Pid, Monitor}, Tag) ->
+    Result = receive
+        {snapshot_caller_result, Tag, Value} -> Value
+    after 5000 -> ct:fail({snapshot_caller_timeout, Tag})
+    end,
+    receive
+        {'DOWN', Monitor, process, Pid, normal} -> Result;
+        {'DOWN', Monitor, process, Pid, Reason} ->
+            ct:fail({snapshot_caller_failed, Tag, Reason})
+    after 5000 -> ct:fail({snapshot_caller_did_not_stop, Tag})
+    end.
+
+-spec stop_player(pos_integer()) -> ok.
+stop_player(PlayerId) ->
+    case global:whereis_name({slg_player, PlayerId}) of
+        Pid when is_pid(Pid) ->
+            Monitor = erlang:monitor(process, Pid),
+            exit(Pid, shutdown),
+            receive
+                {'DOWN', Monitor, process, Pid, _Reason} -> ok
+            after 5000 -> ct:fail({player_stop_timeout, PlayerId})
+            end;
+        undefined -> ok
+    end.
+
+-spec restore_env(atom(), atom(), undefined | {ok, term()}) -> ok.
+restore_env(Application, Key, undefined) -> application:unset_env(Application, Key);
+restore_env(Application, Key, {ok, Value}) -> application:set_env(Application, Key, Value).
 
 -spec unique_account(string()) -> {binary(), binary()}.
 unique_account(Prefix) ->
@@ -451,5 +754,6 @@ wait_until(_Predicate, Remaining) when Remaining =< 0 -> {error, timeout};
 wait_until(Predicate, Remaining) ->
     case Predicate() of
         true -> ok;
-        false -> timer:sleep(100), wait_until(Predicate, Remaining - 100)
+        false ->
+            receive after 100 -> wait_until(Predicate, Remaining - 100) end
     end.

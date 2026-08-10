@@ -15,3 +15,36 @@ rendezvous_route_is_stable_test() ->
     {ok, Selected} = slg_gateway_player_client:route_node(42, Nodes),
     ?assertEqual({ok, Selected}, slg_gateway_player_client:route_node(42,
         lists:reverse(Nodes))).
+
+resource_settlement_test() ->
+    Resource = resource(100, 200, 3),
+    ?assertMatch({ok, #{amount := 130}}, slg_player_resource:settle(Resource, 10)),
+    ?assertMatch({ok, #{amount := 100}}, slg_player_resource:settle(Resource, 0)),
+    ?assertMatch({ok, #{amount := 100}}, slg_player_resource:settle(Resource, -10)).
+
+resource_settlement_caps_amount_test() ->
+    ?assertMatch({ok, #{amount := 200}},
+        slg_player_resource:settle(resource(195, 200, 3), 10)),
+    ?assertMatch({ok, #{amount := 0}},
+        slg_player_resource:settle(resource(0, 0, 100), 100)).
+
+resource_consumption_test() ->
+    Resources = [resource(100, 200, 3),
+        (resource(80, 200, 1))#{resource_type := <<"stone">>}],
+    {ok, [#{amount := 70}, #{amount := 60}]} =
+        slg_player_resource:consume(Resources, #{<<"wood">> => 30, <<"stone">> => 20}),
+    ?assertEqual({error, insufficient_resources},
+        slg_player_resource:consume(Resources, #{<<"wood">> => 101})),
+    ?assertEqual({error, invalid_resource_cost},
+        slg_player_resource:consume(Resources, #{<<"gold">> => 1})),
+    ?assertEqual({error, invalid_resource_cost},
+        slg_player_resource:consume(Resources, #{<<"wood">> => -1})),
+    ?assertEqual({error, invalid_resource_cost},
+        slg_player_resource:consume([#{amount => 10}], #{<<"wood">> => 1})),
+    ?assertEqual({error, invalid_resource_cost},
+        slg_player_resource:consume([resource(10, 20, 1), resource(10, 20, 1)],
+            #{<<"wood">> => 1})).
+
+-spec resource(non_neg_integer(), non_neg_integer(), non_neg_integer()) -> map().
+resource(Amount, Capacity, Rate) -> #{resource_type => <<"wood">>, amount => Amount,
+    capacity => Capacity, rate_per_second => Rate, version => 1}.

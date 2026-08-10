@@ -3,9 +3,12 @@
     {vsn, "0.1.0"},
     {env, [
         {lease_duration_seconds, 15},
-        {lease_renew_interval_ms, 5000}
+        {lease_renew_interval_ms, 5000},
+        {max_pending_io_requests, 32},
+        {io_module, slg_player_repository}
     ]},
-    {registered, [slg_player_sup, slg_player_metrics, slg_player_session_sup]},
+    {registered, [slg_player_sup, slg_player_metrics, slg_player_io_sup,
+        slg_player_session_sup]},
     {mod, {slg_player_app, []}},
     {applications, [kernel, stdlib, slg_core, slg_store]}
 ]}.

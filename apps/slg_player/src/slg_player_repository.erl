@@ -1,11 +1,12 @@
 -module(slg_player_repository).
+-behaviour(slg_player_io).
 
 %% @doc 角色、城市和注册 Saga 的 MySQL 权威仓储。
 %% 出生地预留与完整角色聚合初始化分别提交，任一步响应丢失都可从 Saga 状态安全重放。
 
 -export([reserve_birth/1, initialize_registration/1, fail_registration/2, registration/1,
-    find_player_id_by_account/1, load_snapshot/1, acquire_lease/3, renew_lease/4,
-    release_lease/3]).
+    find_player_id_by_account/1, load_snapshot/1, settle_resources/4,
+    acquire_lease/3, renew_lease/4, release_lease/3]).
 
 -spec reserve_birth(binary()) -> {ok, atom()} | {error, map()}.
 reserve_birth(RegistrationId) ->
@@ -58,6 +59,94 @@ load_snapshot(PlayerId) ->
         {error, StoreError} when is_map(StoreError) ->
             {error, slg_player_error:from_store(StoreError)};
         _ -> {error, slg_player_error:new(internal, player_snapshot_failed)}
+    end.
+
+%% @doc 在同一事务中先校验玩家 lease epoch，再锁定并惰性结算全部资源。
+%% 进程缓存只能在本函数提交成功后替换，MySQL 始终是资源权威。
+-spec settle_resources(pos_integer(), binary(), pos_integer(), non_neg_integer()) ->
+    {ok, [map()]} | {error, map()}.
+settle_resources(PlayerId, OwnerId, Epoch, NowSeconds) ->
+    normalize_transaction(slg_store_api:transaction(fun(Tx) ->
+        case validate_write_lease(Tx, PlayerId, OwnerId, Epoch) of
+            ok ->
+                case settle_resources_tx(Tx, PlayerId, NowSeconds) of
+                    {ok, Resources} ->
+                        %% lease 行从首次校验起始终持锁，接管者无法并发改 epoch；末尾再次使用
+                        %% MySQL 时钟校验有效期，防止事务在等待资源锁期间越过 lease_until 后提交。
+                        case validate_write_lease(Tx, PlayerId, OwnerId, Epoch) of
+                            ok -> {ok, Resources};
+                            {error, Reason} -> {error, Reason}
+                        end;
+                    {error, Reason} -> {error, Reason}
+                end;
+            {error, Reason} -> {error, Reason}
+        end
+    end), resource_settlement_failed).
+
+-spec validate_write_lease(slg_store_api:tx(), pos_integer(), binary(), pos_integer()) ->
+    ok | {error, term()}.
+validate_write_lease(Tx, PlayerId, OwnerId, Epoch) ->
+    Sql = <<"SELECT owner_instance_id, epoch, lease_until > UTC_TIMESTAMP(6) "
+        "FROM player_leases WHERE player_id = ? FOR UPDATE">>,
+    case slg_store_api:query(Tx, Sql, [PlayerId]) of
+        {ok, _Columns, [[StoredOwner, Epoch, 1]]} ->
+            case to_binary(StoredOwner) =:= OwnerId of
+                true -> ok;
+                false -> lease_lost()
+            end;
+        {ok, _Columns, [_]} -> lease_lost();
+        {ok, _Columns, []} -> lease_lost();
+        {error, Reason} -> {error, Reason};
+        _ -> {error, slg_player_error:new(internal, invalid_player_lease)}
+    end.
+
+-spec settle_resources_tx(slg_store_api:tx(), pos_integer(), non_neg_integer()) ->
+    {ok, [map()]} | {error, term()}.
+settle_resources_tx(Tx, PlayerId, NowSeconds) ->
+    Sql = <<"SELECT resource_type, amount, capacity, rate_per_second, version, "
+        "GREATEST(0, TIMESTAMPDIFF(SECOND, last_settled_at, FROM_UNIXTIME(?))) "
+        "FROM player_resources WHERE player_id = ? ORDER BY resource_type FOR UPDATE">>,
+    case slg_store_api:query(Tx, Sql, [NowSeconds, PlayerId]) of
+        {ok, _Columns, []} ->
+            {error, slg_player_error:new(internal, player_resources_missing)};
+        {ok, _Columns, Rows} -> settle_resource_rows(Tx, PlayerId, Rows, []);
+        {error, Reason} -> {error, Reason};
+        _ -> {error, slg_player_error:new(internal, invalid_player_resources)}
+    end.
+
+-spec settle_resource_rows(slg_store_api:tx(), pos_integer(), [[term()]], [map()]) ->
+    {ok, [map()]} | {error, term()}.
+settle_resource_rows(_Tx, _PlayerId, [], Acc) -> {ok, lists:reverse(Acc)};
+settle_resource_rows(Tx, PlayerId,
+        [[Type0, Amount, Capacity, Rate, Version, Elapsed] | Rest], Acc) ->
+    Type = to_binary(Type0),
+    Resource = #{resource_type => Type, amount => Amount, capacity => Capacity,
+        rate_per_second => Rate, version => Version},
+    case slg_player_resource:settle(Resource, Elapsed) of
+        {ok, Settled} when Elapsed > 0 ->
+            case persist_settled_resource(Tx, PlayerId, Settled, Elapsed) of
+                ok -> settle_resource_rows(Tx, PlayerId, Rest,
+                    [Settled#{version := Version + 1} | Acc]);
+                {error, Reason} -> {error, Reason}
+            end;
+        {ok, Settled} -> settle_resource_rows(Tx, PlayerId, Rest, [Settled | Acc]);
+        {error, invalid_resource} ->
+            {error, slg_player_error:new(internal, invalid_player_resource)}
+    end;
+settle_resource_rows(_Tx, _PlayerId, _Rows, _Acc) ->
+    {error, slg_player_error:new(internal, invalid_player_resources)}.
+
+-spec persist_settled_resource(slg_store_api:tx(), pos_integer(), map(), pos_integer()) ->
+    ok | {error, term()}.
+persist_settled_resource(Tx, PlayerId,
+        #{resource_type := Type, amount := Amount, version := Version}, Elapsed) ->
+    %% 只推进完整秒数，保留 DATETIME(6) 的小数余量，避免高频读取吞掉不足一秒的产出。
+    Sql = <<"UPDATE player_resources SET amount = ?, "
+        "last_settled_at = TIMESTAMPADD(SECOND, ?, last_settled_at), "
+        "version = version + 1 WHERE player_id = ? AND resource_type = ? AND version = ?">>,
+    case slg_store_api:query(Tx, Sql, [Amount, Elapsed, PlayerId, Type, Version]) of
+        ok -> ok;
+        {error, Reason} -> {error, Reason}
     end.
 
 %% @doc 通过行锁获取/接管租约；只有到期接管才递增 epoch，同一 owner 的恢复保留 epoch。
