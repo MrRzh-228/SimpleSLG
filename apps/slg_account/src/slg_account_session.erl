@@ -1,18 +1,19 @@
 -module(slg_account_session).
 
 %% @doc 组合 Access/Refresh Token 并保证“先持久化、后响应”。
-%% 客户端未收到刷新响应时可携带原 command_id 重试，不会再次撤销或创建令牌。
+%% 客户端未收到登录或刷新响应时可携带原 command_id 重试，不会重复创建或撤销令牌。
 
--export([create/1, rotate/2]).
+-export([create/4, rotate/2]).
 
--spec create(pos_integer()) -> {ok, map()} | {error, map()}.
-create(AccountId) ->
-    case slg_account_token:issue_access(AccountId) of
-        {ok, Access} ->
-            {RefreshToken, RefreshHash} = slg_account_token:new_refresh(),
-            %% 只有摘要成功落库后才返回原始 Refresh Token，避免发出服务端无法验证的会话。
-            case slg_account_repository:create_refresh(AccountId, RefreshHash) of
-                ok -> {ok, Access#{refresh_token => RefreshToken}};
+-spec create(binary(), binary(), binary(), pos_integer()) -> {ok, map()} | {error, map()}.
+create(CommandId, CorrelationId, RequestHash, AccountId) ->
+    case slg_account_token:login_refresh(CommandId, AccountId) of
+        {ok, {RefreshToken, RefreshHash}} ->
+            ProposedIssuedAt = erlang:system_time(second),
+            case slg_account_repository:create_session(CommandId, CorrelationId,
+                    RequestHash, AccountId, RefreshHash, ProposedIssuedAt) of
+                {ok, IssuedAt} ->
+                    issue_replayed_access(AccountId, CommandId, IssuedAt, RefreshToken);
                 {error, Reason} -> {error, Reason}
             end;
         {error, Reason} -> {error, Reason}

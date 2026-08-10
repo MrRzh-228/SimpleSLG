@@ -65,3 +65,14 @@ health_test() ->
     Health = slg_core_api:health(),
     ?assertEqual(up, maps:get(status, Health)),
     ?assertEqual(node(), maps:get(node, Health)).
+
+service_registry_test() ->
+    {ok, Started} = application:ensure_all_started(slg_core),
+    Service = slg_core_test_service,
+    ok = slg_core_api:join_service(Service, self()),
+    try
+        ?assert(lists:member(node(), slg_core_api:service_nodes(Service)))
+    after
+        ok = slg_core_api:leave_service(Service, self()),
+        lists:foreach(fun application:stop/1, lists:reverse(Started))
+    end.

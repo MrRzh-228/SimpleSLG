@@ -1,7 +1,7 @@
 -module(slg_gateway_account_handler).
 -behaviour(cowboy_handler).
 
-%% @doc 注册、登录和刷新令牌的 HTTP 边界。
+%% @doc 注册、登录、刷新令牌和注销的 HTTP 边界。
 %% 本层只负责输入上限、关联 ID、错误到 HTTP 的映射和准入控制，不承载账号规则。
 
 -export([init/2]).
@@ -11,14 +11,15 @@
 init(Req0, Action) ->
     %% 整个请求只解析/生成一次 correlation_id，响应与注册 Outbox 使用同一个值。
     CorrelationId = correlation_id(Req0),
-    case cowboy_req:method(Req0) of
-        <<"POST">> -> handle_post(Req0, Action, CorrelationId);
-        _ -> respond_error(405, method_not_allowed, false, Req0, Action, CorrelationId)
+    case cowboy_req:method(Req0) =:= expected_method(Action) of
+        true ->
+            handle_request(Req0, Action, CorrelationId);
+        false -> respond_error(405, method_not_allowed, false, Req0, Action, CorrelationId)
     end.
 
--spec handle_post(cowboy_req:req(), register | login | refresh, binary()) ->
+-spec handle_request(cowboy_req:req(), register | login | refresh | logout, binary()) ->
     {ok, cowboy_req:req(), atom()}.
-handle_post(Req0, Action, CorrelationId) ->
+handle_request(Req0, Action, CorrelationId) ->
     case is_json(Req0) of
         false -> respond_error(415, invalid_content_type, false, Req0, Action, CorrelationId);
         true ->
@@ -48,10 +49,16 @@ request(register, Json, CorrelationId) -> #{
     correlation_id => CorrelationId,
     account_name => maps:get(<<"account_name">>, Json, undefined),
     password => maps:get(<<"password">>, Json, undefined)};
-request(login, Json, CorrelationId) -> #{correlation_id => CorrelationId,
+request(login, Json, CorrelationId) -> #{
+    command_id => maps:get(<<"command_id">>, Json, undefined),
+    correlation_id => CorrelationId,
     account_name => maps:get(<<"account_name">>, Json, undefined),
     password => maps:get(<<"password">>, Json, undefined)};
 request(refresh, Json, CorrelationId) -> #{
+    command_id => maps:get(<<"command_id">>, Json, undefined),
+    correlation_id => CorrelationId,
+    refresh_token => maps:get(<<"refresh_token">>, Json, undefined)};
+request(logout, Json, CorrelationId) -> #{
     command_id => maps:get(<<"command_id">>, Json, undefined),
     correlation_id => CorrelationId,
     refresh_token => maps:get(<<"refresh_token">>, Json, undefined)}.
@@ -59,7 +66,8 @@ request(refresh, Json, CorrelationId) -> #{
 -spec invoke(atom(), map()) -> term().
 invoke(register, Request) -> slg_gateway_account_client:register(Request);
 invoke(login, Request) -> slg_gateway_account_client:login(Request);
-invoke(refresh, Request) -> slg_gateway_account_client:refresh(Request).
+invoke(refresh, Request) -> slg_gateway_account_client:refresh(Request);
+invoke(logout, Request) -> slg_gateway_account_client:logout(Request).
 
 -spec respond(term(), cowboy_req:req(), atom(), binary()) -> {ok, cowboy_req:req(), atom()}.
 respond({ok, Data}, Req0, Action, CorrelationId) ->
@@ -79,7 +87,10 @@ respond_error(Status, Code, Retryable, Req0, Action, CorrelationId) ->
     Body = iolist_to_binary(json:encode(#{schema_version => 1,
         correlation_id => CorrelationId, ok => false,
         error => #{code => atom_to_binary(Code), retryable => Retryable}})),
-    Extra = case Status of 405 -> #{<<"allow">> => <<"POST">>}; _ -> #{} end,
+    Extra = case Status of
+        405 -> #{<<"allow">> => expected_method(Action)};
+        _ -> #{}
+    end,
     Req = cowboy_req:reply(Status, maps:merge(response_headers(CorrelationId), Extra), Body, Req0),
     {ok, Req, Action}.
 
@@ -104,6 +115,10 @@ is_json(Req) ->
 -spec success_status(atom()) -> 200 | 201.
 success_status(register) -> 201;
 success_status(_) -> 200.
+
+-spec expected_method(atom()) -> binary().
+expected_method(logout) -> <<"DELETE">>;
+expected_method(_) -> <<"POST">>.
 
 -spec error_status(map()) -> pos_integer().
 error_status(#{class := validation}) -> 400;

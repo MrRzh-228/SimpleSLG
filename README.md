@@ -1,6 +1,6 @@
 # SLG Server
 
-基于 Erlang/OTP 29 与 rebar3 的分布式 SLG 服务端。当前代码已完成项目计划第 1～4 周：OTP application 边界、监督树、数据访问基础、Cowboy Gateway、Protobuf 协议，以及账号注册、登录和令牌刷新。
+基于 Erlang/OTP 29 与 rebar3 的分布式 SLG 服务端。当前代码已完成项目计划第 1～4 周：OTP application 边界、监督树、数据访问基础、Cowboy Gateway、Protobuf 协议，以及账号注册、登录、令牌刷新和幂等注销。
 
 ## 环境要求
 
@@ -38,7 +38,7 @@ docker compose up --build -d
 docker compose ps
 ```
 
-拓扑包含 gateway、两个 logic、两个 world、两个 scheduler，以及 MySQL 和 Redis。各 BEAM 节点通过 `SLG_CLUSTER_SEEDS` 周期性发现其他节点；该发现结果只用于临时通信，不是任何业务归属的权威数据。
+拓扑包含 gateway、两个 logic、两个 world、两个 scheduler，以及 MySQL 和 Redis。各 BEAM 节点通过 `SLG_CLUSTER_SEEDS` 建立连接，通过受监督的 OTP `pg` scope 发现服务类型；这些结果只用于临时通信，不是任何业务归属的权威数据。
 
 MySQL 和 Redis 只连接到 `slg-private` 容器网络，不向宿主机发布端口。需要调试时使用 `docker compose exec mysql ...` 或 `docker compose exec redis redis-cli`，不要临时绑定到所有网络接口。
 
@@ -58,4 +58,4 @@ docker compose down
 - `doc/adr/`：架构决策记录。
 - `doc/project-implementation-plan.md`：完整项目实施计划书。
 
-Gateway 默认监听 `127.0.0.1:8080`；认证接口和二进制 WebSocket 协议见 `doc/stage-4-auth-gateway.md`。角色、资源、建筑、地图和行军能力继续按实施计划后续阶段交付。
+Gateway 默认监听 `127.0.0.1:8080`；canonical 认证接口、live/ready、Prometheus 端点和二进制 WebSocket 协议见 `doc/stage-4-auth-gateway.md`。角色、资源、建筑、地图和行军能力继续按实施计划后续阶段交付。

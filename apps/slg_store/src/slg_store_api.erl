@@ -15,7 +15,12 @@
 -export_type([tx/0, store_error/0, query_result/0]).
 
 -spec health() -> map().
-health() -> (slg_core_api:health())#{application => slg_store, storage => slg_store_pool:health()}.
+health() ->
+    Storage = slg_store_pool:health(),
+    Ready = maps:get(enabled, Storage, false) andalso
+        maps:get(mysql_connections, Storage, 0) =:= slg_store_config:mysql_pool_size() andalso
+        maps:get(redis_connections, Storage, 0) =:= slg_store_config:redis_pool_size(),
+    (slg_core_api:health())#{application => slg_store, storage => Storage, ready => Ready}.
 
 -spec query(iodata(), [term()]) -> query_result() | {error, store_error()}.
 query(Sql, Params) ->

@@ -47,7 +47,7 @@ MVP 必须完成：
 
 验收环境固定运行：1 个 gateway、2 个 logic、2 个 world、2 个 scheduler、1 个 MySQL、1 个 Redis。节点在私有 Compose 网络内通过固定 EPMD 和 distribution 端口通信，共享 Cookie Secret。
 
-节点发现使用静态/DNS seed 与 OTP `pg`。`pg` 只负责临时服务成员发现，不保存分区归属等权威状态，因为其成员关系本身不持久化。[OTP 29 pg 文档](https://www.erlang.org/docs/29/apps/kernel/pg.html)
+节点连接使用静态/DNS seed，服务类型发现使用 OTP `pg`。各 application 以受监督根进程加入命名服务组，Gateway 不依赖节点名前缀判断服务类型。`pg` 只负责临时服务成员发现，不保存分区归属等权威状态，因为其成员关系本身不持久化。[OTP 29 pg 文档](https://www.erlang.org/docs/29/apps/kernel/pg.html)
 
 ### 2.2 技术栈
 
@@ -66,7 +66,7 @@ MVP 必须完成：
 - MySQL 8.4.10 LTS：[官方发行说明](https://dev.mysql.com/doc/relnotes/mysql/8.4/en/)
 - Redis 8.2.8，使用官方镜像并在正式商用前完成许可证审核：[版本支持策略](https://redis.io/docs/latest/operate/oss_and_stack/install/version-mgmt/)
 
-每类服务默认维护 8 个 MySQL 连接、4 个 Redis 连接，均由 supervisor 管理并允许配置覆盖。
+每类业务节点默认维护 4 个 MySQL 连接、2 个 Redis 连接，均由 supervisor 管理并允许配置覆盖。该默认值控制单机七节点开发拓扑的总连接数；性能验收前根据压测结果显式调优，不把更大的生产连接数硬编码为开发默认值。
 
 ### 2.3 进程与数据流
 
@@ -180,46 +180,43 @@ new_amount = min(capacity,
 
 HTTP 使用 JSON：
 
-| 方法 | 路径 | 行为 |
-|---|---|---|
-| POST | `/v1/accounts/register` | 创建账号、默认世界角色及初始化注册 Saga |
-| POST | `/v1/sessions` | 密码登录，返回访问令牌、刷新令牌和角色摘要 |
-| POST | `/v1/sessions/refresh` | 轮换刷新令牌 |
-| DELETE | `/v1/sessions/current` | 注销并撤销刷新令牌 |
-| GET | `/v1/registrations/{id}` | 查询异常中断后的注册初始化状态 |
-| GET | `/health/live` | 进程存活检查 |
-| GET | `/health/ready` | MySQL、Redis、集群依赖就绪检查 |
-| GET | `/metrics` | Prometheus 指标 |
+| 方法 | 路径 | 行为 | 交付阶段 |
+|---|---|---|---|
+| POST | `/v1/accounts/register` | 第 4 周创建账号凭证；第 5 周扩展为默认世界角色及初始化注册 Saga | 第 4～5 周 |
+| POST | `/v1/sessions` | 密码登录，返回访问令牌和刷新令牌；角色摘要在角色切片完成后追加 | 第 4～5 周 |
+| POST | `/v1/sessions/refresh` | 幂等轮换刷新令牌 | 第 4 周 |
+| DELETE | `/v1/sessions/current` | 幂等注销并撤销指定刷新令牌 | 第 4 周 |
+| GET | `/v1/registrations/{id}` | 查询异常中断后的注册初始化状态 | 第 5 周 |
+| GET | `/health/live` | Gateway 进程与监听器存活检查 | 第 4 周 |
+| GET | `/health/ready` | 至少一个账号服务及其 bcrypt、MySQL、Redis 依赖就绪检查 | 第 4 周 |
+| GET | `/metrics` | 暴露本节点 Prometheus 文本指标 | 第 4 周建立端点，后续阶段持续补充指标 |
 
-注册接口要求 `Idempotency-Key`。注册使用持久化 Saga：账号创建、出生地预留、角色/城市/资源初始化分别可重试；重复请求返回同一结果。
+`/v1/account/register`、`/v1/account/login`、`/v1/account/refresh` 和 `/health` 仅作为早期客户端兼容别名保留；新客户端、测试和文档统一使用上表 canonical 路径。兼容别名不得承载 canonical 接口没有的语义。
+
+注册、登录、刷新和注销请求体都要求稳定 `command_id`，HTTP 不再维护一套含义重复的 `Idempotency-Key`。第 5 周扩展后的注册流程使用持久化 Saga：账号创建、出生地预留、角色/城市/资源初始化分别可重试；重复请求返回同一结果。
 
 认证策略：
 
 - bcrypt 默认 cost 12，第一周在目标 Linux 镜像内进行耗时基准测试。
 - Access JWT 有效期 15 分钟。
-- Refresh Token 为 256 位随机不透明值，有效期 30 天。
+- Refresh Token 为 256 位不透明值，有效期 30 天；登录和轮换通过服务端密钥、`command_id` 与账号/旧令牌摘要分域 HMAC 派生，以便跨节点幂等重建丢失响应。
 - 数据库只保存 Refresh Token 的 SHA-256 摘要。
 - 每次刷新均撤销旧令牌并签发新令牌。
 - 同一角色新的 WebSocket 认证成功后，旧连接收到 `SessionReplaced` 并关闭。
 
 WebSocket 地址为 `/v1/game/ws`，只接受二进制 Protobuf。连接建立后 5 秒内必须发送认证帧，令牌不得放入 URL 查询参数。
 
-公共协议：
+公共协议使用一个方向无关的版本化 `Envelope`。请求与响应通过 `message_type` 区分，避免复制两套相同信封字段；字段号发布后遵循相同的兼容规则：
 
 ```protobuf
-message ClientEnvelope {
-  uint32 protocol_version = 1;
-  string command_id = 2;
-  uint64 sequence = 3;
-  oneof payload { ... }
-}
-
-message ServerEnvelope {
-  uint32 protocol_version = 1;
-  string correlation_id = 2;
-  uint64 sequence = 3;
-  Error error = 4;
-  oneof payload { ... }
+message Envelope {
+  uint32 schema_version = 1;
+  string message_type = 2;
+  string correlation_id = 3;
+  string command_id = 4;
+  uint64 actor_id = 5;
+  bytes payload = 6;
+  uint64 sent_at_ms = 7;
 }
 ```
 
@@ -274,7 +271,7 @@ MySQL 使用 `BIGINT UNSIGNED` 实体 ID、UTC `DATETIME(6)`、显式 `version` 
 - 角色名称按世界标准化后唯一。
 - `tiles(world_id, x, y)` 唯一。
 - `world_buildings(world_id, x, y)` 唯一。
-- `processed_commands(actor_id, command_id)` 唯一。
+- `processed_commands.command_id` 全局唯一；`owner_id` 记录命令所属账号。注册阶段尚无 actor，因此不使用可空 actor 的复合唯一键。
 - 任务包含状态、截止时间、领取者、领取租约、重试次数、JSON payload 和 `payload_version`。
 
 迁移由 `slg_store` 提供的 rebar3/启动前命令执行，使用 MySQL advisory lock 和 `schema_migrations`。业务节点不得并发自动迁移数据库。
@@ -308,10 +305,10 @@ pending -> running -> succeeded
 |---|---|---|
 | 第 1 周 | rebar3 umbrella、OTP 应用骨架、依赖兼容性验证、Compose、ADR | OTP 29 下 compile、release、节点互联成功 |
 | 第 2–3 周 | 配置系统、MySQL/Redis 连接、迁移器、Repository、Outbox、日志指标基础 | 数据库迁移和故障重连 CT 通过 |
-| 第 4 周 | Cowboy HTTP/WS、Protobuf envelope、JWT/bcrypt、刷新令牌 | 注册登录接口和二进制 WS 认证通过 |
+| 第 4 周 | Cowboy HTTP/WS、Protobuf envelope、JWT/bcrypt、刷新令牌、注销、live/ready/metrics | 注册、登录、刷新、注销和二进制 WS 认证通过 |
 | 第 5 周 | 注册 Saga、角色进程、角色恢复、顶号、角色快照 | 中途宕机后可继续完成注册 |
 | 第 6 周 | 四资源模型、离线结算、容量和产量配置 | 时钟边界、重复加载、资源不足测试通过 |
-| 第 7 周 | MySQL 任务表、Redis ZSet、任务领取、重试恢复 | Redis 清空及 scheduler 重启不丢任务 |
+| 第 7 周 | MySQL 任务表、Redis ZSet、任务领取、重试恢复、Outbox 发布与重试 worker | Redis 清空及 scheduler 重启不丢任务，Outbox 可恢复发布 |
 | 第 8 周 | 城市建筑队列、资源扣费、建筑完成任务 | 重复命令和重复完成不重复扣费/升级 |
 | 第 9 周 | 地图生成、64 分区、视野查询、分区进程 | 坐标路由和边界查询全部通过 |
 | 第 10 周 | MySQL 分区租约、epoch fencing、路由缓存 | 双节点争抢时只有一个合法写入者 |

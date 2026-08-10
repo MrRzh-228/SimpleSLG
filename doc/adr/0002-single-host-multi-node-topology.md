@@ -20,6 +20,8 @@ MVP 需要尽早验证网关、玩家逻辑、地图分区和调度器的跨节�
 
 种子连接由 `slg_core_cluster` 调度，但实际 `net_adm:ping/1` 在受监督的短生命周期 probe worker 中执行。每个节点默认最多并发 8 个探测，单次探测超时 2 秒；超时 worker 被终止，不阻塞 cluster 进程处理其他节点和监控消息。
 
+服务类型发现由 `slg_core` 监督的命名 OTP `pg` scope 提供。账号等 application 以根 supervisor 加入服务组，Gateway 根据组成员选择节点，不解析节点名前缀。成员进程退出后资格自动清理；跨节点 CT 必须覆盖成员出现和节点退出后的消失。
+
 节点发现结果只表示当前可达成员，不保存玩家归属、地图 Partition owner、租约 epoch 或任务状态。后续阶段中，这些权威状态必须进入 MySQL；Redis 和 ETS 只能保存可重建投影。
 
 ## 影响

@@ -1,9 +1,10 @@
 -module(slg_account_repository).
 
 %% @doc 账号权威状态与幂等命令的 MySQL 仓储。
-%% 注册、刷新令牌轮换、命令结果和 Outbox 事件必须在各自同一个事务中提交。
+%% 注册、刷新令牌轮换/撤销、命令结果和 Outbox 事件必须在各自同一个事务中提交。
 
--export([register/5, find_credentials/1, create_refresh/2, rotate_refresh/5]).
+-export([register/5, find_credentials/1, create_session/6, rotate_refresh/5,
+    revoke_refresh/4]).
 
 -spec register(binary(), binary(), binary(), binary(), binary()) ->
     {ok, map()} | {error, map()}.
@@ -33,15 +34,22 @@ find_credentials(AccountName) ->
         _ -> {error, slg_account_error:new(internal, account_lookup_failed)}
     end.
 
--spec create_refresh(pos_integer(), binary()) -> ok | {error, map()}.
-create_refresh(AccountId, TokenHash) ->
-    Sql = <<"INSERT INTO refresh_tokens (token_hash, account_id, expires_at) "
-        "VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND))">>,
-    Params = [TokenHash, AccountId, slg_account_config:refresh_token_ttl_seconds()],
-    case slg_store_api:query(Sql, Params) of
-        ok -> ok;
-        {error, Reason} -> {error, slg_account_error:from_store(Reason)};
-        _ -> {error, slg_account_error:new(internal, refresh_token_create_failed)}
+-spec create_session(binary(), binary(), binary(), pos_integer(), binary(), non_neg_integer()) ->
+    {ok, non_neg_integer()} | {error, map()}.
+create_session(CommandId, CorrelationId, RequestHash, AccountId, RefreshHash,
+        ProposedIssuedAt) ->
+    case slg_store_api:transaction(fun(Tx) ->
+            create_session_tx(Tx, CommandId, CorrelationId, RequestHash,
+                AccountId, RefreshHash, ProposedIssuedAt)
+        end) of
+        {ok, IssuedAt} -> {ok, IssuedAt};
+        {error, #{class := StoreClass} = StoreError}
+                when StoreClass =:= unavailable; StoreClass =:= busy;
+                    StoreClass =:= concurrency; StoreClass =:= constraint;
+                    StoreClass =:= query_failed ->
+            {error, slg_account_error:from_store(StoreError)};
+        {error, #{code := _} = DomainError} -> {error, DomainError};
+        {error, _Reason} -> {error, slg_account_error:new(internal, login_failed)}
     end.
 
 -spec rotate_refresh(binary(), binary(), binary(), binary(), non_neg_integer()) ->
@@ -59,6 +67,22 @@ rotate_refresh(CommandId, RequestHash, CurrentHash, ReplacementHash, ProposedIss
             {error, slg_account_error:from_store(StoreError)};
         {error, #{code := _} = DomainError} -> {error, DomainError};
         {error, _Reason} -> {error, slg_account_error:new(internal, refresh_failed)}
+    end.
+
+-spec revoke_refresh(binary(), binary(), binary(), binary()) ->
+    {ok, map()} | {error, map()}.
+revoke_refresh(CommandId, CorrelationId, RequestHash, CurrentHash) ->
+    case slg_store_api:transaction(fun(Tx) ->
+            revoke_refresh_tx(Tx, CommandId, CorrelationId, RequestHash, CurrentHash)
+        end) of
+        {ok, AccountId} -> {ok, #{account_id => AccountId, logged_out => true}};
+        {error, #{class := StoreClass} = StoreError}
+                when StoreClass =:= unavailable; StoreClass =:= busy;
+                    StoreClass =:= concurrency; StoreClass =:= constraint;
+                    StoreClass =:= query_failed ->
+            {error, slg_account_error:from_store(StoreError)};
+        {error, #{code := _} = DomainError} -> {error, DomainError};
+        {error, _Reason} -> {error, slg_account_error:new(internal, logout_failed)}
     end.
 
 -spec register_tx(slg_store_api:tx(), binary(), binary(), binary(), binary(), binary()) ->
@@ -139,6 +163,92 @@ existing_account_id(Json) ->
     try json:decode(Json) of
         #{<<"account_id">> := AccountId} when is_integer(AccountId), AccountId > 0 -> {ok, AccountId};
         _ -> {error, slg_account_error:new(internal, invalid_command_result)}
+    catch
+        _:_ -> {error, slg_account_error:new(internal, invalid_command_result)}
+    end.
+
+-spec create_session_tx(slg_store_api:tx(), binary(), binary(), binary(), pos_integer(),
+    binary(), non_neg_integer()) -> {ok, non_neg_integer()} | {error, term()}.
+create_session_tx(Tx, CommandId, CorrelationId, RequestHash, AccountId, RefreshHash,
+        ProposedIssuedAt) ->
+    InsertCommand = <<"INSERT INTO processed_commands "
+        "(command_id, command_type, request_hash, expires_at) "
+        "VALUES (?, 'account.login', ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND)) "
+        "ON DUPLICATE KEY UPDATE command_id = VALUES(command_id)">>,
+    Params = [CommandId, RequestHash, slg_account_config:refresh_token_ttl_seconds()],
+    case slg_store_api:query(Tx, InsertCommand, Params) of
+        ok -> resolve_login(Tx, CommandId, CorrelationId, RequestHash,
+            AccountId, RefreshHash, ProposedIssuedAt);
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec resolve_login(slg_store_api:tx(), binary(), binary(), binary(), pos_integer(),
+    binary(), non_neg_integer()) -> {ok, non_neg_integer()} | {error, term()}.
+resolve_login(Tx, CommandId, CorrelationId, RequestHash, AccountId, RefreshHash,
+        ProposedIssuedAt) ->
+    Sql = <<"SELECT command_type, request_hash, CAST(result_payload AS CHAR) "
+        "FROM processed_commands WHERE command_id = ? FOR UPDATE">>,
+    case slg_store_api:query(Tx, Sql, [CommandId]) of
+        {ok, _Columns, [[<<"account.login">>, RequestHash, Result]]} ->
+            case nullish(Result) of
+                true -> execute_login(Tx, CommandId, CorrelationId, AccountId,
+                    RefreshHash, ProposedIssuedAt);
+                false -> replay_login(Tx, Result, AccountId)
+            end;
+        {ok, _Columns, [_Other]} ->
+            {error, slg_account_error:new(conflict, command_id_reused)};
+        {error, Reason} -> {error, Reason};
+        _ -> {error, slg_account_error:new(internal, command_resolution_failed)}
+    end.
+
+-spec execute_login(slg_store_api:tx(), binary(), binary(), pos_integer(), binary(),
+    non_neg_integer()) -> {ok, non_neg_integer()} | {error, term()}.
+execute_login(Tx, CommandId, CorrelationId, AccountId, RefreshHash, IssuedAt) ->
+    %% 密码校验之后仍在事务内锁定 active 账号，避免账号停用与会话签发交错提交。
+    case active_account(Tx, AccountId) of
+        true ->
+            Sql = <<"INSERT INTO refresh_tokens (token_hash, account_id, expires_at) "
+                "VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND))">>,
+            case slg_store_api:query(Tx, Sql,
+                    [RefreshHash, AccountId, slg_account_config:refresh_token_ttl_seconds()]) of
+                ok -> finish_login_command(Tx, CommandId, CorrelationId, AccountId, IssuedAt);
+                {error, Reason} -> {error, Reason}
+            end;
+        false -> invalid_credentials();
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec finish_login_command(slg_store_api:tx(), binary(), binary(), pos_integer(),
+    non_neg_integer()) -> {ok, non_neg_integer()} | {error, term()}.
+finish_login_command(Tx, CommandId, CorrelationId, AccountId, IssuedAt) ->
+    Payload = iolist_to_binary(json:encode(#{account_id => AccountId, issued_at => IssuedAt})),
+    Sql = <<"UPDATE processed_commands SET owner_id = ?, result_payload = ?, "
+        "processed_at = UTC_TIMESTAMP(6) WHERE command_id = ?">>,
+    case slg_store_api:query(Tx, Sql, [AccountId, Payload, CommandId]) of
+        ok ->
+            Event = #{event_id => event_id(), aggregate_type => <<"account">>,
+                aggregate_id => AccountId, event_type => <<"account.session.created">>,
+                correlation_id => CorrelationId,
+                payload => #{account_id => AccountId}, payload_version => 1},
+            case slg_store_api:enqueue_outbox(Tx, Event) of
+                ok -> {ok, IssuedAt};
+                {error, Reason} -> {error, Reason}
+            end;
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec replay_login(slg_store_api:tx(), binary(), pos_integer()) ->
+    {ok, non_neg_integer()} | {error, term()}.
+replay_login(Tx, Json, ExpectedAccountId) ->
+    try json:decode(Json) of
+        #{<<"account_id">> := ExpectedAccountId, <<"issued_at">> := IssuedAt}
+                when is_integer(IssuedAt), IssuedAt >= 0 ->
+            case active_account(Tx, ExpectedAccountId) of
+                true -> {ok, IssuedAt};
+                false -> invalid_credentials();
+                {error, Reason} -> {error, Reason}
+            end;
+        _ -> {error, slg_account_error:new(conflict, command_id_reused)}
     catch
         _:_ -> {error, slg_account_error:new(internal, invalid_command_result)}
     end.
@@ -242,6 +352,84 @@ replay_refresh(Tx, Json) ->
         _:_ -> {error, slg_account_error:new(internal, invalid_command_result)}
     end.
 
+-spec revoke_refresh_tx(slg_store_api:tx(), binary(), binary(), binary(), binary()) ->
+    {ok, pos_integer()} | {error, term()}.
+revoke_refresh_tx(Tx, CommandId, CorrelationId, RequestHash, CurrentHash) ->
+    InsertCommand = <<"INSERT INTO processed_commands "
+        "(command_id, command_type, request_hash, expires_at) "
+        "VALUES (?, 'account.logout', ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? SECOND)) "
+        "ON DUPLICATE KEY UPDATE command_id = VALUES(command_id)">>,
+    Params = [CommandId, RequestHash, slg_account_config:refresh_token_ttl_seconds()],
+    case slg_store_api:query(Tx, InsertCommand, Params) of
+        ok -> resolve_logout(Tx, CommandId, CorrelationId, RequestHash, CurrentHash);
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec resolve_logout(slg_store_api:tx(), binary(), binary(), binary(), binary()) ->
+    {ok, pos_integer()} | {error, term()}.
+resolve_logout(Tx, CommandId, CorrelationId, RequestHash, CurrentHash) ->
+    Sql = <<"SELECT command_type, request_hash, CAST(result_payload AS CHAR) "
+        "FROM processed_commands WHERE command_id = ? FOR UPDATE">>,
+    case slg_store_api:query(Tx, Sql, [CommandId]) of
+        {ok, _Columns, [[<<"account.logout">>, RequestHash, Result]]} ->
+            case nullish(Result) of
+                true -> execute_logout(Tx, CommandId, CorrelationId, CurrentHash);
+                false -> existing_account_id(Result)
+            end;
+        {ok, _Columns, [_Other]} ->
+            {error, slg_account_error:new(conflict, command_id_reused)};
+        {error, Reason} -> {error, Reason};
+        _ -> {error, slg_account_error:new(internal, command_resolution_failed)}
+    end.
+
+-spec execute_logout(slg_store_api:tx(), binary(), binary(), binary()) ->
+    {ok, pos_integer()} | {error, term()}.
+execute_logout(Tx, CommandId, CorrelationId, CurrentHash) ->
+    %% 即使令牌已经过期也允许显式撤销；只有不存在的令牌返回未认证。
+    %% 行锁保证同一令牌的并发撤销最多产生一个 session.revoked 事件。
+    Select = <<"SELECT account_id, revoked_at FROM refresh_tokens "
+        "WHERE token_hash = ? FOR UPDATE">>,
+    case slg_store_api:query(Tx, Select, [CurrentHash]) of
+        {ok, _Columns, [[AccountId, RevokedAt]]} ->
+            case nullish(RevokedAt) of
+                true -> revoke_active_token(Tx, CommandId, CorrelationId,
+                    CurrentHash, AccountId);
+                false -> finish_logout_command(Tx, CommandId, AccountId)
+            end;
+        {ok, _Columns, []} -> invalid_refresh();
+        {error, Reason} -> {error, Reason};
+        _ -> {error, slg_account_error:new(internal, refresh_lookup_failed)}
+    end.
+
+-spec revoke_active_token(slg_store_api:tx(), binary(), binary(), binary(), pos_integer()) ->
+    {ok, pos_integer()} | {error, term()}.
+revoke_active_token(Tx, CommandId, CorrelationId, CurrentHash, AccountId) ->
+    Update = <<"UPDATE refresh_tokens SET revoked_at = UTC_TIMESTAMP(6), "
+        "last_used_at = UTC_TIMESTAMP(6) WHERE token_hash = ?">>,
+    case slg_store_api:query(Tx, Update, [CurrentHash]) of
+        ok ->
+            Event = #{event_id => event_id(), aggregate_type => <<"account">>,
+                aggregate_id => AccountId, event_type => <<"account.session.revoked">>,
+                correlation_id => CorrelationId,
+                payload => #{account_id => AccountId}, payload_version => 1},
+            case slg_store_api:enqueue_outbox(Tx, Event) of
+                ok -> finish_logout_command(Tx, CommandId, AccountId);
+                {error, Reason} -> {error, Reason}
+            end;
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec finish_logout_command(slg_store_api:tx(), binary(), pos_integer()) ->
+    {ok, pos_integer()} | {error, term()}.
+finish_logout_command(Tx, CommandId, AccountId) ->
+    Payload = iolist_to_binary(json:encode(#{account_id => AccountId})),
+    Sql = <<"UPDATE processed_commands SET owner_id = ?, result_payload = ?, "
+        "processed_at = UTC_TIMESTAMP(6) WHERE command_id = ?">>,
+    case slg_store_api:query(Tx, Sql, [AccountId, Payload, CommandId]) of
+        ok -> {ok, AccountId};
+        {error, Reason} -> {error, Reason}
+    end.
+
 -spec active_account(slg_store_api:tx(), pos_integer()) -> boolean() | {error, term()}.
 active_account(Tx, AccountId) ->
     %% 锁定账号行，使重放校验与运营停用操作线性化。
@@ -257,6 +445,10 @@ active_account(Tx, AccountId) ->
 -spec invalid_refresh() -> {error, map()}.
 invalid_refresh() ->
     {error, slg_account_error:new(unauthenticated, invalid_refresh_token)}.
+
+-spec invalid_credentials() -> {error, map()}.
+invalid_credentials() ->
+    {error, slg_account_error:new(unauthenticated, invalid_credentials)}.
 
 -spec nullish(term()) -> boolean().
 nullish(null) -> true;

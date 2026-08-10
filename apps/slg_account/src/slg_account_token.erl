@@ -1,10 +1,12 @@
 -module(slg_account_token).
 
 %% @doc Access JWT 与 Refresh Token 的密码学实现。
-%% Refresh Token 对外只出现原文，数据库仅保存 SHA-256；命令重放所需令牌由服务端密钥确定性重建。
+%% Refresh Token 对外只出现原文，数据库仅保存 SHA-256；
+%% 登录和轮换令牌通过分域 HMAC 确定性派生，使跨节点命令重放不需要持久化原文。
 
--export([issue_access/1, issue_access_for_command/3, verify/1, new_refresh/0,
-    refresh_hash/1, request_hash/1, refresh_request_hash/1, replacement_refresh/2]).
+-export([issue_access/1, issue_access_for_command/3, verify/1,
+    refresh_hash/1, request_hash/1, login_request_hash/2, refresh_request_hash/1,
+    logout_request_hash/1, login_refresh/2, replacement_refresh/2]).
 
 -define(ISSUER, <<"slg-server">>).
 -define(AUDIENCE, <<"slg-game">>).
@@ -58,12 +60,6 @@ verify(Token) when is_binary(Token), byte_size(Token) =< 4096 ->
     end;
 verify(_Token) -> unauthorized().
 
--spec new_refresh() -> {binary(), binary()}.
-new_refresh() ->
-    %% 登录首次签发必须使用强随机令牌；只有带 command_id 的轮换才使用确定性派生。
-    Token = random_token(32),
-    {Token, refresh_hash(Token)}.
-
 -spec refresh_hash(binary()) -> binary().
 refresh_hash(Token) -> crypto:hash(sha256, Token).
 
@@ -71,9 +67,28 @@ refresh_hash(Token) -> crypto:hash(sha256, Token).
 request_hash(RequestData) ->
     keyed_hash(<<"account.register">>, RequestData).
 
+-spec login_request_hash(binary(), binary()) -> {ok, binary()} | {error, map()}.
+login_request_hash(AccountName, Password) ->
+    keyed_hash(<<"account.login.request">>, [AccountName, <<0>>, Password]).
+
 -spec refresh_request_hash(binary()) -> {ok, binary()} | {error, map()}.
 refresh_request_hash(CurrentToken) ->
     keyed_hash(<<"account.refresh.request">>, CurrentToken).
+
+-spec logout_request_hash(binary()) -> {ok, binary()} | {error, map()}.
+logout_request_hash(CurrentToken) ->
+    keyed_hash(<<"account.logout.request">>, CurrentToken).
+
+-spec login_refresh(binary(), pos_integer()) ->
+    {ok, {binary(), binary()}} | {error, map()}.
+login_refresh(CommandId, AccountId) ->
+    case keyed_hash(<<"account.login.refresh">>,
+            [CommandId, <<0>>, integer_to_binary(AccountId)]) of
+        {ok, TokenBytes} ->
+            Token = base64url(TokenBytes),
+            {ok, {Token, refresh_hash(Token)}};
+        {error, Reason} -> {error, Reason}
+    end.
 
 -spec replacement_refresh(binary(), binary()) ->
     {ok, {binary(), binary()}} | {error, map()}.

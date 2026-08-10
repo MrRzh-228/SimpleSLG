@@ -3,7 +3,7 @@
     {vsn, "0.1.0"},
     {registered, [slg_gateway_sup, slg_gateway_auth_limiter, slg_gateway_http]},
     {mod, {slg_gateway_app, []}},
-    {applications, [kernel, stdlib, crypto, cowboy, slg_core, slg_protocol]},
+    {applications, [kernel, stdlib, crypto, cowboy, prometheus, slg_core, slg_protocol]},
     {env, [
         {http_bind_ip, {127, 0, 0, 1}},
         {http_port, 8080},

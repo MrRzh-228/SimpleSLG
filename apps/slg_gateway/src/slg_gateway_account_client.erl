@@ -3,7 +3,8 @@
 %% @doc Gateway 到账号领域的本地/跨节点调用适配器。
 %% 只依赖 slg_account_api facade，并把节点退出、超时和异常收敛为稳定错误。
 
--export([register/1, login/1, refresh/1, verify_access_token/1, logic_nodes/0]).
+-export([register/1, login/1, refresh/1, logout/1, verify_access_token/1,
+    health/0, logic_nodes/0]).
 
 -spec register(map()) -> {ok, map()} | {error, map()}.
 register(Request) -> call(register, [Request]).
@@ -14,11 +15,17 @@ login(Request) -> call(login, [Request]).
 -spec refresh(map()) -> {ok, map()} | {error, map()}.
 refresh(Request) -> call(refresh, [Request]).
 
+-spec logout(map()) -> {ok, map()} | {error, map()}.
+logout(Request) -> call(logout, [Request]).
+
 -spec verify_access_token(binary()) -> {ok, map()} | {error, map()}.
 verify_access_token(Token) -> call(verify_access_token, [Token]).
 
+-spec health() -> {ok, map()} | {error, map()}.
+health() -> call(health, []).
+
 -spec logic_nodes() -> [node()].
-logic_nodes() -> lists:sort([Node || Node <- nodes(), is_logic_node(Node)]).
+logic_nodes() -> slg_core_api:service_nodes(account).
 
 -spec call(atom(), [term()]) -> {ok, map()} | {error, map()}.
 call(Function, Args) ->
@@ -44,12 +51,8 @@ safe_remote_call(Function, Args) ->
             Ordered = rotate(Nodes, Index),
             PerNodeTimeout = max(100,
                 slg_gateway_config:account_call_timeout_ms() div length(Ordered)),
-            case replay_safe(Function) of
-                %% 只有具备持久幂等语义的操作才能在响应丢失后换节点重试。
-                true -> try_nodes(Ordered, Function, Args, PerNodeTimeout);
-                %% login 会创建随机 Refresh Token，当前没有 command_id，自动重试可能产生重复会话。
-                false -> try_nodes(lists:sublist(Ordered, 1), Function, Args, PerNodeTimeout)
-            end
+            %% 所有对外账号命令都具备持久 command_id 或只读语义，可在响应丢失后换节点重试。
+            try_nodes(Ordered, Function, Args, PerNodeTimeout)
     end.
 
 -spec try_nodes([node()], atom(), [term()], pos_integer()) -> term().
@@ -62,12 +65,6 @@ try_nodes([Node | Rest], Function, Args, Timeout) ->
         _:_ -> try_nodes(Rest, Function, Args, Timeout)
     end.
 
--spec replay_safe(atom()) -> boolean().
-replay_safe(register) -> true;
-replay_safe(refresh) -> true;
-replay_safe(verify_access_token) -> true;
-replay_safe(_) -> false.
-
 -spec rotate([term()], pos_integer()) -> [term()].
 rotate(List, Index) ->
     {Before, FromIndex} = lists:split(Index - 1, List),
@@ -75,15 +72,11 @@ rotate(List, Index) ->
 
 -spec normalize(term()) -> {ok, map()} | {error, map()}.
 normalize({ok, Value}) when is_map(Value) -> {ok, Value};
+normalize(Value) when is_map(Value) -> {ok, Value};
 normalize({error, Error = #{class := _, code := _, retryable := Retryable}})
         when is_boolean(Retryable) -> {error, Error};
 normalize(_Other) -> {error, #{class => internal, code => account_service_failure,
     retryable => false}}.
-
--spec is_logic_node(node()) -> boolean().
-is_logic_node(Node) ->
-    Name = atom_to_list(Node),
-    lists:prefix("slg_logic_", Name) orelse lists:prefix("slg_all", Name).
 
 -spec unavailable() -> {error, map()}.
 unavailable() -> {error, #{class => retryable, code => account_service_unavailable,

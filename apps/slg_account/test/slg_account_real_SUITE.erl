@@ -1,10 +1,10 @@
 -module(slg_account_real_SUITE).
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
--export([registration_login_refresh/1, http_and_binary_websocket_auth/1]).
+-export([registration_login_refresh_logout/1, http_and_binary_websocket_auth/1]).
 
 -spec all() -> [atom()].
-all() -> [registration_login_refresh, http_and_binary_websocket_auth].
+all() -> [registration_login_refresh_logout, http_and_binary_websocket_auth].
 
 -spec init_per_suite(list()) -> list() | {skip, string()}.
 init_per_suite(Config) ->
@@ -32,8 +32,8 @@ end_per_suite(_Config) ->
     _ = application:stop(slg_account),
     ok.
 
--spec registration_login_refresh(list()) -> ok.
-registration_login_refresh(_Config) ->
+-spec registration_login_refresh_logout(list()) -> ok.
+registration_login_refresh_logout(_Config) ->
     {AccountName, CommandId} = unique_account("direct"),
     CorrelationId = unique_id("direct-correlation"),
     Password = <<"integration-password-123">>,
@@ -43,15 +43,24 @@ registration_login_refresh(_Config) ->
     {ok, Registered} = slg_account_api:register(Request),
     {error, #{class := conflict, code := command_id_reused}} =
         slg_account_api:register(Request#{account_name => <<"another_account">>}),
-    {error, #{class := unauthenticated}} = slg_account_api:login(
-        #{account_name => AccountName, password => <<"wrong-password">>}),
-    {ok, Login} = slg_account_api:login(#{account_name => AccountName, password => Password}),
+    {error, #{class := unauthenticated}} = slg_account_api:login(#{
+        command_id => unique_id("bad-login-command"),
+        correlation_id => unique_id("bad-login-correlation"),
+        account_name => AccountName, password => <<"wrong-password">>}),
+    LoginRequest = #{command_id => unique_id("login-command"),
+        correlation_id => unique_id("login-correlation"),
+        account_name => AccountName, password => Password},
+    {ok, Login} = slg_account_api:login(LoginRequest),
+    {ok, Login} = slg_account_api:login(LoginRequest),
     {ok, #{account_id := AccountId}} =
         slg_account_api:verify_access_token(maps:get(access_token, Login)),
     AccountId = maps:get(account_id, Registered),
     {ok, _OutboxColumns, [[CorrelationId]]} = slg_store_api:query(
         <<"SELECT correlation_id FROM outbox_events WHERE aggregate_type = 'account' "
             "AND aggregate_id = ? AND event_type = 'account.registered'">>, [AccountId]),
+    {ok, _SessionEventColumns, [[1]]} = slg_store_api:query(
+        <<"SELECT COUNT(*) FROM outbox_events WHERE aggregate_type = 'account' "
+            "AND aggregate_id = ? AND event_type = 'account.session.created'">>, [AccountId]),
     OldRefresh = maps:get(refresh_token, Login),
     RefreshCommandId = unique_id("refresh-command"),
     RefreshRequest = #{command_id => RefreshCommandId,
@@ -67,6 +76,14 @@ registration_login_refresh(_Config) ->
         command_id => unique_id("refresh-disabled"),
         correlation_id => unique_id("disabled-correlation"),
         refresh_token => maps:get(refresh_token, Refreshed)}),
+    LogoutRequest = #{command_id => unique_id("logout-command"),
+        correlation_id => unique_id("logout-correlation"),
+        refresh_token => maps:get(refresh_token, Refreshed)},
+    {ok, LoggedOut} = slg_account_api:logout(LogoutRequest),
+    {ok, LoggedOut} = slg_account_api:logout(LogoutRequest),
+    {ok, _EventColumns, [[1]]} = slg_store_api:query(
+        <<"SELECT COUNT(*) FROM outbox_events WHERE aggregate_type = 'account' "
+            "AND aggregate_id = ? AND event_type = 'account.session.revoked'">>, [AccountId]),
     cleanup(AccountId, CommandId),
     ok.
 
@@ -77,17 +94,26 @@ http_and_binary_websocket_auth(_Config) ->
     {ok, Port} = slg_gateway_http:port(),
     RegisterBody = json:encode(#{command_id => CommandId, account_name => AccountName,
         password => Password}),
-    {201, RegisterJson} = post_json(Port, "/v1/account/register", RegisterBody),
-    LoginBody = json:encode(#{account_name => AccountName, password => Password}),
-    {200, LoginJson} = post_json(Port, "/v1/account/login", LoginBody),
+    {200, _LiveJson} = get_json(Port, "/health/live"),
+    {200, _ReadyJson} = get_json(Port, "/health/ready"),
+    {201, RegisterJson} = post_json(Port, "/v1/accounts/register", RegisterBody),
+    LoginBody = json:encode(#{command_id => unique_id("http-login"),
+        account_name => AccountName, password => Password}),
+    {200, LoginJson} = post_json(Port, "/v1/sessions", LoginBody),
     #{<<"data">> := #{<<"access_token">> := AccessToken,
         <<"refresh_token">> := RefreshToken}} = LoginJson,
     RefreshBody = json:encode(#{command_id => unique_id("http-refresh"),
         refresh_token => RefreshToken}),
     {200, #{<<"data">> := RefreshData}} =
-        post_json(Port, "/v1/account/refresh", RefreshBody),
+        post_json(Port, "/v1/sessions/refresh", RefreshBody),
     {200, #{<<"data">> := RefreshData}} =
-        post_json(Port, "/v1/account/refresh", RefreshBody),
+        post_json(Port, "/v1/sessions/refresh", RefreshBody),
+    LogoutBody = json:encode(#{command_id => unique_id("http-logout"),
+        refresh_token => maps:get(<<"refresh_token">>, RefreshData)}),
+    {200, #{<<"data">> := LogoutData}} =
+        delete_json(Port, "/v1/sessions/current", LogoutBody),
+    {200, #{<<"data">> := LogoutData}} =
+        delete_json(Port, "/v1/sessions/current", LogoutBody),
     ok = websocket_callback_auth(AccessToken),
     {ok, _Columns, [[AccountId]]} = slg_store_api:query(
         <<"SELECT id FROM accounts WHERE account_name = ?">>, [AccountName]),
@@ -124,6 +150,21 @@ post_json(Port, Path, Body) ->
             [{timeout, 15000}], [{body_format, binary}]),
     {Status, json:decode(ResponseBody)}.
 
+-spec delete_json(inet:port_number(), string(), iodata()) -> {integer(), map()}.
+delete_json(Port, Path, Body) ->
+    Url = "http://127.0.0.1:" ++ integer_to_list(Port) ++ Path,
+    {ok, {{_Version, Status, _Reason}, _Headers, ResponseBody}} =
+        httpc:request(delete, {Url, [], "application/json", iolist_to_binary(Body)},
+            [{timeout, 15000}], [{body_format, binary}]),
+    {Status, json:decode(ResponseBody)}.
+
+-spec get_json(inet:port_number(), string()) -> {integer(), map()}.
+get_json(Port, Path) ->
+    Url = "http://127.0.0.1:" ++ integer_to_list(Port) ++ Path,
+    {ok, {{_Version, Status, _Reason}, _Headers, ResponseBody}} =
+        httpc:request(get, {Url, []}, [{timeout, 15000}], [{body_format, binary}]),
+    {Status, json:decode(ResponseBody)}.
+
 -spec cleanup(pos_integer(), binary()) -> ok.
 cleanup(AccountId, CommandId) ->
     ok = slg_store_api:query(<<"DELETE FROM outbox_events WHERE aggregate_type = 'account' "
@@ -154,7 +195,8 @@ ensure_loaded(Application) ->
 -spec storage_ready() -> boolean().
 storage_ready() ->
     Health = slg_store_pool:health(),
-    maps:get(mysql_connections, Health, 0) =:= slg_store_config:mysql_pool_size().
+    maps:get(mysql_connections, Health, 0) =:= slg_store_config:mysql_pool_size() andalso
+        maps:get(redis_connections, Health, 0) =:= slg_store_config:redis_pool_size().
 
 -spec wait_until(fun(() -> boolean()), non_neg_integer()) -> ok | {error, timeout}.
 wait_until(_Predicate, Remaining) when Remaining =< 0 -> {error, timeout};

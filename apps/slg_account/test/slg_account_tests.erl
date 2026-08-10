@@ -11,7 +11,14 @@ validation_test() ->
     ?assertMatch({error, #{code := invalid_account_name}},
         slg_account_validation:login(Request#{account_name => <<"bad-name">>})),
     ?assertMatch({error, #{code := invalid_password}},
-        slg_account_validation:login(Request#{password => <<"short">>})).
+        slg_account_validation:login(Request#{password => <<"short">>})),
+    ?assertMatch({error, #{code := invalid_command_id}},
+        slg_account_validation:login(maps:remove(command_id, Request))),
+    Logout = #{command_id => <<"logout-command-1">>, correlation_id => <<"logout-correlation">>,
+        refresh_token => binary:copy(<<"r">>, 43)},
+    ?assertMatch({ok, _}, slg_account_validation:logout(Logout)),
+    ?assertMatch({error, #{code := invalid_refresh_token}},
+        slg_account_validation:logout(Logout#{refresh_token => <<"short">>})).
 
 crypto_test_() ->
     {setup,
@@ -21,12 +28,12 @@ crypto_test_() ->
         ({bcrypt_ready, _Started}) -> [
             ?_test(password_hash_and_verify()),
             ?_test(access_token_round_trip()),
-            ?_test(refresh_tokens_are_random_and_hashed())
+            ?_test(refresh_tokens_are_opaque_and_hashed())
         ];
         ({bcrypt_unavailable, _Started}) -> [
             ?_test(password_service_fails_closed()),
             ?_test(access_token_round_trip()),
-            ?_test(refresh_tokens_are_random_and_hashed())
+            ?_test(refresh_tokens_are_opaque_and_hashed())
         ]
         end}.
 
@@ -73,10 +80,14 @@ access_token_round_trip() ->
     Tampered = <<Header/binary, $., Payload/binary, $., Replacement, SignatureRest/binary>>,
     ?assertMatch({error, #{code := invalid_access_token}}, slg_account_token:verify(Tampered)).
 
-refresh_tokens_are_random_and_hashed() ->
-    {First, FirstHash} = slg_account_token:new_refresh(),
-    {Second, SecondHash} = slg_account_token:new_refresh(),
+refresh_tokens_are_opaque_and_hashed() ->
+    {ok, {First, FirstHash}} = slg_account_token:login_refresh(<<"login-command-1">>, 42),
+    {ok, {Second, SecondHash}} = slg_account_token:login_refresh(<<"login-command-2">>, 42),
     ?assertNotEqual(First, Second),
     ?assertEqual(32, byte_size(FirstHash)),
     ?assertNotEqual(FirstHash, SecondHash),
-    ?assertEqual(FirstHash, slg_account_token:refresh_hash(First)).
+    ?assertEqual(FirstHash, slg_account_token:refresh_hash(First)),
+    {ok, RefreshRequestHash} = slg_account_token:refresh_request_hash(First),
+    {ok, LogoutRequestHash} = slg_account_token:logout_request_hash(First),
+    ?assertNotEqual(RefreshRequestHash, LogoutRequestHash),
+    {ok, {First, FirstHash}} = slg_account_token:login_refresh(<<"login-command-1">>, 42).

@@ -5,20 +5,30 @@
 
 -export([init/2]).
 
-init(Req0, State) ->
+init(Req0, Mode) ->
     case cowboy_req:method(Req0) of
         <<"GET">> ->
             CorrelationId = correlation_id(Req0),
-            Body = iolist_to_binary(json:encode((public_health())#{
+            {Status, Health} = health(Mode),
+            Body = iolist_to_binary(json:encode(Health#{
                 schema_version => 1, correlation_id => CorrelationId})),
-            Req = cowboy_req:reply(200, #{<<"content-type">> => <<"application/json">>,
+            Req = cowboy_req:reply(Status, #{<<"content-type">> => <<"application/json">>,
                 <<"cache-control">> => <<"no-store">>,
                 <<"x-slg-schema-version">> => <<"1">>,
                 <<"x-correlation-id">> => CorrelationId}, Body, Req0),
-            {ok, Req, State};
+            {ok, Req, Mode};
         _ ->
             Req = cowboy_req:reply(405, #{<<"allow">> => <<"GET">>}, <<>>, Req0),
-            {ok, Req, State}
+            {ok, Req, Mode}
+    end.
+
+-spec health(live | ready) -> {200 | 503, map()}.
+health(live) -> {200, public_health()};
+health(ready) ->
+    Health = public_health(),
+    case slg_gateway_account_client:health() of
+        {ok, #{ready := true}} -> {200, Health#{status => <<"ready">>}};
+        _ -> {503, Health#{status => <<"not_ready">>}}
     end.
 
 -spec public_health() -> map().

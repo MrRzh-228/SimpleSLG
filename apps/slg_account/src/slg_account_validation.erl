@@ -3,7 +3,7 @@
 %% @doc 账号 HTTP/跨节点命令的纯校验层。
 %% command_id 与 correlation_id 只接受有限 ASCII 字符，避免无界字段和日志/协议注入。
 
--export([registration/1, login/1, refresh/1]).
+-export([registration/1, login/1, refresh/1, logout/1]).
 
 -spec registration(term()) -> {ok, map()} | {error, map()}.
 registration(Request) when is_map(Request) ->
@@ -20,11 +20,14 @@ registration(_Request) -> invalid(invalid_request).
 
 -spec login(term()) -> {ok, map()} | {error, map()}.
 login(Request) when is_map(Request) ->
-    case {account_name(Request), password(Request)} of
-        {{ok, AccountName}, {ok, Password}} ->
-            {ok, #{account_name => AccountName, password => Password}};
-        {{error, Code}, _} -> invalid(Code);
-        {_, {error, Code}} -> invalid(Code)
+    case {command_id(Request), correlation_id(Request), account_name(Request), password(Request)} of
+        {{ok, CommandId}, {ok, CorrelationId}, {ok, AccountName}, {ok, Password}} ->
+            {ok, #{command_id => CommandId, correlation_id => CorrelationId,
+                account_name => AccountName, password => Password}};
+        {{error, Code}, _, _, _} -> invalid(Code);
+        {_, {error, Code}, _, _} -> invalid(Code);
+        {_, _, {error, Code}, _} -> invalid(Code);
+        {_, _, _, {error, Code}} -> invalid(Code)
     end;
 login(_Request) -> invalid(invalid_request).
 
@@ -39,6 +42,9 @@ refresh(Request) when is_map(Request) ->
         {_, _, {error, Code}} -> invalid(Code)
     end;
 refresh(_Request) -> invalid(invalid_request).
+
+-spec logout(term()) -> {ok, map()} | {error, map()}.
+logout(Request) -> refresh(Request).
 
 -spec command_id(map()) -> {ok, binary()} | {error, atom()}.
 command_id(Request) ->

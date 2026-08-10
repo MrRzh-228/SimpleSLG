@@ -10,10 +10,18 @@ start_link() ->
 
 -spec init([]) -> {ok, {supervisor:sup_flags(), [supervisor:child_spec()]}}.
 init([]) ->
-    %% 配置、探测 supervisor 与集群管理器构成同一运行单元；任一永久子进程异常时整体重建，
-    %% 避免 cluster 继续使用与新配置/探测树不一致的状态。
+    %% pg scope、配置、探测 supervisor 与集群管理器构成同一运行单元；
+    %% 任一永久子进程异常时整体重建，避免服务视图继续使用不一致的配置或探测状态。
     SupFlags = #{strategy => one_for_all, intensity => 5, period => 10},
     Children = [
+        #{
+            id => slg_core_pg,
+            start => {pg, start_link, [slg_core_pg]},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [pg]
+        },
         #{
             id => slg_core_config_server,
             start => {slg_core_config_server, start_link, []},

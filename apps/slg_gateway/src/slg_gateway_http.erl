@@ -20,7 +20,15 @@ port() ->
 
 init([]) ->
     Dispatch = cowboy_router:compile([{'_', [
-        {<<"/health">>, slg_gateway_health_handler, #{}},
+        {<<"/health">>, slg_gateway_health_handler, live},
+        {<<"/health/live">>, slg_gateway_health_handler, live},
+        {<<"/health/ready">>, slg_gateway_health_handler, ready},
+        {<<"/metrics">>, slg_gateway_metrics_handler, #{}},
+        {<<"/v1/accounts/register">>, slg_gateway_account_handler, register},
+        {<<"/v1/sessions">>, slg_gateway_account_handler, login},
+        {<<"/v1/sessions/refresh">>, slg_gateway_account_handler, refresh},
+        {<<"/v1/sessions/current">>, slg_gateway_account_handler, logout},
+        %% 旧路径仅作为兼容别名；新客户端与文档统一使用上面的资源式路径。
         {<<"/v1/account/register">>, slg_gateway_account_handler, register},
         {<<"/v1/account/login">>, slg_gateway_account_handler, login},
         {<<"/v1/account/refresh">>, slg_gateway_account_handler, refresh},

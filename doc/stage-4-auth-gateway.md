@@ -1,23 +1,31 @@
 # 第四阶段：认证与 Gateway
 
 本阶段实现计划书第 4 周交付：Cowboy HTTP/WebSocket、版本化 Protobuf envelope、
-JWT/bcrypt，以及可轮换的刷新令牌。
+JWT/bcrypt、可轮换的刷新令牌、幂等注销，以及基础健康和指标端点。
 
 ## HTTP 接口
 
 Gateway 直接启动时默认仅监听 `127.0.0.1:8080`；Compose 中显式设置
 `SLG_HTTP_BIND=0.0.0.0`，再由宿主机的 `127.0.0.1:8080` 端口映射控制暴露范围：
 
-- `GET /health`
-- `POST /v1/account/register`
-- `POST /v1/account/login`
-- `POST /v1/account/refresh`
+- `GET /health/live`
+- `GET /health/ready`
+- `GET /metrics`
+- `POST /v1/accounts/register`
+- `POST /v1/sessions`
+- `POST /v1/sessions/refresh`
+- `DELETE /v1/sessions/current`
 - `GET /v1/game/ws`（WebSocket Upgrade）
+
+早期路径 `/health`、`/v1/account/register`、`/v1/account/login` 和
+`/v1/account/refresh` 作为兼容别名保留。新客户端只使用上面的 canonical 路径。
+`/health/ready` 只有在至少一个通过 `pg` 发现的账号服务及其 bcrypt、MySQL、Redis
+依赖全部就绪时返回 200，否则返回 503；`/metrics` 只暴露当前节点注册的 Prometheus 指标。
 
 HTTP 请求体为 `application/json`，最大 16 KiB。客户端可以通过
 `X-Correlation-ID` 传递不超过 64 字节的关联 ID；服务端会在响应头和响应体中回传，
 未提供时由 Gateway 生成。注册事件会将该 ID 写入 Outbox 元数据，以便跨服务追踪。
-所有响应携带 `schema_version=1`。注册和刷新请求都必须携带 8～64 字节的
+所有响应携带 `schema_version=1`。注册、登录、刷新和注销请求都必须携带 8～64 字节的
 `command_id`，以保证重试幂等。账号只接受 3～32 位小写字母、数字和下划线；服务端会
 将输入统一转换为小写。密码为 8～128 字节。
 
@@ -26,6 +34,17 @@ HTTP 请求体为 `application/json`，最大 16 KiB。客户端可以通过
 ```json
 {
   "command_id": "register-20260810-0001",
+  "account_name": "player_01",
+  "password": "replace-with-a-strong-password"
+}
+```
+
+登录同样使用稳定 `command_id`。Refresh Token、命令结果与 `account.session.created`
+Outbox 事件在同一事务提交；响应丢失后可跨 logic 节点重放并重建完全相同的令牌：
+
+```json
+{
+  "command_id": "login-20260810-0001",
   "account_name": "player_01",
   "password": "replace-with-a-strong-password"
 }
@@ -40,6 +59,16 @@ Access Token 是 15 分钟有效的 HS256 JWT。Refresh Token 是一次性不透
 ```json
 {
   "command_id": "refresh-20260810-0001",
+  "refresh_token": "opaque-refresh-token"
+}
+```
+
+注销请求使用当前 Refresh Token；撤销、命令结果与 `account.session.revoked` Outbox 事件
+在同一 MySQL 事务内提交。同一 `command_id` 可安全重放且不会产生第二个撤销事件：
+
+```json
+{
+  "command_id": "logout-20260810-0001",
   "refresh_token": "opaque-refresh-token"
 }
 ```
@@ -70,7 +99,8 @@ rebar3 compile
 
 ## 数据迁移与验收
 
-本阶段新增前向迁移 `003`～`006`，包括账号、刷新令牌、命令请求摘要及 Outbox 关联 ID。
+本阶段使用前向迁移 `003`～`006`，包括账号、刷新令牌、命令请求摘要及 Outbox 关联 ID；
+注销复用这些约束，不新增 migration。
 迁移仍由明确的
 运维步骤执行，业务节点不会并发自动迁移。
 
