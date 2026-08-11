@@ -32,7 +32,7 @@ amount' = min(capacity, amount + rate_per_second * elapsed)
 
 每次结算在一个 MySQL 事务中依次：
 
-1. `FOR UPDATE` 锁定 `player_leases`，校验 owner instance、epoch 和数据库时钟下的租约；
+1. `FOR UPDATE` 锁定 `player_leases`，校验进程级 owner incarnation、epoch 和数据库时钟下的租约；
 2. `FOR UPDATE` 锁定该玩家的四条资源记录；
 3. 计算并更新数量、结算基点和版本；
 4. 在事务闭包返回前再次用 MySQL 时钟校验已锁定的 owner、epoch 和有效期；
@@ -40,6 +40,7 @@ amount' = min(capacity, amount + rate_per_second * elapsed)
 
 lease 在等待资源锁期间到期时，步骤 4 返回 `not_owner` 并回滚步骤 3。接管会递增 epoch；
 旧 owner 的迟到结算在步骤 1 或步骤 4 返回可重试 `not_owner`，不能修改资源；
+同一 BEAM 内的玩家进程恢复也会生成新 incarnation 并递增 epoch，不复用旧 worker 的写权限；
 玩家进程收到该结果后立即退出并清理 `global` 位置。MySQL 是权威状态，Redis/ETS
 不参与资源正确性。
 

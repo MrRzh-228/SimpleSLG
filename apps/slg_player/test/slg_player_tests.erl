@@ -16,6 +16,16 @@ rendezvous_route_is_stable_test() ->
     ?assertEqual({ok, Selected}, slg_gateway_player_client:route_node(42,
         lists:reverse(Nodes))).
 
+session_owner_incarnation_is_unique_test() ->
+    ok = slg_player_config:init_owner_instance_id(),
+    InstanceId = slg_player_config:owner_instance_id(),
+    OwnerA = slg_player_config:new_session_owner_id(),
+    OwnerB = slg_player_config:new_session_owner_id(),
+    ?assertNotEqual(OwnerA, OwnerB),
+    Prefix = <<InstanceId/binary, $:>>,
+    ?assertEqual({0, byte_size(Prefix)}, binary:match(OwnerA, Prefix)),
+    ?assert(byte_size(OwnerA) =< 255).
+
 resource_settlement_test() ->
     Resource = resource(100, 200, 3),
     ?assertMatch({ok, #{amount := 130}}, slg_player_resource:settle(Resource, 10)),

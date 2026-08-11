@@ -25,6 +25,8 @@ x-slg-node: &slg-node
       condition: service_healthy
     redis:
       condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
   networks:
     - slg-private
 
@@ -56,6 +58,23 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    networks:
+      - slg-private
+
+  migrate:
+    image: slg-server:dev
+    build:
+      context: .
+      dockerfile: ops/docker/Dockerfile.dev
+    restart: "no"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      <<: *slg-environment
+      SLG_NODE_BASENAME: slg_migrate
+      SLG_APPS: slg_store
+      SLG_MIGRATE_ONLY: "true"
     networks:
       - slg-private
 

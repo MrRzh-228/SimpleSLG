@@ -17,10 +17,16 @@
 -spec health() -> map().
 health() ->
     Storage = slg_store_pool:health(),
-    Ready = maps:get(enabled, Storage, false) andalso
+    ConnectionsReady = maps:get(enabled, Storage, false) andalso
         maps:get(mysql_connections, Storage, 0) =:= slg_store_config:mysql_pool_size() andalso
         maps:get(redis_connections, Storage, 0) =:= slg_store_config:redis_pool_size(),
-    (slg_core_api:health())#{application => slg_store, storage => Storage, ready => Ready}.
+    SchemaStatus = case ConnectionsReady of
+        true -> slg_store_migrator:schema_status();
+        false -> unavailable
+    end,
+    Ready = ConnectionsReady andalso SchemaStatus =:= ready,
+    (slg_core_api:health())#{application => slg_store, storage => Storage,
+        schema_status => SchemaStatus, ready => Ready}.
 
 -spec query(iodata(), [term()]) -> query_result() | {error, store_error()}.
 query(Sql, Params) ->

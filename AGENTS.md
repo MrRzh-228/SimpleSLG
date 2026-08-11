@@ -81,7 +81,7 @@ rebar3 eunit
 rebar3 ct
 rebar3 xref
 rebar3 dialyzer
-rebar3 as prod release
+rebar3 as prod release -n slg_all_release
 ```
 
 - EUnit 覆盖纯函数、资源公式、坐标映射、校验和状态转换。

@@ -22,10 +22,12 @@ snapshot(PlayerPid) -> safe_call(PlayerPid, snapshot).
 
 -spec init(pos_integer()) -> {ok, map()} | {stop, term()}.
 init(PlayerId) ->
-    OwnerId = slg_player_config:owner_instance_id(),
+    OwnerInstanceId = slg_player_config:owner_instance_id(),
+    OwnerId = slg_player_config:new_session_owner_id(),
     Duration = slg_player_config:lease_duration_seconds(),
     StartedAt = erlang:monotonic_time(millisecond),
-    case slg_player_repository:acquire_lease(PlayerId, OwnerId, Duration) of
+    case slg_player_repository:acquire_session_lease(
+            PlayerId, OwnerInstanceId, OwnerId, Duration) of
         {ok, Epoch} -> load(PlayerId, OwnerId, Epoch,
             StartedAt + Duration * 1000);
         {error, Reason} -> {stop, {player_lease_acquire_failed, Reason}}

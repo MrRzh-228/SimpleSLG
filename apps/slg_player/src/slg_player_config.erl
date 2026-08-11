@@ -4,7 +4,8 @@
 
 -export([world/0, initial_resources/0, initial_buildings/0,
     initial_city_name/0, initial_troop_units/0, init_owner_instance_id/0,
-    owner_instance_id/0, lease_duration_seconds/0, lease_renew_interval_ms/0,
+    owner_instance_id/0, new_session_owner_id/0,
+    lease_duration_seconds/0, lease_renew_interval_ms/0,
     max_pending_io_requests/0, io_module/0]).
 
 -define(OWNER_INSTANCE_KEY, {?MODULE, owner_instance_id}).
@@ -52,14 +53,22 @@ initial_troop_units() ->
 init_owner_instance_id() ->
     case persistent_term:get(?OWNER_INSTANCE_KEY, undefined) of
         undefined ->
-            Node = atom_to_binary(node()),
-            Nonce = binary:encode_hex(crypto:strong_rand_bytes(16), lowercase),
-            persistent_term:put(?OWNER_INSTANCE_KEY, <<Node/binary, $#, Nonce/binary>>);
+            %% 数据库 owner 字段有固定上限，实例 ID 使用固定长度随机值，避免长节点名截断。
+            InstanceId = binary:encode_hex(crypto:strong_rand_bytes(16), lowercase),
+            persistent_term:put(?OWNER_INSTANCE_KEY, InstanceId);
         _ -> ok
     end.
 
 -spec owner_instance_id() -> binary().
 owner_instance_id() -> persistent_term:get(?OWNER_INSTANCE_KEY).
+
+%% @doc 每次玩家进程启动生成独立 incarnation。相同 BEAM 内的快速恢复会用实例前缀
+%% 识别可接管关系，但数据库写入始终携带完整 incarnation，从而 fencing 旧 I/O worker。
+-spec new_session_owner_id() -> binary().
+new_session_owner_id() ->
+    InstanceId = owner_instance_id(),
+    Nonce = binary:encode_hex(crypto:strong_rand_bytes(16), lowercase),
+    <<InstanceId/binary, $:, Nonce/binary>>.
 
 -spec lease_duration_seconds() -> pos_integer().
 lease_duration_seconds() -> positive_env(lease_duration_seconds, 15).

@@ -6,7 +6,7 @@
 
 -export([reserve_birth/1, initialize_registration/1, fail_registration/2, registration/1,
     find_player_id_by_account/1, load_snapshot/1, settle_resources/4,
-    acquire_lease/3, renew_lease/4, release_lease/3]).
+    acquire_lease/3, acquire_session_lease/4, renew_lease/4, release_lease/3]).
 
 -spec reserve_birth(binary()) -> {ok, atom()} | {error, map()}.
 reserve_birth(RegistrationId) ->
@@ -154,7 +154,16 @@ persist_settled_resource(Tx, PlayerId,
     {ok, pos_integer()} | {error, map()}.
 acquire_lease(PlayerId, OwnerId, DurationSeconds) ->
     normalize_transaction(slg_store_api:transaction(fun(Tx) ->
-        acquire_lease_tx(Tx, PlayerId, OwnerId, DurationSeconds)
+        acquire_lease_tx(Tx, PlayerId, undefined, OwnerId, DurationSeconds)
+    end), player_lease_acquire_failed).
+
+%% @doc 玩家进程恢复使用进程级 owner incarnation。同一 BEAM 实例可立即接管，但必须递增
+%% epoch；旧 worker 即使迟到，也无法再通过 owner/epoch 双重 fencing。
+-spec acquire_session_lease(pos_integer(), binary(), binary(), pos_integer()) ->
+    {ok, pos_integer()} | {error, map()}.
+acquire_session_lease(PlayerId, OwnerInstanceId, OwnerId, DurationSeconds) ->
+    normalize_transaction(slg_store_api:transaction(fun(Tx) ->
+        acquire_lease_tx(Tx, PlayerId, OwnerInstanceId, OwnerId, DurationSeconds)
     end), player_lease_acquire_failed).
 
 %% @doc 续租同时校验 owner、epoch 和数据库时钟下的有效期，旧 owner 永远不能复活旧 epoch。
@@ -172,23 +181,36 @@ release_lease(PlayerId, OwnerId, Epoch) ->
     _ = slg_store_api:query(Sql, [PlayerId, OwnerId, Epoch]),
     ok.
 
--spec acquire_lease_tx(slg_store_api:tx(), pos_integer(), binary(), pos_integer()) ->
+-spec acquire_lease_tx(slg_store_api:tx(), pos_integer(), undefined | binary(), binary(),
+    pos_integer()) ->
     {ok, pos_integer()} | {error, term()}.
-acquire_lease_tx(Tx, PlayerId, OwnerId, DurationSeconds) ->
+acquire_lease_tx(Tx, PlayerId, OwnerInstanceId, OwnerId, DurationSeconds) ->
     Select = <<"SELECT owner_instance_id, epoch, lease_until > UTC_TIMESTAMP(6) "
         "FROM player_leases WHERE player_id = ? FOR UPDATE">>,
     case slg_store_api:query(Tx, Select, [PlayerId]) of
         {ok, _Columns, []} -> insert_lease(Tx, PlayerId, OwnerId, DurationSeconds);
         {ok, _Columns, [[StoredOwner, Epoch, 1]]} ->
-            case to_binary(StoredOwner) =:= OwnerId of
-                true -> extend_lease(Tx, PlayerId, OwnerId, Epoch, DurationSeconds);
-                false -> {error, slg_player_error:new(not_owner, player_lease_held, true)}
+            StoredOwnerId = to_binary(StoredOwner),
+            case {StoredOwnerId =:= OwnerId,
+                    same_owner_instance(StoredOwnerId, OwnerInstanceId)} of
+                {true, _} -> extend_lease(Tx, PlayerId, OwnerId, Epoch, DurationSeconds);
+                {false, true} ->
+                    take_over_lease(Tx, PlayerId, OwnerId, Epoch + 1, DurationSeconds);
+                {false, false} ->
+                    {error, slg_player_error:new(not_owner, player_lease_held, true)}
             end;
         {ok, _Columns, [[_StoredOwner, Epoch, 0]]} ->
             take_over_lease(Tx, PlayerId, OwnerId, Epoch + 1, DurationSeconds);
         {error, Reason} -> {error, Reason};
         _ -> {error, slg_player_error:new(internal, invalid_player_lease)}
     end.
+
+-spec same_owner_instance(binary(), undefined | binary()) -> boolean().
+same_owner_instance(_StoredOwnerId, undefined) -> false;
+same_owner_instance(StoredOwnerId, OwnerInstanceId) ->
+    Prefix = <<OwnerInstanceId/binary, $:>>,
+    StoredOwnerId =:= OwnerInstanceId orelse
+        binary:match(StoredOwnerId, Prefix) =:= {0, byte_size(Prefix)}.
 
 -spec renew_lease_tx(slg_store_api:tx(), pos_integer(), binary(), pos_integer(),
     pos_integer()) -> {ok, pos_integer()} | {error, term()}.

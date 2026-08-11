@@ -3,7 +3,7 @@
 %% @doc 串行执行只前向演进的 SQL migration。
 %% MySQL advisory lock 防止多个运维实例并发迁移，checksum 防止已发布脚本被静默改写。
 
--export([run/0, migrations/1]).
+-export([run/0, migrations/1, schema_status/0, schema_state/2]).
 
 -type migration() :: #{version := non_neg_integer(), name := binary(), path := file:filename_all()}.
 
@@ -19,6 +19,41 @@ run() ->
     catch
         exit:_ -> unavailable();
         error:_ -> {error, migration_internal_error}
+    end.
+
+%% @doc readiness 只在连接可用且数据库 migration 版本、checksum 与当前代码完全一致时成立。
+%% 该检查不修改 schema，业务节点可以安全调用。
+-spec schema_status() -> ready | missing | pending | incompatible | checksum_mismatch | unavailable.
+schema_status() ->
+    try slg_store_pool:checkout_mysql() of
+        {ok, Lease} ->
+            try schema_status(slg_store_pool:connection(Lease))
+            after slg_store_pool:release(Lease)
+            end;
+        {error, _Reason} -> unavailable
+    catch
+        _:_ -> unavailable
+    end.
+
+%% @doc 对比当前代码要求的 version/checksum 与数据库事实；额外版本表示二进制落后，禁止 ready。
+-spec schema_state(#{non_neg_integer() => binary()}, #{non_neg_integer() => binary()}) ->
+    ready | pending | incompatible | checksum_mismatch.
+schema_state(Expected, Applied) when is_map(Expected), is_map(Applied) ->
+    ExpectedVersions = maps:keys(Expected),
+    AppliedVersions = maps:keys(Applied),
+    case AppliedVersions -- ExpectedVersions of
+        [_ | _] -> incompatible;
+        [] ->
+            case [Version || Version <- ExpectedVersions,
+                    maps:is_key(Version, Applied),
+                    maps:get(Version, Expected) =/= maps:get(Version, Applied)] of
+                [_ | _] -> checksum_mismatch;
+                [] ->
+                    case ExpectedVersions -- AppliedVersions of
+                        [] -> ready;
+                        [_ | _] -> pending
+                    end
+            end
     end.
 
 -spec migrations(file:filename_all()) -> {ok, [migration()]} | {error, term()}.
@@ -121,14 +156,124 @@ apply_loaded(Connection, Migration, Rest, Applied, Versions, Sql) ->
 -spec apply_one(pid(), migration(), binary(), binary()) -> ok | {error, term()}.
 apply_one(Connection, Migration, Sql, Checksum) ->
     case mysql:query(Connection, Sql) of
-        ok ->
-            case mysql:query(Connection,
-                    <<"INSERT INTO schema_migrations (version, name, checksum) VALUES (?, ?, ?)">>,
-                    [maps:get(version, Migration), maps:get(name, Migration), Checksum]) of
-                ok -> ok;
-                {error, Reason} -> {error, safe_reason(Reason)}
-            end;
+        ok -> record_applied(Connection, Migration, Checksum);
+        {error, Reason} ->
+            %% MySQL DDL 会在版本记录写入前独立提交。若上一次恰在此窗口退出，先验证
+            %% schema 的真实效果；只有定义完全匹配才补记版本，不能把任意 duplicate 当成功。
+            case migration_effect_present(Connection, maps:get(version, Migration)) of
+                true -> record_applied(Connection, Migration, Checksum);
+                false -> {error, safe_reason(Reason)}
+            end
+    end.
+
+-spec record_applied(pid(), migration(), binary()) -> ok | {error, term()}.
+record_applied(Connection, Migration, Checksum) ->
+    case mysql:query(Connection,
+            <<"INSERT INTO schema_migrations (version, name, checksum) VALUES (?, ?, ?)">>,
+            [maps:get(version, Migration), maps:get(name, Migration), Checksum]) of
+        ok -> ok;
         {error, Reason} -> {error, safe_reason(Reason)}
+    end.
+
+%% 已发布的非幂等 ALTER migration 必须逐项验证效果，避免部署中断后永久卡死。
+-spec migration_effect_present(pid(), non_neg_integer()) -> boolean().
+migration_effect_present(Connection, 5) ->
+    column_matches(Connection, <<"processed_commands">>, <<"request_hash">>,
+        <<"binary">>, 32, <<"YES">>, null);
+migration_effect_present(Connection, 6) ->
+    column_matches(Connection, <<"outbox_events">>, <<"correlation_id">>,
+        <<"varchar">>, 64, <<"NO">>, <<"legacy">>) andalso
+        index_matches(Connection, <<"outbox_events">>, <<"idx_outbox_correlation">>,
+            <<"correlation_id">>);
+migration_effect_present(Connection, 15) ->
+    check_constraint_matches(Connection, <<"chk_player_resources_capacity">>);
+migration_effect_present(_Connection, _Version) -> false.
+
+-spec column_matches(pid(), binary(), binary(), binary(), pos_integer(), binary(), term()) -> boolean().
+column_matches(Connection, Table, Column, DataType, Length, Nullable, Default) ->
+    Sql = <<"SELECT LOWER(data_type), character_maximum_length, is_nullable, column_default "
+        "FROM information_schema.columns WHERE table_schema = DATABASE() "
+        "AND table_name = ? AND column_name = ?">>,
+    case mysql:query(Connection, Sql, [Table, Column]) of
+        {ok, _Columns, [[DataType0, Length, Nullable0, Default0]]} ->
+            to_binary(DataType0) =:= DataType andalso
+                to_binary(Nullable0) =:= Nullable andalso
+                normalize_default(Default0) =:= Default;
+        _ -> false
+    end.
+
+-spec index_matches(pid(), binary(), binary(), binary()) -> boolean().
+index_matches(Connection, Table, Index, ExpectedColumns) ->
+    Sql = <<"SELECT non_unique, GROUP_CONCAT(column_name ORDER BY seq_in_index SEPARATOR ',') "
+        "FROM information_schema.statistics WHERE table_schema = DATABASE() "
+        "AND table_name = ? AND index_name = ? GROUP BY non_unique">>,
+    case mysql:query(Connection, Sql, [Table, Index]) of
+        {ok, _Columns, [[1, Columns0]]} -> to_binary(Columns0) =:= ExpectedColumns;
+        _ -> false
+    end.
+
+-spec check_constraint_matches(pid(), binary()) -> boolean().
+check_constraint_matches(Connection, Constraint) ->
+    Sql = <<"SELECT cc.check_clause FROM information_schema.check_constraints cc "
+        "JOIN information_schema.table_constraints tc "
+        "ON tc.constraint_schema = cc.constraint_schema "
+        "AND tc.constraint_name = cc.constraint_name "
+        "WHERE cc.constraint_schema = DATABASE() AND cc.constraint_name = ? "
+        "AND tc.table_name = 'player_resources' AND tc.constraint_type = 'CHECK'">>,
+    case mysql:query(Connection, Sql, [Constraint]) of
+        {ok, _Columns, [[Clause0]]} ->
+            Clause = string:lowercase(to_binary(Clause0)),
+            Normalized = binary:replace(binary:replace(binary:replace(binary:replace(
+                Clause, <<"`">>, <<>>, [global]), <<" ">>, <<>>, [global]),
+                <<"(">>, <<>>, [global]), <<")">>, <<>>, [global]),
+            Normalized =:= <<"amount<=capacity">>;
+        _ -> false
+    end.
+
+-spec normalize_default(term()) -> term().
+normalize_default(null) -> null;
+normalize_default(undefined) -> null;
+normalize_default(Value) -> to_binary(Value).
+
+-spec schema_status(pid()) -> ready | missing | pending | incompatible |
+    checksum_mismatch | unavailable.
+schema_status(Connection) ->
+    case migration_table_exists(Connection) of
+        false -> missing;
+        true ->
+            case {expected_migrations(), applied(Connection)} of
+                {{ok, Expected}, {ok, Applied}} -> schema_state(Expected, Applied);
+                _ -> unavailable
+            end
+    end.
+
+-spec migration_table_exists(pid()) -> boolean().
+migration_table_exists(Connection) ->
+    Sql = <<"SELECT COUNT(*) FROM information_schema.tables "
+        "WHERE table_schema = DATABASE() AND table_name = 'schema_migrations'">>,
+    case mysql:query(Connection, Sql) of
+        {ok, _Columns, [[1]]} -> true;
+        _ -> false
+    end.
+
+-spec expected_migrations() -> {ok, #{non_neg_integer() => binary()}} | {error, term()}.
+expected_migrations() ->
+    case code:priv_dir(slg_store) of
+        {error, Reason} -> {error, Reason};
+        PrivDirectory ->
+            case migrations(filename:join(PrivDirectory, "migrations")) of
+                {ok, Migrations} -> expected_checksums(Migrations, #{});
+                {error, Reason} -> {error, Reason}
+            end
+    end.
+
+-spec expected_checksums([migration()], map()) -> {ok, map()} | {error, term()}.
+expected_checksums([], Acc) -> {ok, Acc};
+expected_checksums([Migration | Rest], Acc) ->
+    case file:read_file(maps:get(path, Migration)) of
+        {ok, Sql} -> expected_checksums(Rest, Acc#{maps:get(version, Migration) =>
+            crypto:hash(sha256, Sql)});
+        {error, Reason} -> {error, Reason}
     end.
 
 -spec parse_path(file:filename_all()) -> migration().
@@ -150,6 +295,10 @@ compare_migrations(Left, Right) -> maps:get(version, Left) < maps:get(version, R
 -spec safe_reason(term()) -> term().
 safe_reason({Code, _State, _Message}) when is_integer(Code) -> {mysql_error, Code};
 safe_reason(_Reason) -> query_failed.
+
+-spec to_binary(binary() | list()) -> binary().
+to_binary(Value) when is_binary(Value) -> Value;
+to_binary(Value) when is_list(Value) -> unicode:characters_to_binary(Value).
 
 -spec unavailable() -> {error, map()}.
 unavailable() -> {error, #{class => unavailable, backend => mysql, retryable => true}}.

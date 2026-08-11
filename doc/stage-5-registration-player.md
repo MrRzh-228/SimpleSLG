@@ -44,7 +44,8 @@ GET /v1/registrations/{registration_id}
 ## 玩家状态 owner 与恢复
 
 `slg_player_session_sup` 为每个加载的角色启动一个 `transient` `gen_server`。worker 先取得
-MySQL 中包含 owner instance、UTC 到期时间和 epoch 的权威租约；续租失败或本地 monotonic
+MySQL 中包含进程级 owner incarnation、UTC 到期时间和 epoch 的权威租约；同一 BEAM
+实例内恢复会立即换 incarnation 并递增 epoch，使旧 I/O worker 的迟到写失效。续租失败或本地 monotonic
 截止时间到期后立即停止服务，租约接管会原子递增 epoch。玩家 facade 只接收稳定
 `account_id`/`player_id`；`global` 名称只是可重建的位置索引，Gateway 使用玩家服务 `pg`
 成员做 rendezvous 路由。网络分区时无法取得有效租约的进程不能接受连接或命令。
@@ -91,7 +92,7 @@ rebar3 eunit
 rebar3 ct
 rebar3 xref
 rebar3 dialyzer
-rebar3 as prod release
+rebar3 as prod release -n slg_all_release
 ```
 
 真实 MySQL/Redis、bcrypt、HTTP、WebSocket、Saga 和玩家恢复：

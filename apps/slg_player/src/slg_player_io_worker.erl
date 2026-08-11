@@ -18,15 +18,23 @@ start_link(OwnerPid, Ref, Operation) ->
 -spec init({pid(), reference(), operation()}) ->
     {ok, map(), {continue, execute}}.
 init({OwnerPid, Ref, Operation}) ->
-    {ok, #{owner_pid => OwnerPid, ref => Ref, operation => Operation},
+    OwnerMonitor = erlang:monitor(process, OwnerPid),
+    {ok, #{owner_pid => OwnerPid, owner_monitor => OwnerMonitor,
+        ref => Ref, operation => Operation},
         {continue, execute}}.
 
 -spec handle_continue(execute, map()) -> {stop, normal, map()}.
 handle_continue(execute, State = #{owner_pid := OwnerPid, ref := Ref,
-        operation := Operation}) ->
-    Result = execute(Operation),
-    OwnerPid ! {slg_player_io_result, Ref, Result},
-    {stop, normal, State}.
+        owner_monitor := OwnerMonitor, operation := Operation}) ->
+    %% owner 若在 task 真正进入数据库前已退出，则不再制造无接收者的副作用。
+    %% 已经进入事务后的提交不确定性由进程级 owner incarnation 和 epoch fencing 收敛。
+    receive
+        {'DOWN', OwnerMonitor, process, OwnerPid, _Reason} -> {stop, normal, State}
+    after 0 ->
+        Result = execute(Operation),
+        OwnerPid ! {slg_player_io_result, Ref, Result},
+        {stop, normal, State}
+    end.
 
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, {error, unsupported}, map()}.
 handle_call(_Request, _From, State) -> {reply, {error, unsupported}, State}.
@@ -35,6 +43,9 @@ handle_call(_Request, _From, State) -> {reply, {error, unsupported}, State}.
 handle_cast(_Request, State) -> {noreply, State}.
 
 -spec handle_info(term(), map()) -> {noreply, map()}.
+handle_info({'DOWN', OwnerMonitor, process, OwnerPid, _Reason},
+        State = #{owner_monitor := OwnerMonitor, owner_pid := OwnerPid}) ->
+    {stop, normal, State};
 handle_info(_Info, State) -> {noreply, State}.
 
 -spec execute(operation()) -> {ok, term()} | {error, map()}.

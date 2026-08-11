@@ -60,6 +60,15 @@ migrations_are_sorted_test() ->
         ok = delete_test_directory(Directory)
     end.
 
+schema_state_test() ->
+    A = crypto:hash(sha256, <<"a">>),
+    B = crypto:hash(sha256, <<"b">>),
+    ?assertEqual(ready, slg_store_migrator:schema_state(#{1 => A}, #{1 => A})),
+    ?assertEqual(pending, slg_store_migrator:schema_state(#{1 => A, 2 => B}, #{1 => A})),
+    ?assertEqual(incompatible, slg_store_migrator:schema_state(#{1 => A}, #{1 => A, 2 => B})),
+    ?assertEqual(checksum_mismatch,
+        slg_store_migrator:schema_state(#{1 => A}, #{1 => B})).
+
 -spec valid_event() -> map().
 valid_event() -> #{
     event_id => <<"00000000-0000-0000-0000-000000000001">>,

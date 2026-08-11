@@ -202,8 +202,17 @@ resource_lazy_settlement(_Config) ->
         assert_resource(Snapshot1Again, <<"wood">>, 130, 2),
         OldPid = global:whereis_name({slg_player, PlayerId}),
         true = is_pid(OldPid),
+        {OldOwnerId, OldEpoch} = lease_identity(PlayerId),
         exit(OldPid, kill),
-        {ok, _NewPid} = wait_for_recovered_player(PlayerId, OldPid, 5000),
+        {ok, NewPid} = wait_for_recovered_player(PlayerId, OldPid, 5000),
+        true = NewPid =/= OldPid,
+        {NewOwnerId, NewEpoch} = lease_identity(PlayerId),
+        true = NewOwnerId =/= OldOwnerId,
+        true = NewEpoch > OldEpoch,
+        %% 同 BEAM 快速恢复也必须换 incarnation 并递增 epoch；旧 worker 的迟到写被 DB fencing。
+        {error, #{class := not_owner, retryable := true}} =
+            slg_player_repository:settle_resources(
+                PlayerId, OldOwnerId, OldEpoch, Now + 1),
         {ok, Recovered} = slg_player_api:snapshot(PlayerId),
         assert_resource(Recovered, <<"wood">>, 130, 2),
         ok = application:set_env(slg_core, test_utc_seconds, Now + 5),
@@ -219,6 +228,13 @@ resource_lazy_settlement(_Config) ->
         cleanup(AccountId, CommandId)
     end,
     ok.
+
+-spec lease_identity(pos_integer()) -> {binary(), pos_integer()}.
+lease_identity(PlayerId) ->
+    {ok, _Columns, [[OwnerId0, Epoch]]} = slg_store_api:query(
+        <<"SELECT owner_instance_id, epoch FROM player_leases WHERE player_id = ?">>,
+        [PlayerId]),
+    {iolist_to_binary(OwnerId0), Epoch}.
 
 -spec utc_seconds() -> non_neg_integer().
 utc_seconds() -> application:get_env(slg_core, test_utc_seconds, 1700000000).

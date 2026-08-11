@@ -38,7 +38,7 @@ docker compose up --build -d
 docker compose ps
 ```
 
-拓扑包含 gateway、两个 logic、两个 world、两个 scheduler，以及 MySQL 和 Redis。各 BEAM 节点通过 `SLG_CLUSTER_SEEDS` 建立连接，通过受监督的 OTP `pg` scope 发现服务类型；这些结果只用于临时通信，不是任何业务归属的权威数据。
+拓扑包含一次性 `migrate` job、gateway、两个 logic、两个 world、两个 scheduler，以及 MySQL 和 Redis。`migrate` 使用 MySQL advisory lock 前向更新 schema，成功退出后业务节点才会启动；业务节点 readiness 同时校验 migration 版本和 checksum。各 BEAM 节点通过 `SLG_CLUSTER_SEEDS` 建立连接，通过受监督的 OTP `pg` scope 发现服务类型；这些结果只用于临时通信，不是任何业务归属的权威数据。
 
 MySQL 和 Redis 只连接到 `slg-private` 容器网络，不向宿主机发布端口。需要调试时使用 `docker compose exec mysql ...` 或 `docker compose exec redis redis-cli`，不要临时绑定到所有网络接口。
 

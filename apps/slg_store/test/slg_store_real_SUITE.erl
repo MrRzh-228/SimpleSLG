@@ -3,11 +3,12 @@
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([migration_and_outbox/1, transaction_rollback/1, redis_round_trip/1,
     bounded_mysql_admission/1, transaction_connection_loss/1,
-    supervised_connection_recovery/1]).
+    supervised_connection_recovery/1, migration_ddl_recovery/1]).
 
 -spec all() -> [atom()].
 all() -> [migration_and_outbox, transaction_rollback, redis_round_trip,
-    bounded_mysql_admission, transaction_connection_loss, supervised_connection_recovery].
+    bounded_mysql_admission, transaction_connection_loss, supervised_connection_recovery,
+    migration_ddl_recovery].
 
 -spec init_per_suite(list()) -> list() | {skip, string()}.
 init_per_suite(Config) ->
@@ -29,6 +30,8 @@ end_per_suite(_Config) ->
 -spec migration_and_outbox(list()) -> ok.
 migration_and_outbox(_Config) ->
     {ok, []} = slg_store_api:migrate(),
+    ready = slg_store_migrator:schema_status(),
+    #{ready := true, schema_status := ready} = slg_store_api:health(),
     {ok, _Columns, [[MigrationCount]]} = slg_store_api:query(
         <<"SELECT COUNT(*) FROM schema_migrations">>, []
     ),
@@ -46,6 +49,25 @@ migration_and_outbox(_Config) ->
     ),
     {ok, _DuplicateError} = duplicate_outbox(Event),
     ok = slg_store_api:query(<<"DELETE FROM outbox_events WHERE event_id = ?">>, [EventId]),
+    ok.
+
+%% 模拟 MySQL DDL 已提交、schema_migrations 记录尚未写入时进程退出。
+%% 重跑必须验证现有约束定义并补记版本，而不是被 duplicate constraint 永久卡住。
+-spec migration_ddl_recovery(list()) -> ok.
+migration_ddl_recovery(_Config) ->
+    {ok, _Columns, [[Name, Checksum]]} = slg_store_api:query(
+        <<"SELECT name, checksum FROM schema_migrations WHERE version = 15">>, []),
+    try
+        ok = slg_store_api:query(<<"DELETE FROM schema_migrations WHERE version = 15">>, []),
+        pending = slg_store_migrator:schema_status(),
+        {ok, [15]} = slg_store_api:migrate(),
+        ready = slg_store_migrator:schema_status()
+    after
+        ok = slg_store_api:query(
+            <<"INSERT INTO schema_migrations (version, name, checksum) VALUES (15, ?, ?) "
+                "ON DUPLICATE KEY UPDATE name = VALUES(name), checksum = VALUES(checksum)">>,
+            [Name, Checksum])
+    end,
     ok.
 
 -spec transaction_rollback(list()) -> ok.
