@@ -8,14 +8,21 @@
     enqueue_outbox/2, enqueue_task/2, claim_task/3, complete_task/3, retry_task/3,
     recover_tasks/1, due_task_ids/1, active_tasks_for_index/2,
     task_index_add/2, task_index_remove/1, task_candidates/2, rebuild_task_index/0,
-    task_state/1, claim_outbox/3, mark_outbox_published/2, retry_outbox/3]).
+    task_state/1, claim_outbox/3, mark_outbox_published/2, retry_outbox/3,
+    acquire_partition_lease/3, renew_partition_lease/4, partition_write_fence/3,
+    partition_route/1, rebuild_partition_routes/2, age_partition_route/1]).
 
 %% tx 包装保持 opaque，避免调用方保存连接 PID 或在事务闭包之外继续使用连接。
 -opaque tx() :: {slg_store_tx, pid()}.
 -type store_error() :: slg_store_error:store_error().
 -type query_result() :: ok | {ok, [binary()], [[term()]]}.
+-type partition_id() :: {pos_integer(), non_neg_integer(), non_neg_integer()}.
+-type partition_route() :: #{partition_id := partition_id(), owner_id := binary(),
+    epoch := pos_integer(), remaining_seconds => non_neg_integer(),
+    %% acquire/renew 的节点内调用可附带观察点；partition_route/rebuild 返回前会移除。
+    observed_at_ms => integer()}.
 
--export_type([tx/0, store_error/0, query_result/0]).
+-export_type([tx/0, store_error/0, query_result/0, partition_id/0, partition_route/0]).
 
 -spec health() -> map().
 health() ->
@@ -152,6 +159,34 @@ mark_outbox_published(EventId, OwnerId) -> slg_store_outbox:mark_published(Event
 
 -spec retry_outbox(binary(), binary(), term()) -> {ok, pending | failed} | {error, map()}.
 retry_outbox(EventId, OwnerId, Reason) -> slg_store_outbox:retry(EventId, OwnerId, Reason).
+
+%% Partition facade 只接受稳定三元 ID、可序列化 owner incarnation 与 epoch。
+-spec acquire_partition_lease(partition_id(), binary(), pos_integer()) ->
+    {ok, partition_route()} | {error, map()}.
+acquire_partition_lease(PartitionId, OwnerId, DurationSeconds) ->
+    slg_store_partition_lease:acquire(PartitionId, OwnerId, DurationSeconds).
+
+-spec renew_partition_lease(partition_id(), binary(), pos_integer(), pos_integer()) ->
+    {ok, partition_route()} | {error, map()}.
+renew_partition_lease(PartitionId, OwnerId, Epoch, DurationSeconds) ->
+    slg_store_partition_lease:renew(PartitionId, OwnerId, Epoch, DurationSeconds).
+
+-spec partition_write_fence(partition_id(), binary(), pos_integer()) ->
+    {ok, pos_integer()} | {error, map()}.
+partition_write_fence(PartitionId, OwnerId, Epoch) ->
+    slg_store_partition_lease:fence(PartitionId, OwnerId, Epoch).
+
+-spec partition_route(partition_id()) -> {ok, partition_route()} | {error, map()}.
+partition_route(PartitionId) -> slg_store_partition_lease:route(PartitionId).
+
+-spec rebuild_partition_routes(undefined | partition_id(),
+    pos_integer()) -> {ok, map()} | {error, map()}.
+rebuild_partition_routes(After, Limit) ->
+    slg_store_partition_lease:scan_and_rebuild(After, Limit).
+
+%% @doc lease worker 返回后必须再次扣除阻塞 I/O 耗时；world 只依赖本 facade 的公开契约。
+-spec age_partition_route(partition_route()) -> partition_route().
+age_partition_route(Route) -> slg_store_partition_lease:age_route(Route).
 
 -spec execute_query(pid(), iodata(), [term()]) -> query_result() | {error, store_error()}.
 execute_query(Connection, Sql, Params) ->

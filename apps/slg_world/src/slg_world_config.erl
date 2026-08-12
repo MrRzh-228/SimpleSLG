@@ -3,7 +3,9 @@
 %% @doc 世界地图只读取版本化配置，并在此转换为领域使用的稳定键。
 %% Partition 映射参数一旦产生持久地块就不能原地修改，变更必须通过后续 migration 演进。
 
--export([world/0, bootstrap_mode/0, bootstrap_retry_ms/0]).
+-export([world/0, bootstrap_mode/0, bootstrap_retry_ms/0, lease_duration_seconds/0,
+    lease_renew_interval_ms/0, lease_retry_ms/0, lease_tick_ms/0,
+    lease_max_in_flight/0, lease_max_pending/0, lease_now_ms/0]).
 
 -spec world() -> map().
 world() ->
@@ -37,4 +39,32 @@ bootstrap_retry_ms() ->
     case application:get_env(slg_world, bootstrap_retry_ms, 1000) of
         Value when is_integer(Value), Value >= 100, Value =< 60000 -> Value;
         Value -> error({invalid_world_config, bootstrap_retry_ms, Value})
+    end.
+
+-spec lease_duration_seconds() -> pos_integer().
+lease_duration_seconds() -> bounded(lease_duration_seconds, 15, 3, 300).
+-spec lease_renew_interval_ms() -> pos_integer().
+lease_renew_interval_ms() -> bounded(lease_renew_interval_ms, 5000, 100, 60000).
+-spec lease_retry_ms() -> pos_integer().
+lease_retry_ms() -> bounded(lease_retry_ms, 1000, 100, 60000).
+-spec lease_tick_ms() -> pos_integer().
+lease_tick_ms() -> bounded(lease_tick_ms, 250, 50, 5000).
+-spec lease_max_in_flight() -> pos_integer().
+lease_max_in_flight() -> bounded(lease_max_in_flight, 4, 1, 16).
+-spec lease_max_pending() -> pos_integer().
+lease_max_pending() -> bounded(lease_max_pending, 128, 64, 1024).
+
+%% monotonic clock 只用于节点内 deadline；测试可替换模块以显式触发失租，不做真实等待。
+-spec lease_now_ms() -> integer().
+lease_now_ms() ->
+    case application:get_env(slg_world, lease_clock_module, undefined) of
+        undefined -> erlang:monotonic_time(millisecond);
+        Module when is_atom(Module) -> Module:monotonic_ms()
+    end.
+
+-spec bounded(atom(), pos_integer(), pos_integer(), pos_integer()) -> pos_integer().
+bounded(Key, Default, Min, Max) ->
+    case application:get_env(slg_world, Key, Default) of
+        Value when is_integer(Value), Value >= Min, Value =< Max -> Value;
+        Value -> error({invalid_world_config, Key, Value})
     end.

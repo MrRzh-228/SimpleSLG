@@ -7,7 +7,7 @@
 start(_StartType, _StartArgs) ->
     case slg_world_sup:start_link() of
         {ok, SupPid} ->
-            %% world 服务发现只表示节点可达；Partition 写归属将在第 10 周由 MySQL lease/epoch 决定。
+            %% world 服务发现只表示节点可达；Partition 写归属始终由 MySQL lease/epoch 决定。
             try slg_core_api:join_service(world, SupPid) of
                 ok -> {ok, SupPid}
             catch

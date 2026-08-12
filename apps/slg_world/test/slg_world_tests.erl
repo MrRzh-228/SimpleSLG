@@ -2,7 +2,8 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
--export([start_link/4, bootstrap_test_worker_init/5]).
+-export([start_link/4, bootstrap_test_worker_init/5, acquire_partition_lease/3,
+    renew_partition_lease/4, monotonic_ms/0]).
 
 partition_mapping_boundaries_test() ->
     World = world(),
@@ -71,6 +72,179 @@ version_drift_is_rejected_test() ->
     ?assertEqual({error, projection_drift},
         slg_world_map:validate_partition({1, 0, 0}, Drifted, World)).
 
+partition_write_owner_and_stale_epoch_test() ->
+    PartitionId = {1, 0, 0},
+    {ok, Pid} = slg_world_partition:start_link(PartitionId, []),
+    unlink(Pid),
+    Owner = <<"stable-owner">>,
+    Deadline = erlang:monotonic_time(millisecond) + 5000,
+    try
+        Pid ! {slg_world_lease_state, PartitionId, Owner, 4, Deadline},
+        ?assertEqual(ok, eventually(fun() ->
+            maps:get(ownership, slg_world_partition:ownership(Pid)) =:= write_owner
+        end, 500)),
+        ?assertEqual(ok, slg_world_partition:authorize_write(Pid, Owner, 4)),
+        ?assertMatch({error, #{class := not_owner}},
+            slg_world_partition:authorize_write(Pid, Owner, 3)),
+        Pid ! {slg_world_lease_state, PartitionId, read_only},
+        ?assertEqual(ok, eventually(fun() ->
+            maps:get(ownership, slg_world_partition:ownership(Pid)) =:= read_only
+        end, 500)),
+        ?assertMatch({error, #{class := not_owner}},
+            slg_world_partition:authorize_write(Pid, Owner, 4))
+    after
+        exit(Pid, shutdown)
+    end.
+
+lease_manager_deadline_worker_down_and_late_result_test() ->
+    Env = save_lease_env(),
+    PreviousStoreClock = application:get_env(slg_store, partition_lease_clock_module),
+    ClockKey = {?MODULE, lease_clock},
+    ModeKey = {?MODULE, lease_store_mode},
+    persistent_term:put(ClockKey, 1000),
+    persistent_term:put(ModeKey, success),
+    ok = application:set_env(slg_world, lease_clock_module, ?MODULE),
+    ok = application:set_env(slg_world, lease_store_module, ?MODULE),
+    ok = application:set_env(slg_store, partition_lease_clock_module, ?MODULE),
+    ok = application:set_env(slg_world, lease_retry_ms, 60000),
+    ok = application:set_env(slg_world, lease_tick_ms, 50),
+    {ok, IoSup} = slg_world_lease_io_sup:start_link(), unlink(IoSup),
+    {ok, Manager} = slg_world_lease_manager:start_link(), unlink(Manager),
+    PartitionId = {1, 0, 0},
+    {ok, Partition} = slg_world_partition:start_link(PartitionId, []), unlink(Partition),
+    try
+        ?assertEqual(ok, eventually(fun() ->
+            maps:get(ownership, slg_world_partition:ownership(Partition)) =:= write_owner
+        end, 1000)),
+        %% 显式推进 monotonic clock，使 manager 在 tick 上立即失租；随后 acquire worker
+        %% 阻塞在测试 store seam，确保可观察 worker DOWN 与迟到 result。
+        persistent_term:put(ModeKey, {block, self()}),
+        persistent_term:put(ClockKey, 2100),
+        Manager ! tick,
+        Worker = receive
+            {fake_lease_blocked, Pid, PartitionId, _OwnerId, acquire} -> Pid
+        after 1000 -> error(lease_worker_not_blocked)
+        end,
+        {Ref, _Job} = in_flight_job(Worker, sys:get_state(Manager)),
+        exit(Worker, kill),
+        ?assertEqual(ok, eventually(fun() ->
+            maps:get(ownership, slg_world_partition:ownership(Partition)) =:= read_only
+        end, 1000)),
+        Manager ! {slg_world_lease_io_result, Ref,
+            {ok, #{partition_id => PartitionId, owner_id => <<"late-owner">>,
+                epoch => 99, remaining_seconds => 30, observed_at_ms => 2100}}},
+        receive after 20 -> ok end,
+        ?assertEqual(read_only,
+            maps:get(ownership, slg_world_partition:ownership(Partition)))
+    after
+        exit(Partition, shutdown),
+        exit(Manager, shutdown),
+        exit(IoSup, shutdown),
+        persistent_term:erase(ClockKey),
+        persistent_term:erase(ModeKey),
+        restore_env(slg_store, partition_lease_clock_module, PreviousStoreClock),
+        restore_lease_env(Env)
+    end.
+
+lease_manager_rebased_route_and_stale_current_job_test() ->
+    Env = save_lease_env(),
+    PreviousStoreClock = application:get_env(slg_store, partition_lease_clock_module),
+    ClockKey = {?MODULE, lease_clock},
+    ModeKey = {?MODULE, lease_store_mode},
+    %% 该 route 表示 cache 已在 2000ms 完成 aging/rebase；manager 在 2500ms 收到后只应再扣 500ms。
+    persistent_term:put(ClockKey, 2500),
+    persistent_term:put(ModeKey, {route, 8, 2000}),
+    ok = application:set_env(slg_world, lease_clock_module, ?MODULE),
+    ok = application:set_env(slg_world, lease_store_module, ?MODULE),
+    ok = application:set_env(slg_store, partition_lease_clock_module, ?MODULE),
+    ok = application:set_env(slg_world, lease_retry_ms, 60000),
+    ok = application:set_env(slg_world, lease_tick_ms, 50),
+    {ok, IoSup} = slg_world_lease_io_sup:start_link(), unlink(IoSup),
+    {ok, Manager} = slg_world_lease_manager:start_link(), unlink(Manager),
+    PartitionId = {1, 0, 0},
+    {ok, Partition} = slg_world_partition:start_link(PartitionId, []), unlink(Partition),
+    try
+        ?assertEqual(ok, eventually(fun() ->
+            maps:get(ownership, slg_world_partition:ownership(Partition)) =:= write_owner
+        end, 1000)),
+        Ownership = slg_world_partition:ownership(Partition),
+        %% 8s 在 manager 中仅扣新增的 500ms（向上取整 1s），本地 deadline 为 9500；
+        %% 它也不超过 cache aging 前的权威安全 deadline 10000。
+        ?assertEqual(9500, maps:get(lease_deadline_ms, Ownership)),
+        ?assert(maps:get(lease_deadline_ms, Ownership) =< 10000),
+
+        persistent_term:put(ModeKey, {block, self()}),
+        persistent_term:put(ClockKey, 9500),
+        Manager ! tick,
+        Worker = receive
+            {fake_lease_blocked, Pid, PartitionId, _OwnerId, acquire} -> Pid
+        after 1000 -> error(stale_lease_worker_not_blocked)
+        end,
+        {_Ref, _Job} = in_flight_job(Worker, sys:get_state(Manager)),
+        %% worker 仍是当前 generation/current job，但结果在 I/O 中停留满 30s；manager 必须 age 到 0
+        %% 并保持 read_only，不能从响应到达时重新获得 30s 写权限。
+        persistent_term:put(ClockKey, 39500),
+        Worker ! continue,
+        ?assertEqual(ok, eventually(fun() ->
+            Status = slg_world_lease_manager:status(),
+            maps:get(in_flight, Status) =:= 0 andalso
+                maps:get(ownership, slg_world_partition:ownership(Partition)) =:= read_only
+        end, 1000))
+    after
+        exit(Partition, shutdown),
+        exit(Manager, shutdown),
+        exit(IoSup, shutdown),
+        persistent_term:erase(ClockKey),
+        persistent_term:erase(ModeKey),
+        restore_env(slg_store, partition_lease_clock_module, PreviousStoreClock),
+        restore_lease_env(Env)
+    end.
+
+lease_manager_restart_rebuilds_partition_projection_test() ->
+    Env = save_lease_env(),
+    PreviousStoreClock = application:get_env(slg_store, partition_lease_clock_module),
+    ClockKey = {?MODULE, lease_clock},
+    ModeKey = {?MODULE, lease_store_mode},
+    persistent_term:put(ClockKey, 1000),
+    persistent_term:put(ModeKey, success_long),
+    slg_core_config:put(core_config()),
+    ok = application:set_env(slg_world, bootstrap_mode, generated),
+    ok = application:set_env(slg_world, lease_clock_module, ?MODULE),
+    ok = application:set_env(slg_world, lease_store_module, ?MODULE),
+    ok = application:set_env(slg_store, partition_lease_clock_module, ?MODULE),
+    {ok, Sup} = slg_world_sup:start_link(), unlink(Sup),
+    PartitionId = {1, 0, 0},
+    try
+        ?assertEqual(ok, eventually(fun() ->
+            case slg_world_partition_sup:partition_pid(PartitionId) of
+                {ok, Pid} -> maps:get(ownership,
+                    slg_world_partition:ownership(Pid)) =:= write_owner;
+                _ -> false
+            end
+        end, 2000)),
+        OldManager = whereis(slg_world_lease_manager),
+        {ok, OldPartition} = slg_world_partition_sup:partition_pid(PartitionId),
+        exit(OldManager, kill),
+        ?assertEqual(ok, eventually(fun() ->
+            NewManager = whereis(slg_world_lease_manager),
+            case slg_world_partition_sup:partition_pid(PartitionId) of
+                {ok, NewPartition} when NewManager =/= undefined,
+                        NewManager =/= OldManager, NewPartition =/= OldPartition ->
+                    maps:get(ownership,
+                        slg_world_partition:ownership(NewPartition)) =:= write_owner;
+                _ -> false
+            end
+        end, 3000))
+    after
+        exit(Sup, shutdown),
+        _ = eventually(fun() -> whereis(slg_world_sup) =:= undefined end, 1000),
+        slg_core_config:erase(),
+        persistent_term:erase(ClockKey),
+        persistent_term:erase(ModeKey),
+        restore_env(slg_store, partition_lease_clock_module, PreviousStoreClock),
+        restore_lease_env(Env)
+    end.
+
 bootstrap_worker_kill_retries_current_attempt_test() ->
     PreviousMode = application:get_env(slg_world, bootstrap_mode),
     PreviousRetry = application:get_env(slg_world, bootstrap_retry_ms),
@@ -137,6 +311,58 @@ bootstrap_test_worker_init(Coordinator, AttemptRef, _Mode, _World, _Starter) ->
             Coordinator ! {world_bootstrap_result, AttemptRef, ok},
             exit(normal)
     end.
+
+%% 以下 facade 仅由 lease_store_module 测试 seam 调用；I/O 仍经过真实 temporary worker
+%% 与 supervisor，因而能覆盖 worker DOWN、迟到结果和 coordinator 背压生命周期。
+-spec acquire_partition_lease(slg_world_map:partition_id(), binary(), pos_integer()) ->
+    {ok, map()}.
+acquire_partition_lease(PartitionId, OwnerId, _Duration) ->
+    fake_lease_result(PartitionId, OwnerId, acquire).
+
+-spec renew_partition_lease(slg_world_map:partition_id(), binary(), pos_integer(),
+    pos_integer()) -> {ok, map()}.
+renew_partition_lease(PartitionId, OwnerId, Epoch, _Duration) ->
+    fake_lease_result(PartitionId, OwnerId, {renew, Epoch}).
+
+-spec fake_lease_result(slg_world_map:partition_id(), binary(), acquire | {renew, pos_integer()}) ->
+    {ok, map()}.
+fake_lease_result(PartitionId, OwnerId, Action) ->
+    ObservedAt = monotonic_ms(),
+    Mode = persistent_term:get({?MODULE, lease_store_mode}, success),
+    case Mode of
+        {block, Controller} ->
+            Kind = case Action of acquire -> acquire; {renew, _} -> renew end,
+            Controller ! {fake_lease_blocked, self(), PartitionId, OwnerId, Kind},
+            receive continue -> ok end;
+        _ -> ok
+    end,
+    Epoch = case Action of acquire -> 1; {renew, Value} -> Value end,
+    {Remaining, RouteObservedAt} = case Mode of
+        success -> {1, ObservedAt};
+        {route, RouteRemaining, RebasedAt} -> {RouteRemaining, RebasedAt};
+        _ -> {30, ObservedAt}
+    end,
+    {ok, #{partition_id => PartitionId, owner_id => OwnerId,
+        epoch => Epoch, remaining_seconds => Remaining,
+        observed_at_ms => RouteObservedAt}}.
+
+-spec monotonic_ms() -> integer().
+monotonic_ms() -> persistent_term:get({?MODULE, lease_clock}, 0).
+
+-spec in_flight_job(pid(), map()) -> {reference(), map()}.
+in_flight_job(Worker, State) ->
+    [{Ref, Job}] = [{Ref, Job} || {Ref, Job = #{pid := Pid}}
+        <- maps:to_list(maps:get(in_flight, State)), Pid =:= Worker],
+    {Ref, Job}.
+
+-spec save_lease_env() -> map().
+save_lease_env() -> maps:from_list([{Key, application:get_env(slg_world, Key)} || Key <-
+    [bootstrap_mode, lease_clock_module, lease_store_module, lease_retry_ms, lease_tick_ms]]).
+
+-spec restore_lease_env(map()) -> ok.
+restore_lease_env(Env) ->
+    maps:foreach(fun(Key, Value) -> restore_env(slg_world, Key, Value) end, Env),
+    ok.
 
 -spec eventually(fun(() -> boolean()), integer()) -> ok | {error, timeout}.
 eventually(_Fun, Remaining) when Remaining =< 0 -> {error, timeout};

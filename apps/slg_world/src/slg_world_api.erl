@@ -1,9 +1,10 @@
 -module(slg_world_api).
 
 %% @doc 世界领域公开 facade。调用方只携带稳定世界与坐标，不能依赖 Partition PID
-%% 或内部消息形状；第 10 周加入 lease 后，本接口仍保持不变。
+%% 或内部消息形状；lease 新接口同样只接受稳定 Partition ID、owner incarnation 与 epoch。
 
--export([health/0, get_map_view/4]).
+-export([health/0, get_map_view/4, partition_ownership/1, validate_partition_write/3,
+    partition_route/1]).
 
 -spec health() -> map().
 health() ->
@@ -11,9 +12,39 @@ health() ->
     catch _:_ -> #{status => unavailable}
     end,
     Ready = maps:get(status, Bootstrap, unavailable) =:= ready,
+    Lease = slg_world_lease_manager:status(),
     (slg_core_api:health())#{application => slg_world, ready => Ready,
         bootstrap => Bootstrap,
-        partition_count => safe_partition_count()}.
+        partition_count => safe_partition_count(), partition_leases => Lease}.
+
+%% @doc 返回节点内可重建投影，不把 PID 暴露给调用方；MySQL/Redis 路由另走稳定 facade。
+-spec partition_ownership(slg_world_map:partition_id()) ->
+    {ok, map()} | {error, map()}.
+partition_ownership(PartitionId) ->
+    case slg_world_partition_sup:partition_pid(PartitionId) of
+        {ok, Pid} ->
+            try {ok, slg_world_partition:ownership(Pid)}
+            catch exit:_ -> failure(retryable, partition_unavailable, true)
+            end;
+        {error, unavailable} -> failure(retryable, partition_unavailable, true)
+    end.
+
+%% @doc 第 10 周的无副作用写边界：先做本节点 fail-fast，再由 MySQL 行锁验证 owner/epoch。
+%% 第 11 周领域事务仍必须在最终 UPDATE 上重复相同 fencing，不能把本函数当提交凭证。
+-spec validate_partition_write(slg_world_map:partition_id(), binary(),
+    pos_integer()) -> {ok, pos_integer()} | {error, map()}.
+validate_partition_write(PartitionId, OwnerId, Epoch) ->
+    case slg_world_partition_sup:partition_pid(PartitionId) of
+        {ok, Pid} ->
+            case slg_world_partition:authorize_write(Pid, OwnerId, Epoch) of
+                ok -> slg_store_api:partition_write_fence(PartitionId, OwnerId, Epoch);
+                {error, Error} -> {error, Error}
+            end;
+        {error, unavailable} -> failure(retryable, partition_unavailable, true)
+    end.
+
+-spec partition_route(slg_world_map:partition_id()) -> {ok, map()} | {error, map()}.
+partition_route(PartitionId) -> slg_store_api:partition_route(PartitionId).
 
 -spec get_map_view(pos_integer(), integer(), integer(), integer()) ->
     {ok, map()} | {error, map()}.

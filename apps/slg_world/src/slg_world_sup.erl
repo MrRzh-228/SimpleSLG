@@ -1,8 +1,9 @@
 -module(slg_world_sup).
 -behaviour(supervisor).
 
-%% @doc 世界领域顶层监督树。初始化 coordinator 位于两个动态 supervisor 之后，
-%% rest_for_one 保证底层生命周期边界重启时重新装载可重建 Partition 投影。
+%% @doc 世界领域顶层监督树。lease I/O 与 coordinator 位于 Partition supervisor 之前；
+%% rest_for_one 保证 coordinator 重启时连同 Partition 一起重建并重新 watch，不能留下
+%% “进程仍可读但永远不再领取 lease”的孤儿投影。
 
 -export([start_link/0, init/1]).
 
@@ -13,6 +14,22 @@ start_link() -> supervisor:start_link({local, ?MODULE}, ?MODULE, []).
 init([]) ->
     SupFlags = #{strategy => rest_for_one, intensity => 5, period => 10},
     Children = [
+        #{
+            id => slg_world_lease_io_sup,
+            start => {slg_world_lease_io_sup, start_link, []},
+            restart => permanent,
+            shutdown => infinity,
+            type => supervisor,
+            modules => [slg_world_lease_io_sup]
+        },
+        #{
+            id => slg_world_lease_manager,
+            start => {slg_world_lease_manager, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [slg_world_lease_manager]
+        },
         #{
             id => slg_world_partition_sup,
             start => {slg_world_partition_sup, start_link, []},

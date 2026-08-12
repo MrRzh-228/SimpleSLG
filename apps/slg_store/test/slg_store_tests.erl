@@ -2,6 +2,8 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
+-export([monotonic_ms/0]).
+
 valid_outbox_event_test() ->
     ?assertEqual(ok, slg_store_outbox:validate(valid_event())).
 
@@ -83,6 +85,89 @@ task_backoff_is_bounded_test() ->
     ?assertEqual(1, slg_store_tasks:backoff_seconds(1, 300)),
     ?assertEqual(8, slg_store_tasks:backoff_seconds(4, 300)),
     ?assertEqual(10, slg_store_tasks:backoff_seconds(20, 10)).
+
+partition_lease_decision_and_epoch_test() ->
+    OwnerA = <<"owner-a">>,
+    ?assertEqual({acquire, 1}, slg_store_partition_lease:decide(undefined, OwnerA)),
+    ?assertEqual({renew, 7}, slg_store_partition_lease:decide(
+        #{owner_id => OwnerA, epoch => 7, active => true}, OwnerA)),
+    ?assertEqual({takeover, 8}, slg_store_partition_lease:decide(
+        #{owner_id => OwnerA, epoch => 7, active => false}, OwnerA)),
+    ?assertMatch({error, #{class := not_owner, retryable := true}},
+        slg_store_partition_lease:decide(
+            #{owner_id => <<"owner-b">>, epoch => 7, active => true}, OwnerA)).
+
+partition_route_codec_and_ttl_test() ->
+    Route = #{partition_id => {42, 3, 5}, owner_id => <<0, 1, 255, "owner">>,
+        epoch => 9, remaining_seconds => 14},
+    Encoded = slg_store_partition_lease:encode_route(Route),
+    ?assertEqual({ok, maps:remove(remaining_seconds, Route)},
+        slg_store_partition_lease:decode_route(Encoded)),
+    ?assertEqual({error, invalid_route_cache},
+        slg_store_partition_lease:decode_route(<<1, 2, 3>>)),
+    ?assertEqual(7, slg_store_partition_lease:cache_ttl(14, 7)),
+    ?assertEqual(4, slg_store_partition_lease:cache_ttl(4, 15)),
+    ?assertEqual(0, slg_store_partition_lease:cache_ttl(0, 15)).
+
+partition_route_cache_fallback_test() ->
+    Parent = self(),
+    Route = #{partition_id => {1, 0, 0}, owner_id => <<"mysql-owner">>, epoch => 3,
+        remaining_seconds => 10},
+    Lookup = fun() -> Parent ! mysql_lookup, {ok, Route} end,
+    Put = fun(Value) -> Parent ! {cache_put, Value}, ok end,
+    ?assertEqual({ok, Route},
+        slg_store_partition_lease:resolve_route({1, 0, 0},
+            {ok, <<"corrupt">>}, Lookup, Put)),
+    receive mysql_lookup -> ok after 0 -> ?assert(false) end,
+    receive {cache_put, Route} -> ok after 0 -> ?assert(false) end,
+    ?assertEqual({ok, Route},
+        slg_store_partition_lease:resolve_route({1, 0, 0},
+            {error, redis_down}, Lookup, Put)),
+    receive mysql_lookup -> ok after 0 -> ?assert(false) end,
+    receive {cache_put, Route} -> ok after 0 -> ?assert(false) end,
+    Wrong = slg_store_partition_lease:encode_route(Route#{partition_id := {1, 9, 9}}),
+    ?assertEqual({ok, Route}, slg_store_partition_lease:resolve_route(
+        {1, 0, 0}, {ok, Wrong}, Lookup, Put)),
+    receive mysql_lookup -> ok after 0 -> ?assert(false) end,
+    receive {cache_put, Route} -> ok after 0 -> ?assert(false) end.
+
+partition_route_slow_cache_ages_and_expires_test() ->
+    PreviousClock = application:get_env(slg_store, partition_lease_clock_module),
+    Key = {?MODULE, monotonic_ms},
+    persistent_term:put(Key, 1000),
+    ok = application:set_env(slg_store, partition_lease_clock_module, ?MODULE),
+    try
+        Route = #{partition_id => {1, 0, 0}, owner_id => <<"owner">>, epoch => 1,
+            remaining_seconds => 2, observed_at_ms => 1000},
+        SlowPut = fun(_Value) -> persistent_term:put(Key, 3100), ok end,
+        ?assertMatch(#{remaining_seconds := 0, observed_at_ms := 3100},
+            slg_store_partition_lease:cache_and_age(Route, SlowPut)),
+        %% cache 返回后必须把 observed_at rebase；manager 的下一次 aging 只能扣新增的 600ms，
+        %% 不能再次扣除前一跳已经计算过的 MySQL/Redis 耗时。
+        persistent_term:put(Key, 2500),
+        CacheAged = slg_store_partition_lease:age_route(
+            Route#{remaining_seconds := 10, observed_at_ms := 1000}),
+        ?assertMatch(#{remaining_seconds := 8, observed_at_ms := 2500}, CacheAged),
+        persistent_term:put(Key, 3100),
+        ?assertMatch(#{remaining_seconds := 7, observed_at_ms := 3100},
+            slg_store_partition_lease:age_route(CacheAged)),
+        Parent = self(),
+        persistent_term:put(Key, 4000),
+        Expired = Route#{observed_at_ms := 1000, remaining_seconds := 2},
+        NeverPut = fun(_Value) -> Parent ! unexpected_cache_put end,
+        ?assertMatch(#{remaining_seconds := 0},
+            slg_store_partition_lease:cache_and_age(Expired, NeverPut)),
+        receive unexpected_cache_put -> ?assert(false) after 0 -> ok end,
+        ?assertMatch({error, #{class := not_owner, code := partition_unowned}},
+            slg_store_partition_lease:resolve_route({1, 0, 0}, miss,
+                fun() -> {ok, Expired} end, NeverPut))
+    after
+        persistent_term:erase(Key),
+        restore_env(partition_lease_clock_module, PreviousClock)
+    end.
+
+-spec monotonic_ms() -> integer().
+monotonic_ms() -> persistent_term:get({?MODULE, monotonic_ms}).
 
 -spec valid_event() -> map().
 valid_event() -> #{

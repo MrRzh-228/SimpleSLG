@@ -2,11 +2,18 @@
     {description, "SLG partitioned world map and marching domain"},
     {vsn, "0.1.0"},
     {registered, [slg_world_sup, slg_world_partition_sup,
+        slg_world_lease_io_sup, slg_world_lease_manager,
         slg_world_bootstrap_sup, slg_world_bootstrap]},
     {mod, {slg_world_app, []}},
     {applications, [kernel, stdlib, crypto, slg_core, slg_store]},
     {env, [
         {bootstrap_mode, persistent},
-        {bootstrap_retry_ms, 1000}
+        {bootstrap_retry_ms, 1000},
+        {lease_duration_seconds, 15},
+        {lease_renew_interval_ms, 5000},
+        {lease_retry_ms, 1000},
+        {lease_tick_ms, 250},
+        {lease_max_in_flight, 4},
+        {lease_max_pending, 128}
     ]}
 ]}.

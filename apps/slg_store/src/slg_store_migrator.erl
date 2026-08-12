@@ -182,8 +182,9 @@ apply_one(Connection, Migration, Sql, Checksum) ->
 %% CREATE TABLE IF NOT EXISTS 成功只表示 SQL 可执行，不表示既存表满足权威 schema。
 %% 对声明了完整 effect contract 的 migration，成功和 duplicate 恢复路径都必须先验证。
 -spec record_when_effect_valid(pid(), migration(), binary()) -> ok | {error, term()}.
-record_when_effect_valid(Connection, Migration = #{version := 19}, Checksum) ->
-    case migration_effect_present(Connection, 19) of
+record_when_effect_valid(Connection, Migration = #{version := Version}, Checksum)
+        when Version =:= 19; Version =:= 20 ->
+    case migration_effect_present(Connection, Version) of
         true -> record_applied(Connection, Migration, Checksum);
         false -> {error, migration_effect_mismatch}
     end;
@@ -255,7 +256,58 @@ migration_effect_present(Connection, 19) ->
                 failed_contracts => Failed}),
             false
     end;
+migration_effect_present(Connection, 20) ->
+    Checks = [
+        {columns, partition_lease_columns_match(Connection)},
+        {primary_key, primary_key_matches(Connection, <<"partition_leases">>,
+            <<"world_id,partition_x,partition_y">>)},
+        {expiry_index, index_matches(Connection, <<"partition_leases">>,
+            <<"idx_partition_leases_expiry">>,
+            <<"lease_until,world_id,partition_x,partition_y">>)},
+        {owner_index, index_matches(Connection, <<"partition_leases">>,
+            <<"idx_partition_leases_owner">>, <<"owner_instance_id,lease_until">>)},
+        {world_foreign_key, foreign_key_matches(Connection, <<"partition_leases">>,
+            <<"fk_partition_leases_world">>, <<"world_id">>, <<"worlds">>, <<"id">>,
+            <<"RESTRICT">>, <<"RESTRICT">>)},
+        {epoch_check, check_constraint_matches(Connection, <<"partition_leases">>,
+            <<"chk_partition_leases_epoch">>)},
+        {owner_check, check_constraint_matches(Connection, <<"partition_leases">>,
+            <<"chk_partition_leases_owner">>)},
+        {version_check, check_constraint_matches(Connection, <<"partition_leases">>,
+            <<"chk_partition_leases_version">>)}
+    ],
+    case [Name || {Name, false} <- Checks] of
+        [] -> true;
+        Failed ->
+            logger:error(#{event => migration_effect_mismatch, version => 20,
+                failed_contracts => Failed}),
+            false
+    end;
 migration_effect_present(_Connection, _Version) -> false.
+
+-spec partition_lease_columns_match(pid()) -> boolean().
+partition_lease_columns_match(Connection) ->
+    Sql = <<"SELECT column_name, LOWER(column_type), is_nullable, column_default, LOWER(extra) "
+        "FROM information_schema.columns WHERE table_schema = DATABASE() "
+        "AND table_name = 'partition_leases' ORDER BY ordinal_position">>,
+    case mysql:query(Connection, Sql) of
+        {ok, _Columns, Rows} ->
+            normalize_column_rows(Rows) =:= [
+                [<<"world_id">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+                [<<"partition_x">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+                [<<"partition_y">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+                [<<"owner_instance_id">>, <<"varbinary(128)">>, <<"NO">>, null, <<>>],
+                [<<"epoch">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+                [<<"lease_until">>, <<"datetime(6)">>, <<"NO">>, null, <<>>],
+                [<<"version">>, <<"bigint unsigned">>, <<"NO">>, <<"1">>, <<>>],
+                [<<"created_at">>, <<"datetime(6)">>, <<"NO">>,
+                    <<"current_timestamp(6)">>, <<"default_generated">>],
+                [<<"updated_at">>, <<"datetime(6)">>, <<"NO">>,
+                    <<"current_timestamp(6)">>,
+                    <<"default_generated on update current_timestamp(6)">>]
+            ];
+        _ -> false
+    end.
 
 -spec tiles_columns_match(pid()) -> boolean().
 tiles_columns_match(Connection) ->
@@ -381,6 +433,14 @@ check_constraint_matches(Connection, Table, Constraint) ->
                 <<"(passable = TRUE AND move_cost > 0) OR "
                     "(passable = FALSE AND move_cost = 0)">>);
         {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_tiles_version">> ->
+            check_clause_semantically_equal(Clause0, <<"version > 0">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_partition_leases_epoch">> ->
+            check_clause_semantically_equal(Clause0, <<"epoch > 0">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_partition_leases_owner">> ->
+            check_clause_semantically_equal(Clause0,
+                %% MySQL 8.4 将 OCTET_LENGTH canonicalize 为同义的 LENGTH。
+                <<"LENGTH(owner_instance_id) BETWEEN 1 AND 128">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_partition_leases_version">> ->
             check_clause_semantically_equal(Clause0, <<"version > 0">>);
         _ -> false
     end.

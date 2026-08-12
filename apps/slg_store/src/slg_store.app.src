@@ -12,6 +12,8 @@
         {redis_pool_size, 2},
         {query_timeout_ms, 5000},
         {connect_timeout_ms, 2000},
-        {reconnect_interval_ms, 1000}
+        {reconnect_interval_ms, 1000},
+        {partition_route_namespace, <<"slg:world:route:v1">>},
+        {partition_route_max_ttl_seconds, 15}
     ]}
 ]}.
