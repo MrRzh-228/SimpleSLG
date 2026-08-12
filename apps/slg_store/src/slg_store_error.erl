@@ -22,6 +22,9 @@ mysql({Code, _SqlState, _Message}) when Code =:= 1062 ->
     #{class => constraint, code => Code, retryable => false};
 mysql({Code, _SqlState, _Message}) when Code =:= 1205; Code =:= 1213 ->
     #{class => concurrency, code => Code, retryable => true};
+mysql({Code, _SqlState, _Message}) when is_integer(Code) ->
+    %% 保留 numeric MySQL code 便于定位 schema/SQL 部署错误；不记录 SQL 或凭据。
+    #{class => query_failed, backend => mysql, code => Code, retryable => false};
 mysql(busy) -> busy(mysql);
 mysql(_Reason) -> #{class => query_failed, backend => mysql, retryable => false}.
 

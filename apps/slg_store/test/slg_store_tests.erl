@@ -69,6 +69,21 @@ schema_state_test() ->
     ?assertEqual(checksum_mismatch,
         slg_store_migrator:schema_state(#{1 => A}, #{1 => B})).
 
+valid_task_test() ->
+    ?assertEqual(ok, slg_store_tasks:validate(valid_task())).
+
+task_defaults_are_valid_test() ->
+    ?assertEqual(ok, slg_store_tasks:validate(maps:remove(max_attempts, valid_task()))).
+
+invalid_task_test() ->
+    Task = (valid_task())#{task_id => <<>>, deadline => -1, payload_version => 0},
+    ?assertEqual({error, [task_id, deadline, payload_version]}, slg_store_tasks:validate(Task)).
+
+task_backoff_is_bounded_test() ->
+    ?assertEqual(1, slg_store_tasks:backoff_seconds(1, 300)),
+    ?assertEqual(8, slg_store_tasks:backoff_seconds(4, 300)),
+    ?assertEqual(10, slg_store_tasks:backoff_seconds(20, 10)).
+
 -spec valid_event() -> map().
 valid_event() -> #{
     event_id => <<"00000000-0000-0000-0000-000000000001">>,
@@ -78,6 +93,19 @@ valid_event() -> #{
     correlation_id => <<"unit-test-correlation">>,
     payload => #{<<"player_id">> => 1},
     payload_version => 1
+}.
+
+-spec valid_task() -> map().
+valid_task() -> #{
+    task_id => <<"task-0001">>,
+    task_type => <<"resource.settlement">>,
+    aggregate_type => <<"player">>,
+    aggregate_id => 1,
+    command_id => <<"task-command-0001">>,
+    deadline => 1700000000,
+    payload => #{player_id => 1},
+    payload_version => 1,
+    max_attempts => 10
 }.
 
 -spec test_directory() -> file:filename_all().

@@ -1,6 +1,6 @@
 # SLG Server
 
-基于 Erlang/OTP 29 与 rebar3 的分布式 SLG 服务端。当前代码已完成项目计划第 1～6 周：OTP application 边界、数据访问基础、Cowboy Gateway、账号认证、可恢复注册 Saga、带 MySQL lease/epoch fencing 的受监督玩家进程，以及四资源离线惰性结算。
+基于 Erlang/OTP 29 与 rebar3 的分布式 SLG 服务端。当前代码已完成项目计划第 1～7 周：OTP application 边界、数据访问基础、Cowboy Gateway、账号认证、可恢复注册 Saga、带 MySQL lease/epoch fencing 的受监督玩家进程、四资源离线惰性结算，以及持久 deadline task、Redis 到期索引和 Outbox 重试 worker。
 
 ## 环境要求
 
@@ -58,4 +58,4 @@ docker compose down
 - `doc/adr/`：架构决策记录。
 - `doc/project-implementation-plan.md`：完整项目实施计划书。
 
-Gateway 默认监听 `127.0.0.1:8080`；canonical 认证接口、live/ready 和基础协议见 `doc/stage-4-auth-gateway.md`，注册与玩家恢复见 `doc/stage-5-registration-player.md`，资源结算见 `doc/stage-6-resource-settlement.md`。持久任务、建造、地图和行军能力继续按实施计划后续阶段交付。
+Gateway 默认监听 `127.0.0.1:8080`；canonical 认证接口、live/ready 和基础协议见 `doc/stage-4-auth-gateway.md`，注册与玩家恢复见 `doc/stage-5-registration-player.md`，资源结算见 `doc/stage-6-resource-settlement.md`，持久任务与 Outbox 调度见 `doc/stage-7-scheduler-task-outbox.md`。城市建筑、地图和行军能力继续按实施计划后续阶段交付。

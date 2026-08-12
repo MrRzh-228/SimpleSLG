@@ -1,0 +1,27 @@
+-- MySQL 是 deadline task 的权威状态；Redis 只保存可重建的到期索引。
+CREATE TABLE IF NOT EXISTS tasks (
+    task_id VARCHAR(64) NOT NULL PRIMARY KEY,
+    task_type VARCHAR(128) NOT NULL,
+    aggregate_type VARCHAR(128) NOT NULL,
+    aggregate_id BIGINT UNSIGNED NOT NULL,
+    command_id VARCHAR(64) NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending',
+    deadline DATETIME(6) NOT NULL,
+    payload JSON NOT NULL,
+    payload_version INT UNSIGNED NOT NULL,
+    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    max_attempts INT UNSIGNED NOT NULL DEFAULT 10,
+    claim_owner VARCHAR(255) NULL,
+    claim_until DATETIME(6) NULL,
+    result_payload JSON NULL,
+    last_error VARCHAR(512) NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    completed_at DATETIME(6) NULL,
+    UNIQUE KEY uk_tasks_command_id (command_id),
+    KEY idx_tasks_due (status, deadline, claim_until, task_id),
+    KEY idx_tasks_claim (status, claim_until, task_id),
+    CONSTRAINT chk_tasks_status CHECK (status IN ('pending', 'running', 'succeeded', 'failed')),
+    CONSTRAINT chk_tasks_attempts CHECK (attempts <= max_attempts),
+    CONSTRAINT chk_tasks_max_attempts CHECK (max_attempts BETWEEN 1 AND 10)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci

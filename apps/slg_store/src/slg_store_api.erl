@@ -5,7 +5,10 @@
 %% 领域进程不应看到驱动 PID、退出信号或内部错误 term。
 
 -export([health/0, query/2, query/3, transaction/1, redis/1, migrate/0,
-    enqueue_outbox/2]).
+    enqueue_outbox/2, enqueue_task/2, claim_task/3, complete_task/3, retry_task/3,
+    recover_tasks/1, due_task_ids/1, active_tasks_for_index/2,
+    task_index_add/2, task_index_remove/1, task_candidates/2, rebuild_task_index/0,
+    task_state/1, claim_outbox/3, mark_outbox_published/2, retry_outbox/3]).
 
 %% tx 包装保持 opaque，避免调用方保存连接 PID 或在事务闭包之外继续使用连接。
 -opaque tx() :: {slg_store_tx, pid()}.
@@ -73,6 +76,83 @@ migrate() -> slg_store_migrator:run().
 -spec enqueue_outbox(tx(), map()) -> ok | {error, term()}.
 enqueue_outbox(Tx, Event) -> slg_store_outbox:enqueue(Tx, Event).
 
+-spec enqueue_task(tx(), map()) -> {ok, binary()} | {error, term()}.
+enqueue_task(Tx, Task) -> slg_store_tasks:enqueue(Tx, Task).
+
+-spec claim_task(binary(), binary(), pos_integer()) -> {ok, map()} | {error, map()}.
+claim_task(TaskId, OwnerId, LeaseSeconds) -> slg_store_tasks:claim(TaskId, OwnerId, LeaseSeconds).
+
+-spec complete_task(binary(), binary(), map()) -> {ok, completed | already_completed} |
+    {error, map()}.
+complete_task(TaskId, OwnerId, Result) -> slg_store_tasks:complete(TaskId, OwnerId, Result).
+
+-spec retry_task(binary(), binary(), term()) -> {ok, pending | failed} | {error, map()}.
+retry_task(TaskId, OwnerId, Reason) -> slg_store_tasks:retry(TaskId, OwnerId, Reason).
+
+-spec recover_tasks(pos_integer()) -> {ok, [binary()]} | {error, map()}.
+recover_tasks(Limit) -> slg_store_tasks:recover_expired(Limit).
+
+-spec due_task_ids(pos_integer()) -> {ok, [binary()]} | {error, map()}.
+due_task_ids(Limit) -> slg_store_tasks:due_from_mysql(Limit).
+
+-spec active_tasks_for_index(binary() | undefined, pos_integer()) ->
+    {ok, [{binary(), non_neg_integer()}]} | {error, map()}.
+active_tasks_for_index(AfterId, Limit) -> slg_store_tasks:active_for_index(AfterId, Limit).
+
+-spec task_index_add(binary(), non_neg_integer()) -> ok | {error, store_error()}.
+task_index_add(TaskId, Deadline) when is_binary(TaskId), is_integer(Deadline), Deadline >= 0 ->
+    case redis([<<"ZADD">>, task_index_key(), integer_to_binary(Deadline), TaskId]) of
+        {ok, _} -> ok;
+        {error, Reason} -> {error, Reason}
+    end;
+task_index_add(_TaskId, _Deadline) ->
+    {error, #{class => validation, code => redis_task_index, retryable => false}}.
+
+-spec task_index_remove(binary()) -> ok | {error, store_error()}.
+task_index_remove(TaskId) when is_binary(TaskId) ->
+    case redis([<<"ZREM">>, task_index_key(), TaskId]) of
+        {ok, _} -> ok;
+        {error, Reason} -> {error, Reason}
+    end;
+task_index_remove(_TaskId) ->
+    {error, #{class => validation, code => redis_task_index, retryable => false}}.
+
+-spec task_candidates(non_neg_integer(), pos_integer()) -> {ok, [binary()]} | {error, store_error()}.
+task_candidates(NowSeconds, Limit) when is_integer(NowSeconds), NowSeconds >= 0,
+        is_integer(Limit), Limit > 0, Limit =< 1000 ->
+    Command = [<<"ZRANGEBYSCORE">>, task_index_key(), <<"-inf">>,
+        integer_to_binary(NowSeconds), <<"LIMIT">>, <<"0">>, integer_to_binary(Limit)],
+    case redis(Command) of
+        {ok, Members} when is_list(Members) -> {ok, [to_binary(Member) || Member <- Members]};
+        {ok, undefined} -> {ok, []};
+        {ok, _Other} -> {error, #{class => command_failed, backend => redis,
+            code => invalid_task_index, retryable => false}};
+        {error, Reason} -> {error, Reason}
+    end;
+task_candidates(_NowSeconds, _Limit) ->
+    {error, #{class => validation, code => redis_task_scan, retryable => false}}.
+
+-spec rebuild_task_index() -> {ok, non_neg_integer()} | {error, term()}.
+rebuild_task_index() ->
+    case redis([<<"DEL">>, task_index_key()]) of
+        {ok, _} -> rebuild_task_index(undefined, 0);
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec task_state(binary()) -> {ok, map()} | {error, map()}.
+task_state(TaskId) -> slg_store_tasks:state(TaskId).
+
+-spec claim_outbox(binary(), pos_integer(), pos_integer()) -> {ok, [map()]} | {error, term()}.
+claim_outbox(OwnerId, LeaseSeconds, Limit) ->
+    slg_store_outbox:claim_pending(OwnerId, LeaseSeconds, Limit).
+
+%% 只允许 durable consumer 在处理结果落库后确认；不能把进程消息发送当作已发布。
+-spec mark_outbox_published(binary(), binary()) -> ok | {error, map()}.
+mark_outbox_published(EventId, OwnerId) -> slg_store_outbox:mark_published(EventId, OwnerId).
+
+-spec retry_outbox(binary(), binary(), term()) -> {ok, pending | failed} | {error, map()}.
+retry_outbox(EventId, OwnerId, Reason) -> slg_store_outbox:retry(EventId, OwnerId, Reason).
+
 -spec execute_query(pid(), iodata(), [term()]) -> query_result() | {error, store_error()}.
 execute_query(Connection, Sql, Params) ->
     Started = erlang:monotonic_time(),
@@ -123,3 +203,33 @@ checkout_error(Backend, busy) -> slg_store_error:busy(Backend).
 -spec metric_result(term()) -> ok | error.
 metric_result({error, _}) -> error;
 metric_result(_) -> ok.
+
+-spec rebuild_task_index(binary() | undefined, non_neg_integer()) ->
+    {ok, non_neg_integer()} | {error, term()}.
+rebuild_task_index(AfterId, Count) ->
+    case active_tasks_for_index(AfterId, 500) of
+        {ok, []} -> {ok, Count};
+        {ok, Tasks} ->
+            case add_task_index_entries(Tasks) of
+                ok ->
+                    {NextId, _Deadline} = lists:last(Tasks),
+                    rebuild_task_index(NextId, Count + length(Tasks));
+                {error, Reason} -> {error, Reason}
+            end;
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec add_task_index_entries([{binary(), non_neg_integer()}]) -> ok | {error, term()}.
+add_task_index_entries([]) -> ok;
+add_task_index_entries([{TaskId, Deadline} | Rest]) ->
+    case task_index_add(TaskId, Deadline) of
+        ok -> add_task_index_entries(Rest);
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec task_index_key() -> binary().
+task_index_key() -> <<"slg:tasks:deadline:v1">>.
+
+-spec to_binary(term()) -> binary().
+to_binary(Value) when is_binary(Value) -> Value;
+to_binary(Value) when is_list(Value) -> unicode:characters_to_binary(Value).

@@ -187,9 +187,20 @@ migration_effect_present(Connection, 6) ->
             <<"correlation_id">>);
 migration_effect_present(Connection, 15) ->
     check_constraint_matches(Connection, <<"chk_player_resources_capacity">>);
+migration_effect_present(Connection, 17) ->
+    column_matches(Connection, <<"outbox_events">>, <<"max_attempts">>,
+        <<"int">>, null, <<"NO">>, <<"10">>) andalso
+        column_matches(Connection, <<"outbox_events">>, <<"claim_owner">>,
+            <<"varchar">>, 255, <<"YES">>, null) andalso
+        column_matches(Connection, <<"outbox_events">>, <<"claim_until">>,
+            <<"datetime">>, null, <<"YES">>, null) andalso
+        column_matches(Connection, <<"outbox_events">>, <<"failed_at">>,
+            <<"datetime">>, null, <<"YES">>, null) andalso
+        index_matches(Connection, <<"outbox_events">>, <<"idx_outbox_claim">>,
+            <<"published_at,failed_at,next_attempt_at,claim_until,id">>);
 migration_effect_present(_Connection, _Version) -> false.
 
--spec column_matches(pid(), binary(), binary(), binary(), pos_integer(), binary(), term()) -> boolean().
+-spec column_matches(pid(), binary(), binary(), binary(), term(), binary(), term()) -> boolean().
 column_matches(Connection, Table, Column, DataType, Length, Nullable, Default) ->
     Sql = <<"SELECT LOWER(data_type), character_maximum_length, is_nullable, column_default "
         "FROM information_schema.columns WHERE table_schema = DATABASE() "

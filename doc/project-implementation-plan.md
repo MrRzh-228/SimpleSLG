@@ -291,8 +291,8 @@ pending -> running -> succeeded
 执行规则：
 
 - 调度精度为 1 秒。
-- 调度器从 Redis 取候选任务，再通过 MySQL 原子领取租约。
-- Redis 丢失时，按 MySQL 到期时间窗口重建 ZSet。
+- 调度器每轮有界扫描 MySQL 到期任务并合并 Redis 候选，再通过 MySQL 原子领取租约。
+- Redis 丢失时按 MySQL 到期时间窗口自愈 ZSet；Redis 不能决定任务是否被发现。
 - 调度器在业务提交前后宕机，恢复后允许重复执行，但业务效果必须幂等。
 - 重试采用有上限的指数退避，最多 10 次；超过后进入 `failed` 并产生告警。
 - 任务积压、最老到期延迟和失败量必须暴露为指标。
@@ -318,10 +318,11 @@ pending -> running -> succeeded
 | 第 14 周 | relx release、Docker 镜像、运维手册、接口文档、验收报告 | 全量质量门禁和 Compose 冒烟通过 |
 | 第 15–16 周 | 依赖、NIF、性能或分布式缺陷缓冲 | 不扩大 MVP 范围 |
 
-截至 2026-08-10，代码已完成第 1～6 周切片。注册与玩家恢复见
+截至 2026-08-11，代码已完成第 1～7 周切片。注册与玩家恢复见
 [`stage-5-registration-player.md`](stage-5-registration-player.md)，资源惰性结算见
 [`stage-6-resource-settlement.md`](stage-6-resource-settlement.md)；第 7 周从持久 deadline task、
-Redis 到期索引与恢复扫描开始，不得在玩家进程内创建不可恢复 timer。
+Redis 到期索引与恢复扫描开始，不得在玩家进程内创建不可恢复 timer。具体实现见
+[`stage-7-scheduler-task-outbox.md`](stage-7-scheduler-task-outbox.md)。
 
 ## 四、测试、验收与交付
 

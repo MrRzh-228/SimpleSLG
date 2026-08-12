@@ -3,12 +3,13 @@
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([migration_and_outbox/1, transaction_rollback/1, redis_round_trip/1,
     bounded_mysql_admission/1, transaction_connection_loss/1,
-    supervised_connection_recovery/1, migration_ddl_recovery/1]).
+    supervised_connection_recovery/1, migration_ddl_recovery/1,
+    outbox_claim_migration_recovery/1]).
 
 -spec all() -> [atom()].
 all() -> [migration_and_outbox, transaction_rollback, redis_round_trip,
     bounded_mysql_admission, transaction_connection_loss, supervised_connection_recovery,
-    migration_ddl_recovery].
+    migration_ddl_recovery, outbox_claim_migration_recovery].
 
 -spec init_per_suite(list()) -> list() | {skip, string()}.
 init_per_suite(Config) ->
@@ -65,6 +66,24 @@ migration_ddl_recovery(_Config) ->
     after
         ok = slg_store_api:query(
             <<"INSERT INTO schema_migrations (version, name, checksum) VALUES (15, ?, ?) "
+                "ON DUPLICATE KEY UPDATE name = VALUES(name), checksum = VALUES(checksum)">>,
+            [Name, Checksum])
+    end,
+    ok.
+
+%% 017 是非幂等 ALTER；模拟 DDL 已提交但版本记录缺失，验证效果检查可以补记版本。
+-spec outbox_claim_migration_recovery(list()) -> ok.
+outbox_claim_migration_recovery(_Config) ->
+    {ok, _Columns, [[Name, Checksum]]} = slg_store_api:query(
+        <<"SELECT name, checksum FROM schema_migrations WHERE version = 17">>, []),
+    try
+        ok = slg_store_api:query(<<"DELETE FROM schema_migrations WHERE version = 17">>, []),
+        pending = slg_store_migrator:schema_status(),
+        {ok, [17]} = slg_store_api:migrate(),
+        ready = slg_store_migrator:schema_status()
+    after
+        ok = slg_store_api:query(
+            <<"INSERT INTO schema_migrations (version, name, checksum) VALUES (17, ?, ?) "
                 "ON DUPLICATE KEY UPDATE name = VALUES(name), checksum = VALUES(checksum)">>,
             [Name, Checksum])
     end,
