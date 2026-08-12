@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "game_version": "legacy-v1",
+  "world": {
+    "default_world_id": 1,
+    "default_world_name": "legacy-world",
+    "width": 64,
+    "height": 64,
+    "partition_width": 32,
+    "partition_height": 32,
+    "spawn_margin": 2,
+    "spawn_spacing": 4,
+    "territory_radius": 1
+  },
+  "resources": {
+    "types": ["wood", "stone"],
+    "initial": {
+      "wood": {"amount": 1, "capacity": 10, "rate_per_second": 1},
+      "stone": {"amount": 1, "capacity": 10, "rate_per_second": 1}
+    }
+  },
+  "registration": {
+    "city_name": "city",
+    "initial_troop_units": 10,
+    "buildings": [{"slot": 1, "type": "warehouse", "level": 1}]
+  },
+  "building_upgrades": {
+    "max_level": 20,
+    "rules": {
+      "warehouse": {
+        "duration_seconds": 60,
+        "cost": {"wood": 1},
+        "rate_delta": {},
+        "capacity_delta": {"wood": 1}
+      }
+    }
+  }
+}

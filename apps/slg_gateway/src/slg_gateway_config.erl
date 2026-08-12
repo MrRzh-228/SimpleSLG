@@ -4,7 +4,8 @@
 
 -export([http_bind_ip/0, http_port/0, max_connections/0, auth_max_in_flight/0,
     account_call_timeout_ms/0, websocket_auth_timeout_ms/0,
-    websocket_idle_timeout_ms/0]).
+    websocket_idle_timeout_ms/0, world_call_timeout_ms/0,
+    world_readiness_timeout_ms/0, world_max_in_flight/0]).
 
 -spec http_bind_ip() -> inet:ip_address().
 http_bind_ip() ->
@@ -31,6 +32,18 @@ auth_max_in_flight() -> integer_env("SLG_AUTH_MAX_IN_FLIGHT", auth_max_in_flight
 -spec account_call_timeout_ms() -> pos_integer().
 account_call_timeout_ms() ->
     integer_env("SLG_ACCOUNT_CALL_TIMEOUT_MS", account_call_timeout_ms, 10000, 100, 60000).
+
+-spec world_call_timeout_ms() -> pos_integer().
+world_call_timeout_ms() ->
+    integer_env("SLG_WORLD_CALL_TIMEOUT_MS", world_call_timeout_ms, 500, 50, 5000).
+
+-spec world_readiness_timeout_ms() -> pos_integer().
+world_readiness_timeout_ms() ->
+    integer_env("SLG_WORLD_READINESS_TIMEOUT_MS", world_readiness_timeout_ms, 200, 25, 1000).
+
+-spec world_max_in_flight() -> pos_integer().
+world_max_in_flight() ->
+    integer_env("SLG_WORLD_MAX_IN_FLIGHT", world_max_in_flight, 64, 1, 10000).
 
 -spec websocket_auth_timeout_ms() -> pos_integer().
 websocket_auth_timeout_ms() ->

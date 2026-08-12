@@ -120,6 +120,33 @@
         resources               => ['ResourceSnapshot'()] % = 2, repeated
        }.
 
+-type 'GetMapViewRequest'() ::
+      #{world_id                => non_neg_integer(), % = 1, optional, 64 bits
+        center_x                => non_neg_integer(), % = 2, optional, 32 bits
+        center_y                => non_neg_integer(), % = 3, optional, 32 bits
+        radius                  => non_neg_integer() % = 4, optional, 32 bits
+       }.
+
+-type 'TileSnapshot'() ::
+      #{x                       => non_neg_integer(), % = 1, optional, 32 bits
+        y                       => non_neg_integer(), % = 2, optional, 32 bits
+        terrain_type            => unicode:chardata(), % = 3, optional
+        passable                => boolean() | 0 | 1, % = 4, optional
+        move_cost               => non_neg_integer(), % = 5, optional, 32 bits
+        version                 => non_neg_integer() % = 6, optional, 64 bits
+       }.
+
+-type 'GetMapViewResponse'() ::
+      #{world_id                => non_neg_integer(), % = 1, optional, 64 bits
+        center_x                => non_neg_integer(), % = 2, optional, 32 bits
+        center_y                => non_neg_integer(), % = 3, optional, 32 bits
+        min_x                   => non_neg_integer(), % = 4, optional, 32 bits
+        min_y                   => non_neg_integer(), % = 5, optional, 32 bits
+        max_x                   => non_neg_integer(), % = 6, optional, 32 bits
+        max_y                   => non_neg_integer(), % = 7, optional, 32 bits
+        tiles                   => ['TileSnapshot'()] % = 8, repeated
+       }.
+
 -type 'TroopSnapshot'() ::
       #{troop_id                => non_neg_integer(), % = 1, optional, 64 bits
         troop_no                => non_neg_integer(), % = 2, optional, 32 bits
@@ -148,9 +175,9 @@
       #{player_id               => non_neg_integer() % = 1, optional, 64 bits
        }.
 
--export_type(['Envelope'/0, 'WsAuthRequest'/0, 'WsAuthResponse'/0, 'PingRequest'/0, 'PongResponse'/0, 'ErrorResponse'/0, 'GetPlayerSnapshotRequest'/0, 'ResourceSnapshot'/0, 'BuildingSnapshot'/0, 'UpgradeCityBuildingRequest'/0, 'UpgradeCityBuildingResponse'/0, 'TroopSnapshot'/0, 'PlayerSnapshotResponse'/0, 'SessionReplaced'/0]).
--type '$msg_name'() :: 'Envelope' | 'WsAuthRequest' | 'WsAuthResponse' | 'PingRequest' | 'PongResponse' | 'ErrorResponse' | 'GetPlayerSnapshotRequest' | 'ResourceSnapshot' | 'BuildingSnapshot' | 'UpgradeCityBuildingRequest' | 'UpgradeCityBuildingResponse' | 'TroopSnapshot' | 'PlayerSnapshotResponse' | 'SessionReplaced'.
--type '$msg'() :: 'Envelope'() | 'WsAuthRequest'() | 'WsAuthResponse'() | 'PingRequest'() | 'PongResponse'() | 'ErrorResponse'() | 'GetPlayerSnapshotRequest'() | 'ResourceSnapshot'() | 'BuildingSnapshot'() | 'UpgradeCityBuildingRequest'() | 'UpgradeCityBuildingResponse'() | 'TroopSnapshot'() | 'PlayerSnapshotResponse'() | 'SessionReplaced'().
+-export_type(['Envelope'/0, 'WsAuthRequest'/0, 'WsAuthResponse'/0, 'PingRequest'/0, 'PongResponse'/0, 'ErrorResponse'/0, 'GetPlayerSnapshotRequest'/0, 'ResourceSnapshot'/0, 'BuildingSnapshot'/0, 'UpgradeCityBuildingRequest'/0, 'UpgradeCityBuildingResponse'/0, 'GetMapViewRequest'/0, 'TileSnapshot'/0, 'GetMapViewResponse'/0, 'TroopSnapshot'/0, 'PlayerSnapshotResponse'/0, 'SessionReplaced'/0]).
+-type '$msg_name'() :: 'Envelope' | 'WsAuthRequest' | 'WsAuthResponse' | 'PingRequest' | 'PongResponse' | 'ErrorResponse' | 'GetPlayerSnapshotRequest' | 'ResourceSnapshot' | 'BuildingSnapshot' | 'UpgradeCityBuildingRequest' | 'UpgradeCityBuildingResponse' | 'GetMapViewRequest' | 'TileSnapshot' | 'GetMapViewResponse' | 'TroopSnapshot' | 'PlayerSnapshotResponse' | 'SessionReplaced'.
+-type '$msg'() :: 'Envelope'() | 'WsAuthRequest'() | 'WsAuthResponse'() | 'PingRequest'() | 'PongResponse'() | 'ErrorResponse'() | 'GetPlayerSnapshotRequest'() | 'ResourceSnapshot'() | 'BuildingSnapshot'() | 'UpgradeCityBuildingRequest'() | 'UpgradeCityBuildingResponse'() | 'GetMapViewRequest'() | 'TileSnapshot'() | 'GetMapViewResponse'() | 'TroopSnapshot'() | 'PlayerSnapshotResponse'() | 'SessionReplaced'().
 -export_type(['$msg_name'/0, '$msg'/0]).
 
 -if(?OTP_RELEASE >= 24).
@@ -178,6 +205,9 @@ encode_msg(Msg, MsgName, Opts) ->
         'BuildingSnapshot' -> encode_msg_BuildingSnapshot(id(Msg, TrUserData), TrUserData);
         'UpgradeCityBuildingRequest' -> encode_msg_UpgradeCityBuildingRequest(id(Msg, TrUserData), TrUserData);
         'UpgradeCityBuildingResponse' -> encode_msg_UpgradeCityBuildingResponse(id(Msg, TrUserData), TrUserData);
+        'GetMapViewRequest' -> encode_msg_GetMapViewRequest(id(Msg, TrUserData), TrUserData);
+        'TileSnapshot' -> encode_msg_TileSnapshot(id(Msg, TrUserData), TrUserData);
+        'GetMapViewResponse' -> encode_msg_GetMapViewResponse(id(Msg, TrUserData), TrUserData);
         'TroopSnapshot' -> encode_msg_TroopSnapshot(id(Msg, TrUserData), TrUserData);
         'PlayerSnapshotResponse' -> encode_msg_PlayerSnapshotResponse(id(Msg, TrUserData), TrUserData);
         'SessionReplaced' -> encode_msg_SessionReplaced(id(Msg, TrUserData), TrUserData)
@@ -585,6 +615,200 @@ encode_msg_UpgradeCityBuildingResponse(#{} = M, Bin, TrUserData) ->
         _ -> B1
     end.
 
+encode_msg_GetMapViewRequest(Msg, TrUserData) -> encode_msg_GetMapViewRequest(Msg, <<>>, TrUserData).
+
+
+encode_msg_GetMapViewRequest(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{world_id := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     if TrF1 =:= 0 -> Bin;
+                        true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    B2 = case M of
+             #{center_x := F2} ->
+                 begin
+                     TrF2 = id(F2, TrUserData),
+                     if TrF2 =:= 0 -> B1;
+                        true -> e_varint(TrF2, <<B1/binary, 16>>, TrUserData)
+                     end
+                 end;
+             _ -> B1
+         end,
+    B3 = case M of
+             #{center_y := F3} ->
+                 begin
+                     TrF3 = id(F3, TrUserData),
+                     if TrF3 =:= 0 -> B2;
+                        true -> e_varint(TrF3, <<B2/binary, 24>>, TrUserData)
+                     end
+                 end;
+             _ -> B2
+         end,
+    case M of
+        #{radius := F4} ->
+            begin
+                TrF4 = id(F4, TrUserData),
+                if TrF4 =:= 0 -> B3;
+                   true -> e_varint(TrF4, <<B3/binary, 32>>, TrUserData)
+                end
+            end;
+        _ -> B3
+    end.
+
+encode_msg_TileSnapshot(Msg, TrUserData) -> encode_msg_TileSnapshot(Msg, <<>>, TrUserData).
+
+
+encode_msg_TileSnapshot(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{x := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     if TrF1 =:= 0 -> Bin;
+                        true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    B2 = case M of
+             #{y := F2} ->
+                 begin
+                     TrF2 = id(F2, TrUserData),
+                     if TrF2 =:= 0 -> B1;
+                        true -> e_varint(TrF2, <<B1/binary, 16>>, TrUserData)
+                     end
+                 end;
+             _ -> B1
+         end,
+    B3 = case M of
+             #{terrain_type := F3} ->
+                 begin
+                     TrF3 = id(F3, TrUserData),
+                     case is_empty_string(TrF3) of
+                         true -> B2;
+                         false -> e_type_string(TrF3, <<B2/binary, 26>>, TrUserData)
+                     end
+                 end;
+             _ -> B2
+         end,
+    B4 = case M of
+             #{passable := F4} ->
+                 begin
+                     TrF4 = id(F4, TrUserData),
+                     if TrF4 =:= false -> B3;
+                        true -> e_type_bool(TrF4, <<B3/binary, 32>>, TrUserData)
+                     end
+                 end;
+             _ -> B3
+         end,
+    B5 = case M of
+             #{move_cost := F5} ->
+                 begin
+                     TrF5 = id(F5, TrUserData),
+                     if TrF5 =:= 0 -> B4;
+                        true -> e_varint(TrF5, <<B4/binary, 40>>, TrUserData)
+                     end
+                 end;
+             _ -> B4
+         end,
+    case M of
+        #{version := F6} ->
+            begin
+                TrF6 = id(F6, TrUserData),
+                if TrF6 =:= 0 -> B5;
+                   true -> e_varint(TrF6, <<B5/binary, 48>>, TrUserData)
+                end
+            end;
+        _ -> B5
+    end.
+
+encode_msg_GetMapViewResponse(Msg, TrUserData) -> encode_msg_GetMapViewResponse(Msg, <<>>, TrUserData).
+
+
+encode_msg_GetMapViewResponse(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{world_id := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     if TrF1 =:= 0 -> Bin;
+                        true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    B2 = case M of
+             #{center_x := F2} ->
+                 begin
+                     TrF2 = id(F2, TrUserData),
+                     if TrF2 =:= 0 -> B1;
+                        true -> e_varint(TrF2, <<B1/binary, 16>>, TrUserData)
+                     end
+                 end;
+             _ -> B1
+         end,
+    B3 = case M of
+             #{center_y := F3} ->
+                 begin
+                     TrF3 = id(F3, TrUserData),
+                     if TrF3 =:= 0 -> B2;
+                        true -> e_varint(TrF3, <<B2/binary, 24>>, TrUserData)
+                     end
+                 end;
+             _ -> B2
+         end,
+    B4 = case M of
+             #{min_x := F4} ->
+                 begin
+                     TrF4 = id(F4, TrUserData),
+                     if TrF4 =:= 0 -> B3;
+                        true -> e_varint(TrF4, <<B3/binary, 32>>, TrUserData)
+                     end
+                 end;
+             _ -> B3
+         end,
+    B5 = case M of
+             #{min_y := F5} ->
+                 begin
+                     TrF5 = id(F5, TrUserData),
+                     if TrF5 =:= 0 -> B4;
+                        true -> e_varint(TrF5, <<B4/binary, 40>>, TrUserData)
+                     end
+                 end;
+             _ -> B4
+         end,
+    B6 = case M of
+             #{max_x := F6} ->
+                 begin
+                     TrF6 = id(F6, TrUserData),
+                     if TrF6 =:= 0 -> B5;
+                        true -> e_varint(TrF6, <<B5/binary, 48>>, TrUserData)
+                     end
+                 end;
+             _ -> B5
+         end,
+    B7 = case M of
+             #{max_y := F7} ->
+                 begin
+                     TrF7 = id(F7, TrUserData),
+                     if TrF7 =:= 0 -> B6;
+                        true -> e_varint(TrF7, <<B6/binary, 56>>, TrUserData)
+                     end
+                 end;
+             _ -> B6
+         end,
+    case M of
+        #{tiles := F8} ->
+            TrF8 = id(F8, TrUserData),
+            if TrF8 == [] -> B7;
+               true -> e_field_GetMapViewResponse_tiles(TrF8, B7, TrUserData)
+            end;
+        _ -> B7
+    end.
+
 encode_msg_TroopSnapshot(Msg, TrUserData) -> encode_msg_TroopSnapshot(Msg, <<>>, TrUserData).
 
 
@@ -803,6 +1027,17 @@ e_field_UpgradeCityBuildingResponse_resources([Elem | Rest], Bin, TrUserData) ->
     e_field_UpgradeCityBuildingResponse_resources(Rest, Bin3, TrUserData);
 e_field_UpgradeCityBuildingResponse_resources([], Bin, _TrUserData) -> Bin.
 
+e_mfield_GetMapViewResponse_tiles(Msg, Bin, TrUserData) ->
+    SubBin = encode_msg_TileSnapshot(Msg, <<>>, TrUserData),
+    Bin2 = e_varint(byte_size(SubBin), Bin),
+    <<Bin2/binary, SubBin/binary>>.
+
+e_field_GetMapViewResponse_tiles([Elem | Rest], Bin, TrUserData) ->
+    Bin2 = <<Bin/binary, 66>>,
+    Bin3 = e_mfield_GetMapViewResponse_tiles(id(Elem, TrUserData), Bin2, TrUserData),
+    e_field_GetMapViewResponse_tiles(Rest, Bin3, TrUserData);
+e_field_GetMapViewResponse_tiles([], Bin, _TrUserData) -> Bin.
+
 e_mfield_PlayerSnapshotResponse_resources(Msg, Bin, TrUserData) ->
     SubBin = encode_msg_ResourceSnapshot(Msg, <<>>, TrUserData),
     Bin2 = e_varint(byte_size(SubBin), Bin),
@@ -976,6 +1211,9 @@ decode_msg_2_doit('ResourceSnapshot', Bin, TrUserData) -> id(decode_msg_Resource
 decode_msg_2_doit('BuildingSnapshot', Bin, TrUserData) -> id(decode_msg_BuildingSnapshot(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('UpgradeCityBuildingRequest', Bin, TrUserData) -> id(decode_msg_UpgradeCityBuildingRequest(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('UpgradeCityBuildingResponse', Bin, TrUserData) -> id(decode_msg_UpgradeCityBuildingResponse(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('GetMapViewRequest', Bin, TrUserData) -> id(decode_msg_GetMapViewRequest(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('TileSnapshot', Bin, TrUserData) -> id(decode_msg_TileSnapshot(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('GetMapViewResponse', Bin, TrUserData) -> id(decode_msg_GetMapViewResponse(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('TroopSnapshot', Bin, TrUserData) -> id(decode_msg_TroopSnapshot(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('PlayerSnapshotResponse', Bin, TrUserData) -> id(decode_msg_PlayerSnapshotResponse(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('SessionReplaced', Bin, TrUserData) -> id(decode_msg_SessionReplaced(Bin, TrUserData), TrUserData).
@@ -1662,6 +1900,262 @@ skip_32_UpgradeCityBuildingResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2
 
 skip_64_UpgradeCityBuildingResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dfp_read_field_def_UpgradeCityBuildingResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData).
 
+decode_msg_GetMapViewRequest(Bin, TrUserData) -> dfp_read_field_def_GetMapViewRequest(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), TrUserData).
+
+dfp_read_field_def_GetMapViewRequest(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_GetMapViewRequest_world_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dfp_read_field_def_GetMapViewRequest(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_GetMapViewRequest_center_x(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dfp_read_field_def_GetMapViewRequest(<<24, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_GetMapViewRequest_center_y(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dfp_read_field_def_GetMapViewRequest(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_GetMapViewRequest_radius(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dfp_read_field_def_GetMapViewRequest(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, _) -> #{world_id => F@_1, center_x => F@_2, center_y => F@_3, radius => F@_4};
+dfp_read_field_def_GetMapViewRequest(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dg_read_field_def_GetMapViewRequest(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+dg_read_field_def_GetMapViewRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 32 - 7 -> dg_read_field_def_GetMapViewRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dg_read_field_def_GetMapViewRequest(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_GetMapViewRequest_world_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
+        16 -> d_field_GetMapViewRequest_center_x(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
+        24 -> d_field_GetMapViewRequest_center_y(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
+        32 -> d_field_GetMapViewRequest_radius(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_GetMapViewRequest(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
+                1 -> skip_64_GetMapViewRequest(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
+                2 -> skip_length_delimited_GetMapViewRequest(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
+                3 -> skip_group_GetMapViewRequest(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
+                5 -> skip_32_GetMapViewRequest(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData)
+            end
+    end;
+dg_read_field_def_GetMapViewRequest(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, _) -> #{world_id => F@_1, center_x => F@_2, center_y => F@_3, radius => F@_4}.
+
+d_field_GetMapViewRequest_world_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_GetMapViewRequest_world_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+d_field_GetMapViewRequest_world_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_GetMapViewRequest(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, TrUserData).
+
+d_field_GetMapViewRequest_center_x(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_GetMapViewRequest_center_x(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+d_field_GetMapViewRequest_center_x(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_GetMapViewRequest(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, TrUserData).
+
+d_field_GetMapViewRequest_center_y(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_GetMapViewRequest_center_y(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+d_field_GetMapViewRequest_center_y(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_GetMapViewRequest(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, TrUserData).
+
+d_field_GetMapViewRequest_radius(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_GetMapViewRequest_radius(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+d_field_GetMapViewRequest_radius(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_GetMapViewRequest(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, TrUserData).
+
+skip_varint_GetMapViewRequest(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> skip_varint_GetMapViewRequest(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+skip_varint_GetMapViewRequest(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dfp_read_field_def_GetMapViewRequest(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+skip_length_delimited_GetMapViewRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> skip_length_delimited_GetMapViewRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+skip_length_delimited_GetMapViewRequest(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_GetMapViewRequest(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+skip_group_GetMapViewRequest(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_GetMapViewRequest(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+skip_32_GetMapViewRequest(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dfp_read_field_def_GetMapViewRequest(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+skip_64_GetMapViewRequest(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dfp_read_field_def_GetMapViewRequest(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+decode_msg_TileSnapshot(Bin, TrUserData) -> dfp_read_field_def_TileSnapshot(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(false, TrUserData), id(0, TrUserData), id(0, TrUserData), TrUserData).
+
+dfp_read_field_def_TileSnapshot(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_TileSnapshot_x(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_TileSnapshot(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_TileSnapshot_y(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_TileSnapshot(<<26, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_TileSnapshot_terrain_type(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_TileSnapshot(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_TileSnapshot_passable(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_TileSnapshot(<<40, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_TileSnapshot_move_cost(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_TileSnapshot(<<48, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_TileSnapshot_version(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_TileSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _) -> #{x => F@_1, y => F@_2, terrain_type => F@_3, passable => F@_4, move_cost => F@_5, version => F@_6};
+dfp_read_field_def_TileSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dg_read_field_def_TileSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+dg_read_field_def_TileSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 32 - 7 -> dg_read_field_def_TileSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dg_read_field_def_TileSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_TileSnapshot_x(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        16 -> d_field_TileSnapshot_y(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        26 -> d_field_TileSnapshot_terrain_type(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        32 -> d_field_TileSnapshot_passable(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        40 -> d_field_TileSnapshot_move_cost(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        48 -> d_field_TileSnapshot_version(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_TileSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+                1 -> skip_64_TileSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+                2 -> skip_length_delimited_TileSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+                3 -> skip_group_TileSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+                5 -> skip_32_TileSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData)
+            end
+    end;
+dg_read_field_def_TileSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _) -> #{x => F@_1, y => F@_2, terrain_type => F@_3, passable => F@_4, move_cost => F@_5, version => F@_6}.
+
+d_field_TileSnapshot_x(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_TileSnapshot_x(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_TileSnapshot_x(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_TileSnapshot(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+d_field_TileSnapshot_y(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_TileSnapshot_y(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_TileSnapshot_y(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_TileSnapshot(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+d_field_TileSnapshot_terrain_type(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_TileSnapshot_terrain_type(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_TileSnapshot_terrain_type(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, F@_6, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_TileSnapshot(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, F@_6, TrUserData).
+
+d_field_TileSnapshot_passable(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_TileSnapshot_passable(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_TileSnapshot_passable(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, F@_6, TrUserData) ->
+    {NewFValue, RestF} = {id(X bsl N + Acc =/= 0, TrUserData), Rest},
+    dfp_read_field_def_TileSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, F@_6, TrUserData).
+
+d_field_TileSnapshot_move_cost(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_TileSnapshot_move_cost(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_TileSnapshot_move_cost(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, F@_6, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_TileSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, F@_6, TrUserData).
+
+d_field_TileSnapshot_version(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_TileSnapshot_version(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_TileSnapshot_version(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_TileSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, NewFValue, TrUserData).
+
+skip_varint_TileSnapshot(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> skip_varint_TileSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+skip_varint_TileSnapshot(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dfp_read_field_def_TileSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+skip_length_delimited_TileSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> skip_length_delimited_TileSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+skip_length_delimited_TileSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_TileSnapshot(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+skip_group_TileSnapshot(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_TileSnapshot(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+skip_32_TileSnapshot(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dfp_read_field_def_TileSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+skip_64_TileSnapshot(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dfp_read_field_def_TileSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+decode_msg_GetMapViewResponse(Bin, TrUserData) ->
+    dfp_read_field_def_GetMapViewResponse(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id([], TrUserData), TrUserData).
+
+dfp_read_field_def_GetMapViewResponse(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_GetMapViewResponse_world_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_GetMapViewResponse(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_GetMapViewResponse_center_x(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_GetMapViewResponse(<<24, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_GetMapViewResponse_center_y(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_GetMapViewResponse(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_GetMapViewResponse_min_x(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_GetMapViewResponse(<<40, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_GetMapViewResponse_min_y(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_GetMapViewResponse(<<48, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_GetMapViewResponse_max_x(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_GetMapViewResponse(<<56, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_GetMapViewResponse_max_y(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_GetMapViewResponse(<<66, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_GetMapViewResponse_tiles(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_GetMapViewResponse(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, R1, TrUserData) ->
+    S1 = #{world_id => F@_1, center_x => F@_2, center_y => F@_3, min_x => F@_4, min_y => F@_5, max_x => F@_6, max_y => F@_7},
+    if R1 == '$undef' -> S1;
+       true -> S1#{tiles => lists_reverse(R1, TrUserData)}
+    end;
+dfp_read_field_def_GetMapViewResponse(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> dg_read_field_def_GetMapViewResponse(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
+
+dg_read_field_def_GetMapViewResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 32 - 7 ->
+    dg_read_field_def_GetMapViewResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dg_read_field_def_GetMapViewResponse(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_GetMapViewResponse_world_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        16 -> d_field_GetMapViewResponse_center_x(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        24 -> d_field_GetMapViewResponse_center_y(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        32 -> d_field_GetMapViewResponse_min_x(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        40 -> d_field_GetMapViewResponse_min_y(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        48 -> d_field_GetMapViewResponse_max_x(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        56 -> d_field_GetMapViewResponse_max_y(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        66 -> d_field_GetMapViewResponse_tiles(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_GetMapViewResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+                1 -> skip_64_GetMapViewResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+                2 -> skip_length_delimited_GetMapViewResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+                3 -> skip_group_GetMapViewResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+                5 -> skip_32_GetMapViewResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData)
+            end
+    end;
+dg_read_field_def_GetMapViewResponse(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, R1, TrUserData) ->
+    S1 = #{world_id => F@_1, center_x => F@_2, center_y => F@_3, min_x => F@_4, min_y => F@_5, max_x => F@_6, max_y => F@_7},
+    if R1 == '$undef' -> S1;
+       true -> S1#{tiles => lists_reverse(R1, TrUserData)}
+    end.
+
+d_field_GetMapViewResponse_world_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_GetMapViewResponse_world_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_GetMapViewResponse_world_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_GetMapViewResponse(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
+
+d_field_GetMapViewResponse_center_x(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_GetMapViewResponse_center_x(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_GetMapViewResponse_center_x(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_GetMapViewResponse(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
+
+d_field_GetMapViewResponse_center_y(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_GetMapViewResponse_center_y(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_GetMapViewResponse_center_y(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_GetMapViewResponse(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
+
+d_field_GetMapViewResponse_min_x(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_GetMapViewResponse_min_x(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_GetMapViewResponse_min_x(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_GetMapViewResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, F@_6, F@_7, F@_8, TrUserData).
+
+d_field_GetMapViewResponse_min_y(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_GetMapViewResponse_min_y(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_GetMapViewResponse_min_y(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, F@_6, F@_7, F@_8, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_GetMapViewResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, F@_6, F@_7, F@_8, TrUserData).
+
+d_field_GetMapViewResponse_max_x(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_GetMapViewResponse_max_x(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_GetMapViewResponse_max_x(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, _, F@_7, F@_8, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_GetMapViewResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, NewFValue, F@_7, F@_8, TrUserData).
+
+d_field_GetMapViewResponse_max_y(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_GetMapViewResponse_max_y(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_GetMapViewResponse_max_y(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _, F@_8, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_GetMapViewResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, NewFValue, F@_8, TrUserData).
+
+d_field_GetMapViewResponse_tiles(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_GetMapViewResponse_tiles(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_GetMapViewResponse_tiles(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, Prev, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bs:Len/binary, Rest2/binary>> = Rest, {id(decode_msg_TileSnapshot(Bs, TrUserData), TrUserData), Rest2} end,
+    dfp_read_field_def_GetMapViewResponse(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, cons(NewFValue, Prev, TrUserData), TrUserData).
+
+skip_varint_GetMapViewResponse(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> skip_varint_GetMapViewResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+skip_varint_GetMapViewResponse(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> dfp_read_field_def_GetMapViewResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
+
+skip_length_delimited_GetMapViewResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    skip_length_delimited_GetMapViewResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+skip_length_delimited_GetMapViewResponse(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_GetMapViewResponse(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
+
+skip_group_GetMapViewResponse(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_GetMapViewResponse(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
+
+skip_32_GetMapViewResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> dfp_read_field_def_GetMapViewResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
+
+skip_64_GetMapViewResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> dfp_read_field_def_GetMapViewResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
+
 decode_msg_TroopSnapshot(Bin, TrUserData) -> dfp_read_field_def_TroopSnapshot(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(0, TrUserData), TrUserData).
 
 dfp_read_field_def_TroopSnapshot(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_TroopSnapshot_troop_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
@@ -2051,6 +2545,9 @@ merge_msgs(Prev, New, MsgName, Opts) ->
         'BuildingSnapshot' -> merge_msg_BuildingSnapshot(Prev, New, TrUserData);
         'UpgradeCityBuildingRequest' -> merge_msg_UpgradeCityBuildingRequest(Prev, New, TrUserData);
         'UpgradeCityBuildingResponse' -> merge_msg_UpgradeCityBuildingResponse(Prev, New, TrUserData);
+        'GetMapViewRequest' -> merge_msg_GetMapViewRequest(Prev, New, TrUserData);
+        'TileSnapshot' -> merge_msg_TileSnapshot(Prev, New, TrUserData);
+        'GetMapViewResponse' -> merge_msg_GetMapViewResponse(Prev, New, TrUserData);
         'TroopSnapshot' -> merge_msg_TroopSnapshot(Prev, New, TrUserData);
         'PlayerSnapshotResponse' -> merge_msg_PlayerSnapshotResponse(Prev, New, TrUserData);
         'SessionReplaced' -> merge_msg_SessionReplaced(Prev, New, TrUserData)
@@ -2271,6 +2768,109 @@ merge_msg_UpgradeCityBuildingResponse(PMsg, NMsg, TrUserData) ->
         {_, _} -> S2
     end.
 
+-compile({nowarn_unused_function,merge_msg_GetMapViewRequest/3}).
+merge_msg_GetMapViewRequest(PMsg, NMsg, _) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{world_id := NFworld_id}} -> S1#{world_id => NFworld_id};
+             {#{world_id := PFworld_id}, _} -> S1#{world_id => PFworld_id};
+             _ -> S1
+         end,
+    S3 = case {PMsg, NMsg} of
+             {_, #{center_x := NFcenter_x}} -> S2#{center_x => NFcenter_x};
+             {#{center_x := PFcenter_x}, _} -> S2#{center_x => PFcenter_x};
+             _ -> S2
+         end,
+    S4 = case {PMsg, NMsg} of
+             {_, #{center_y := NFcenter_y}} -> S3#{center_y => NFcenter_y};
+             {#{center_y := PFcenter_y}, _} -> S3#{center_y => PFcenter_y};
+             _ -> S3
+         end,
+    case {PMsg, NMsg} of
+        {_, #{radius := NFradius}} -> S4#{radius => NFradius};
+        {#{radius := PFradius}, _} -> S4#{radius => PFradius};
+        _ -> S4
+    end.
+
+-compile({nowarn_unused_function,merge_msg_TileSnapshot/3}).
+merge_msg_TileSnapshot(PMsg, NMsg, _) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{x := NFx}} -> S1#{x => NFx};
+             {#{x := PFx}, _} -> S1#{x => PFx};
+             _ -> S1
+         end,
+    S3 = case {PMsg, NMsg} of
+             {_, #{y := NFy}} -> S2#{y => NFy};
+             {#{y := PFy}, _} -> S2#{y => PFy};
+             _ -> S2
+         end,
+    S4 = case {PMsg, NMsg} of
+             {_, #{terrain_type := NFterrain_type}} -> S3#{terrain_type => NFterrain_type};
+             {#{terrain_type := PFterrain_type}, _} -> S3#{terrain_type => PFterrain_type};
+             _ -> S3
+         end,
+    S5 = case {PMsg, NMsg} of
+             {_, #{passable := NFpassable}} -> S4#{passable => NFpassable};
+             {#{passable := PFpassable}, _} -> S4#{passable => PFpassable};
+             _ -> S4
+         end,
+    S6 = case {PMsg, NMsg} of
+             {_, #{move_cost := NFmove_cost}} -> S5#{move_cost => NFmove_cost};
+             {#{move_cost := PFmove_cost}, _} -> S5#{move_cost => PFmove_cost};
+             _ -> S5
+         end,
+    case {PMsg, NMsg} of
+        {_, #{version := NFversion}} -> S6#{version => NFversion};
+        {#{version := PFversion}, _} -> S6#{version => PFversion};
+        _ -> S6
+    end.
+
+-compile({nowarn_unused_function,merge_msg_GetMapViewResponse/3}).
+merge_msg_GetMapViewResponse(PMsg, NMsg, TrUserData) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{world_id := NFworld_id}} -> S1#{world_id => NFworld_id};
+             {#{world_id := PFworld_id}, _} -> S1#{world_id => PFworld_id};
+             _ -> S1
+         end,
+    S3 = case {PMsg, NMsg} of
+             {_, #{center_x := NFcenter_x}} -> S2#{center_x => NFcenter_x};
+             {#{center_x := PFcenter_x}, _} -> S2#{center_x => PFcenter_x};
+             _ -> S2
+         end,
+    S4 = case {PMsg, NMsg} of
+             {_, #{center_y := NFcenter_y}} -> S3#{center_y => NFcenter_y};
+             {#{center_y := PFcenter_y}, _} -> S3#{center_y => PFcenter_y};
+             _ -> S3
+         end,
+    S5 = case {PMsg, NMsg} of
+             {_, #{min_x := NFmin_x}} -> S4#{min_x => NFmin_x};
+             {#{min_x := PFmin_x}, _} -> S4#{min_x => PFmin_x};
+             _ -> S4
+         end,
+    S6 = case {PMsg, NMsg} of
+             {_, #{min_y := NFmin_y}} -> S5#{min_y => NFmin_y};
+             {#{min_y := PFmin_y}, _} -> S5#{min_y => PFmin_y};
+             _ -> S5
+         end,
+    S7 = case {PMsg, NMsg} of
+             {_, #{max_x := NFmax_x}} -> S6#{max_x => NFmax_x};
+             {#{max_x := PFmax_x}, _} -> S6#{max_x => PFmax_x};
+             _ -> S6
+         end,
+    S8 = case {PMsg, NMsg} of
+             {_, #{max_y := NFmax_y}} -> S7#{max_y => NFmax_y};
+             {#{max_y := PFmax_y}, _} -> S7#{max_y => PFmax_y};
+             _ -> S7
+         end,
+    case {PMsg, NMsg} of
+        {#{tiles := PFtiles}, #{tiles := NFtiles}} -> S8#{tiles => 'erlang_++'(PFtiles, NFtiles, TrUserData)};
+        {_, #{tiles := NFtiles}} -> S8#{tiles => NFtiles};
+        {#{tiles := PFtiles}, _} -> S8#{tiles => PFtiles};
+        {_, _} -> S8
+    end.
+
 -compile({nowarn_unused_function,merge_msg_TroopSnapshot/3}).
 merge_msg_TroopSnapshot(PMsg, NMsg, _) ->
     S1 = #{},
@@ -2398,6 +2998,9 @@ verify_msg(Msg, MsgName, Opts) ->
         'BuildingSnapshot' -> v_msg_BuildingSnapshot(Msg, [MsgName], TrUserData);
         'UpgradeCityBuildingRequest' -> v_msg_UpgradeCityBuildingRequest(Msg, [MsgName], TrUserData);
         'UpgradeCityBuildingResponse' -> v_msg_UpgradeCityBuildingResponse(Msg, [MsgName], TrUserData);
+        'GetMapViewRequest' -> v_msg_GetMapViewRequest(Msg, [MsgName], TrUserData);
+        'TileSnapshot' -> v_msg_TileSnapshot(Msg, [MsgName], TrUserData);
+        'GetMapViewResponse' -> v_msg_GetMapViewResponse(Msg, [MsgName], TrUserData);
         'TroopSnapshot' -> v_msg_TroopSnapshot(Msg, [MsgName], TrUserData);
         'PlayerSnapshotResponse' -> v_msg_PlayerSnapshotResponse(Msg, [MsgName], TrUserData);
         'SessionReplaced' -> v_msg_SessionReplaced(Msg, [MsgName], TrUserData);
@@ -2696,6 +3299,135 @@ v_msg_UpgradeCityBuildingResponse(#{} = M, Path, TrUserData) ->
 v_msg_UpgradeCityBuildingResponse(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'UpgradeCityBuildingResponse'}, M, Path);
 v_msg_UpgradeCityBuildingResponse(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'UpgradeCityBuildingResponse'}, X, Path).
 
+-compile({nowarn_unused_function,v_msg_GetMapViewRequest/3}).
+-dialyzer({nowarn_function,v_msg_GetMapViewRequest/3}).
+v_msg_GetMapViewRequest(#{} = M, Path, TrUserData) ->
+    case M of
+        #{world_id := F1} -> v_type_uint64(F1, [world_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{center_x := F2} -> v_type_uint32(F2, [center_x | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{center_y := F3} -> v_type_uint32(F3, [center_y | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{radius := F4} -> v_type_uint32(F4, [radius | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (world_id) -> ok;
+                      (center_x) -> ok;
+                      (center_y) -> ok;
+                      (radius) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_GetMapViewRequest(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'GetMapViewRequest'}, M, Path);
+v_msg_GetMapViewRequest(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'GetMapViewRequest'}, X, Path).
+
+-compile({nowarn_unused_function,v_submsg_TileSnapshot/3}).
+-dialyzer({nowarn_function,v_submsg_TileSnapshot/3}).
+v_submsg_TileSnapshot(Msg, Path, TrUserData) -> v_msg_TileSnapshot(Msg, Path, TrUserData).
+
+-compile({nowarn_unused_function,v_msg_TileSnapshot/3}).
+-dialyzer({nowarn_function,v_msg_TileSnapshot/3}).
+v_msg_TileSnapshot(#{} = M, Path, TrUserData) ->
+    case M of
+        #{x := F1} -> v_type_uint32(F1, [x | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{y := F2} -> v_type_uint32(F2, [y | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{terrain_type := F3} -> v_type_string(F3, [terrain_type | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{passable := F4} -> v_type_bool(F4, [passable | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{move_cost := F5} -> v_type_uint32(F5, [move_cost | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{version := F6} -> v_type_uint64(F6, [version | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (x) -> ok;
+                      (y) -> ok;
+                      (terrain_type) -> ok;
+                      (passable) -> ok;
+                      (move_cost) -> ok;
+                      (version) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_TileSnapshot(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'TileSnapshot'}, M, Path);
+v_msg_TileSnapshot(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'TileSnapshot'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_GetMapViewResponse/3}).
+-dialyzer({nowarn_function,v_msg_GetMapViewResponse/3}).
+v_msg_GetMapViewResponse(#{} = M, Path, TrUserData) ->
+    case M of
+        #{world_id := F1} -> v_type_uint64(F1, [world_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{center_x := F2} -> v_type_uint32(F2, [center_x | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{center_y := F3} -> v_type_uint32(F3, [center_y | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{min_x := F4} -> v_type_uint32(F4, [min_x | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{min_y := F5} -> v_type_uint32(F5, [min_y | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{max_x := F6} -> v_type_uint32(F6, [max_x | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{max_y := F7} -> v_type_uint32(F7, [max_y | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{tiles := F8} ->
+            if is_list(F8) ->
+                   _ = [v_submsg_TileSnapshot(Elem, [tiles | Path], TrUserData) || Elem <- F8],
+                   ok;
+               true -> mk_type_error({invalid_list_of, {msg, 'TileSnapshot'}}, F8, [tiles | Path])
+            end;
+        _ -> ok
+    end,
+    lists:foreach(fun (world_id) -> ok;
+                      (center_x) -> ok;
+                      (center_y) -> ok;
+                      (min_x) -> ok;
+                      (min_y) -> ok;
+                      (max_x) -> ok;
+                      (max_y) -> ok;
+                      (tiles) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_GetMapViewResponse(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'GetMapViewResponse'}, M, Path);
+v_msg_GetMapViewResponse(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'GetMapViewResponse'}, X, Path).
+
 -compile({nowarn_unused_function,v_submsg_TroopSnapshot/3}).
 -dialyzer({nowarn_function,v_submsg_TroopSnapshot/3}).
 v_submsg_TroopSnapshot(Msg, Path, TrUserData) -> v_msg_TroopSnapshot(Msg, Path, TrUserData).
@@ -2952,6 +3684,27 @@ get_msg_defs() ->
      {{msg, 'UpgradeCityBuildingRequest'}, [#{name => building_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}]},
      {{msg, 'UpgradeCityBuildingResponse'},
       [#{name => building, fnum => 1, rnum => 2, type => {msg, 'BuildingSnapshot'}, occurrence => optional, opts => []}, #{name => resources, fnum => 2, rnum => 3, type => {msg, 'ResourceSnapshot'}, occurrence => repeated, opts => []}]},
+     {{msg, 'GetMapViewRequest'},
+      [#{name => world_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+       #{name => center_x, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+       #{name => center_y, fnum => 3, rnum => 4, type => uint32, occurrence => optional, opts => []},
+       #{name => radius, fnum => 4, rnum => 5, type => uint32, occurrence => optional, opts => []}]},
+     {{msg, 'TileSnapshot'},
+      [#{name => x, fnum => 1, rnum => 2, type => uint32, occurrence => optional, opts => []},
+       #{name => y, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+       #{name => terrain_type, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
+       #{name => passable, fnum => 4, rnum => 5, type => bool, occurrence => optional, opts => []},
+       #{name => move_cost, fnum => 5, rnum => 6, type => uint32, occurrence => optional, opts => []},
+       #{name => version, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []}]},
+     {{msg, 'GetMapViewResponse'},
+      [#{name => world_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+       #{name => center_x, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+       #{name => center_y, fnum => 3, rnum => 4, type => uint32, occurrence => optional, opts => []},
+       #{name => min_x, fnum => 4, rnum => 5, type => uint32, occurrence => optional, opts => []},
+       #{name => min_y, fnum => 5, rnum => 6, type => uint32, occurrence => optional, opts => []},
+       #{name => max_x, fnum => 6, rnum => 7, type => uint32, occurrence => optional, opts => []},
+       #{name => max_y, fnum => 7, rnum => 8, type => uint32, occurrence => optional, opts => []},
+       #{name => tiles, fnum => 8, rnum => 9, type => {msg, 'TileSnapshot'}, occurrence => repeated, opts => []}]},
      {{msg, 'TroopSnapshot'},
       [#{name => troop_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
        #{name => troop_no, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
@@ -2987,6 +3740,9 @@ get_msg_names() ->
      'BuildingSnapshot',
      'UpgradeCityBuildingRequest',
      'UpgradeCityBuildingResponse',
+     'GetMapViewRequest',
+     'TileSnapshot',
+     'GetMapViewResponse',
      'TroopSnapshot',
      'PlayerSnapshotResponse',
      'SessionReplaced'].
@@ -3007,6 +3763,9 @@ get_msg_or_group_names() ->
      'BuildingSnapshot',
      'UpgradeCityBuildingRequest',
      'UpgradeCityBuildingResponse',
+     'GetMapViewRequest',
+     'TileSnapshot',
+     'GetMapViewResponse',
      'TroopSnapshot',
      'PlayerSnapshotResponse',
      'SessionReplaced'].
@@ -3063,6 +3822,27 @@ find_msg_def('BuildingSnapshot') ->
 find_msg_def('UpgradeCityBuildingRequest') -> [#{name => building_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}];
 find_msg_def('UpgradeCityBuildingResponse') ->
     [#{name => building, fnum => 1, rnum => 2, type => {msg, 'BuildingSnapshot'}, occurrence => optional, opts => []}, #{name => resources, fnum => 2, rnum => 3, type => {msg, 'ResourceSnapshot'}, occurrence => repeated, opts => []}];
+find_msg_def('GetMapViewRequest') ->
+    [#{name => world_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+     #{name => center_x, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+     #{name => center_y, fnum => 3, rnum => 4, type => uint32, occurrence => optional, opts => []},
+     #{name => radius, fnum => 4, rnum => 5, type => uint32, occurrence => optional, opts => []}];
+find_msg_def('TileSnapshot') ->
+    [#{name => x, fnum => 1, rnum => 2, type => uint32, occurrence => optional, opts => []},
+     #{name => y, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+     #{name => terrain_type, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
+     #{name => passable, fnum => 4, rnum => 5, type => bool, occurrence => optional, opts => []},
+     #{name => move_cost, fnum => 5, rnum => 6, type => uint32, occurrence => optional, opts => []},
+     #{name => version, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []}];
+find_msg_def('GetMapViewResponse') ->
+    [#{name => world_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+     #{name => center_x, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+     #{name => center_y, fnum => 3, rnum => 4, type => uint32, occurrence => optional, opts => []},
+     #{name => min_x, fnum => 4, rnum => 5, type => uint32, occurrence => optional, opts => []},
+     #{name => min_y, fnum => 5, rnum => 6, type => uint32, occurrence => optional, opts => []},
+     #{name => max_x, fnum => 6, rnum => 7, type => uint32, occurrence => optional, opts => []},
+     #{name => max_y, fnum => 7, rnum => 8, type => uint32, occurrence => optional, opts => []},
+     #{name => tiles, fnum => 8, rnum => 9, type => {msg, 'TileSnapshot'}, occurrence => repeated, opts => []}];
 find_msg_def('TroopSnapshot') ->
     [#{name => troop_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
      #{name => troop_no, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
@@ -3153,6 +3933,9 @@ fqbin_to_msg_name(<<"slg.protocol.v1.ResourceSnapshot">>) -> 'ResourceSnapshot';
 fqbin_to_msg_name(<<"slg.protocol.v1.BuildingSnapshot">>) -> 'BuildingSnapshot';
 fqbin_to_msg_name(<<"slg.protocol.v1.UpgradeCityBuildingRequest">>) -> 'UpgradeCityBuildingRequest';
 fqbin_to_msg_name(<<"slg.protocol.v1.UpgradeCityBuildingResponse">>) -> 'UpgradeCityBuildingResponse';
+fqbin_to_msg_name(<<"slg.protocol.v1.GetMapViewRequest">>) -> 'GetMapViewRequest';
+fqbin_to_msg_name(<<"slg.protocol.v1.TileSnapshot">>) -> 'TileSnapshot';
+fqbin_to_msg_name(<<"slg.protocol.v1.GetMapViewResponse">>) -> 'GetMapViewResponse';
 fqbin_to_msg_name(<<"slg.protocol.v1.TroopSnapshot">>) -> 'TroopSnapshot';
 fqbin_to_msg_name(<<"slg.protocol.v1.PlayerSnapshotResponse">>) -> 'PlayerSnapshotResponse';
 fqbin_to_msg_name(<<"slg.protocol.v1.SessionReplaced">>) -> 'SessionReplaced';
@@ -3170,6 +3953,9 @@ msg_name_to_fqbin('ResourceSnapshot') -> <<"slg.protocol.v1.ResourceSnapshot">>;
 msg_name_to_fqbin('BuildingSnapshot') -> <<"slg.protocol.v1.BuildingSnapshot">>;
 msg_name_to_fqbin('UpgradeCityBuildingRequest') -> <<"slg.protocol.v1.UpgradeCityBuildingRequest">>;
 msg_name_to_fqbin('UpgradeCityBuildingResponse') -> <<"slg.protocol.v1.UpgradeCityBuildingResponse">>;
+msg_name_to_fqbin('GetMapViewRequest') -> <<"slg.protocol.v1.GetMapViewRequest">>;
+msg_name_to_fqbin('TileSnapshot') -> <<"slg.protocol.v1.TileSnapshot">>;
+msg_name_to_fqbin('GetMapViewResponse') -> <<"slg.protocol.v1.GetMapViewResponse">>;
 msg_name_to_fqbin('TroopSnapshot') -> <<"slg.protocol.v1.TroopSnapshot">>;
 msg_name_to_fqbin('PlayerSnapshotResponse') -> <<"slg.protocol.v1.PlayerSnapshotResponse">>;
 msg_name_to_fqbin('SessionReplaced') -> <<"slg.protocol.v1.SessionReplaced">>;
@@ -3215,12 +4001,15 @@ get_msg_containment("slg_protocol_v1") ->
     ['BuildingSnapshot',
      'Envelope',
      'ErrorResponse',
+     'GetMapViewRequest',
+     'GetMapViewResponse',
      'GetPlayerSnapshotRequest',
      'PingRequest',
      'PlayerSnapshotResponse',
      'PongResponse',
      'ResourceSnapshot',
      'SessionReplaced',
+     'TileSnapshot',
      'TroopSnapshot',
      'UpgradeCityBuildingRequest',
      'UpgradeCityBuildingResponse',
@@ -3256,6 +4045,9 @@ get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.ResourceSnapshot">>) -> "slg_p
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.BuildingSnapshot">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.UpgradeCityBuildingRequest">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.UpgradeCityBuildingResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMapViewRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TileSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMapViewResponse">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TroopSnapshot">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PlayerSnapshotResponse">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.SessionReplaced">>) -> "slg_protocol_v1";

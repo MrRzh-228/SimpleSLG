@@ -8,10 +8,11 @@
 
 -define(CLOSE_POLICY, 1008).
 -define(CLOSE_UNSUPPORTED, 1003).
+-define(CLOSE_INTERNAL, 1011).
 
 init(Req, _Options) ->
     State = #{authenticated => false, account_id => 0, player_id => 0,
-        auth_timer => undefined, metrics_counted => false},
+        auth_timer => undefined, metrics_counted => false, pending_world_views => #{}},
     %% 帧大小与协议层保持 64 KiB 上限，文本帧一律拒绝，避免双协议解析面。
     WsOptions = #{idle_timeout => slg_gateway_config:websocket_idle_timeout_ms(),
         max_frame_size => 65536, validate_utf8 => true},
@@ -36,8 +37,21 @@ websocket_info(auth_timeout, State = #{authenticated := false}) ->
     {[{close, ?CLOSE_POLICY, <<"authentication timeout">>}], State};
 websocket_info(auth_timeout, State) -> {[], State};
 websocket_info({slg_session_replaced, PlayerId}, State = #{player_id := PlayerId}) ->
-    Event = push(session_replaced, PlayerId, #{player_id => PlayerId}),
-    {[{binary, Event}, {close, ?CLOSE_POLICY, <<"session replaced">>}], State};
+    case response(session_replaced,
+            #{correlation_id => generated_correlation_id(), command_id => <<>>},
+            PlayerId, #{player_id => PlayerId}) of
+        {ok, Event} ->
+            {[{binary, Event}, {close, ?CLOSE_POLICY, <<"session replaced">>}], State};
+        {error, _} -> protocol_encoding_close(State)
+    end;
+websocket_info({world_view_result, RequestId, Result}, State) ->
+    Pending = maps:get(pending_world_views, State, #{}),
+    case maps:take(RequestId, Pending) of
+        {Envelope, Rest} ->
+            ResultState = State#{pending_world_views => Rest},
+            world_view_response(Result, Envelope, ResultState);
+        error -> {[], State}
+    end;
 websocket_info(_Info, State) -> {[], State}.
 
 terminate(_Reason, _Req, State) ->
@@ -86,8 +100,11 @@ verify_token(Token, Envelope, State) ->
 auth_failure(Code, Retryable, Envelope, State) ->
     Payload = #{authenticated => false, account_id => 0,
         player_id => 0, error_code => atom_to_binary(Code), retryable => Retryable},
-    Response = response(ws_auth_response, Envelope, 0, Payload),
-    {[{binary, Response}, {close, ?CLOSE_POLICY, <<"authentication failed">>}], State}.
+    case response(ws_auth_response, Envelope, 0, Payload) of
+        {ok, Response} ->
+            {[{binary, Response}, {close, ?CLOSE_POLICY, <<"authentication failed">>}], State};
+        {error, _} -> protocol_encoding_close(State)
+    end.
 
 -spec handle_authenticated(binary(), map()) -> {cowboy_websocket:commands(), map()}.
 handle_authenticated(Binary, State = #{player_id := PlayerId}) ->
@@ -97,8 +114,7 @@ handle_authenticated(Binary, State = #{player_id := PlayerId}) ->
                 {ok, Ping} ->
                     Pong = #{client_time_ms => maps:get(client_time_ms, Ping, 0),
                         server_time_ms => erlang:system_time(millisecond)},
-                    Response = response(pong_response, Envelope, PlayerId, Pong),
-                    {[{binary, Response}], State};
+                    reply(pong_response, Envelope, PlayerId, Pong, State);
                 {error, _} -> protocol_error(invalid_ping_payload, Envelope, State)
             end;
         {ok, Envelope = #{message_type := <<"player.snapshot.request.v1">>,
@@ -108,9 +124,8 @@ handle_authenticated(Binary, State = #{player_id := PlayerId}) ->
                 {ok, _Request} ->
                     case slg_gateway_player_client:snapshot(PlayerId) of
                         {ok, Snapshot} ->
-                            Response = response(player_snapshot_response, Envelope,
-                                PlayerId, Snapshot),
-                            {[{binary, Response}], State};
+                            reply(player_snapshot_response, Envelope, PlayerId,
+                                Snapshot, State);
                         {error, Error} -> protocol_error(maps:get(code, Error,
                             player_snapshot_failed), maps:get(retryable, Error, false),
                             Envelope, State)
@@ -128,9 +143,8 @@ handle_authenticated(Binary, State = #{player_id := PlayerId}) ->
                         building_id => BuildingId},
                     case slg_gateway_player_client:upgrade_building(PlayerId, Command) of
                         {ok, Result} ->
-                            Response = response(upgrade_city_building_response, Envelope,
-                                PlayerId, Result),
-                            {[{binary, Response}], State};
+                            reply(upgrade_city_building_response, Envelope, PlayerId,
+                                Result, State);
                         {error, Error} -> protocol_error(maps:get(code, Error,
                             building_upgrade_failed), maps:get(retryable, Error, false),
                             Envelope, State)
@@ -138,9 +152,46 @@ handle_authenticated(Binary, State = #{player_id := PlayerId}) ->
                 false -> protocol_error(invalid_command_id, Envelope, State);
                 {error, _} -> protocol_error(invalid_building_upgrade_payload, Envelope, State)
             end;
+        {ok, Envelope = #{message_type := <<"map.view.request.v1">>,
+                command_id := CommandId, payload := Payload}} ->
+            case valid_command_id(CommandId) andalso
+                    slg_protocol_api:decode_payload(get_map_view_request, Payload) of
+                {ok, #{world_id := WorldId, center_x := CenterX,
+                        center_y := CenterY, radius := Radius}} when WorldId > 0 ->
+                    enqueue_world_view(CommandId, Envelope,
+                        [WorldId, CenterX, CenterY, Radius], State);
+                false -> protocol_error(invalid_command_id, Envelope, State);
+                {error, _} -> protocol_error(invalid_map_view_payload, Envelope, State)
+            end;
         {ok, Envelope} -> protocol_error(unknown_message_type, Envelope, State);
         {error, _} -> {[{close, ?CLOSE_POLICY, <<"invalid protobuf envelope">>}], State}
     end.
+
+-spec enqueue_world_view(binary(), map(), [term()], map()) ->
+    {cowboy_websocket:commands(), map()}.
+enqueue_world_view(RequestId, Envelope, Args, State) ->
+    Pending = maps:get(pending_world_views, State, #{}),
+    case maps:is_key(RequestId, Pending) of
+        true -> protocol_error(map_view_in_flight, true, Envelope, State);
+        false ->
+            %% Cowboy callback 只做有界本地 admission；远端 erpc/failover 在受监督
+            %% temporary worker 中执行，command_id 作为跨异步边界的稳定关联 ID。
+            case slg_gateway_world_dispatcher:request(self(), RequestId, Args) of
+                ok -> {[], State#{pending_world_views => Pending#{RequestId => Envelope}}};
+                {error, busy} -> protocol_error(world_service_busy, true, Envelope, State);
+                {error, unavailable} ->
+                    protocol_error(world_service_unavailable, true, Envelope, State)
+            end
+    end.
+
+-spec world_view_response(term(), map(), map()) -> {cowboy_websocket:commands(), map()}.
+world_view_response({ok, View}, Envelope, State = #{player_id := PlayerId}) ->
+    reply(get_map_view_response, Envelope, PlayerId, map_view_payload(View), State);
+world_view_response({error, Error}, Envelope, State) when is_map(Error) ->
+    protocol_error(maps:get(code, Error, map_view_failed),
+        maps:get(retryable, Error, false), Envelope, State);
+world_view_response(_Unexpected, Envelope, State) ->
+    protocol_error(map_view_failed, true, Envelope, State).
 
 -spec protocol_error(atom(), map(), map()) -> {cowboy_websocket:commands(), map()}.
 protocol_error(Code, Envelope, State) ->
@@ -150,21 +201,37 @@ protocol_error(Code, Envelope, State) ->
     {cowboy_websocket:commands(), map()}.
 protocol_error(Code, Retryable, Envelope, State = #{player_id := PlayerId}) ->
     Payload = #{error_code => atom_to_binary(Code), retryable => Retryable},
-    Response = response(error_response, Envelope, PlayerId, Payload),
-    {[{binary, Response}], State}.
+    case response(error_response, Envelope, PlayerId, Payload) of
+        {ok, Response} -> {[{binary, Response}], State};
+        {error, _} -> protocol_encoding_close(State)
+    end.
 
--spec response(atom(), map(), non_neg_integer(), map()) -> binary().
+-spec reply(atom(), map(), non_neg_integer(), map(), map()) ->
+    {cowboy_websocket:commands(), map()}.
+reply(Type, RequestEnvelope, ActorId, PayloadMap, State) ->
+    case response(Type, RequestEnvelope, ActorId, PayloadMap) of
+        {ok, Binary} -> {[{binary, Binary}], State};
+        {error, _} ->
+            %% 领域成功但 wire payload 超限/无效时，连接仍返回可关联的稳定协议错误；
+            %% 不能让 Cowboy connection process 因 badmatch 崩溃而丢失失败语义。
+            protocol_error(response_encoding_failed, false, RequestEnvelope, State)
+    end.
+
+-spec response(atom(), map(), non_neg_integer(), map()) ->
+    {ok, binary()} | {error, map()}.
 response(Type, RequestEnvelope, ActorId, PayloadMap) ->
-    {ok, Payload} = slg_protocol_api:encode_payload(Type, PayloadMap),
-    %% 原样回传 correlation_id/command_id，客户端才能把异步响应关联到原命令。
-    Envelope = #{message_type => slg_protocol_api:message_type(Type),
-        correlation_id => maps:get(correlation_id, RequestEnvelope, <<>>),
-        command_id => maps:get(command_id, RequestEnvelope, <<>>),
-        actor_id => ActorId,
-        payload => Payload,
-        sent_at_ms => erlang:system_time(millisecond)},
-    {ok, Binary} = slg_protocol_api:encode_envelope(Envelope),
-    Binary.
+    case slg_protocol_api:encode_payload(Type, PayloadMap) of
+        {ok, Payload} ->
+            %% 原样回传 correlation_id/command_id，客户端才能把异步响应关联到原命令。
+            Envelope = #{message_type => slg_protocol_api:message_type(Type),
+                correlation_id => maps:get(correlation_id, RequestEnvelope, <<>>),
+                command_id => maps:get(command_id, RequestEnvelope, <<>>),
+                actor_id => ActorId,
+                payload => Payload,
+                sent_at_ms => erlang:system_time(millisecond)},
+            slg_protocol_api:encode_envelope(Envelope);
+        {error, Error} -> {error, Error}
+    end.
 
 -spec attach_player(pos_integer(), map(), map()) -> {cowboy_websocket:commands(), map()}.
 attach_player(AccountId, Envelope, State) ->
@@ -175,23 +242,24 @@ attach_player(AccountId, Envelope, State) ->
             ok = slg_gateway_session_metrics:authenticated(self()),
             Payload = #{authenticated => true, account_id => AccountId,
                 player_id => PlayerId, error_code => <<>>, retryable => false},
-            Response = response(ws_auth_response, Envelope, PlayerId, Payload),
-            {[{binary, Response}], State#{authenticated := true,
+            AuthenticatedState = State#{authenticated := true,
                 account_id := AccountId, player_id := PlayerId, auth_timer := undefined,
-                metrics_counted => true}};
+                metrics_counted => true},
+            case response(ws_auth_response, Envelope, PlayerId, Payload) of
+                {ok, Response} -> {[{binary, Response}], AuthenticatedState};
+                {error, _} -> protocol_encoding_close(AuthenticatedState)
+            end;
         {error, Error} ->
             auth_failure(maps:get(code, Error, player_service_unavailable),
                 maps:get(retryable, Error, true), Envelope, State)
     end.
 
--spec push(atom(), pos_integer(), map()) -> binary().
-push(Type, ActorId, PayloadMap) ->
-    %% 主动事件没有上游请求，生成独立 correlation_id 作为客户端与服务端追踪锚点。
-    response(Type, #{correlation_id => generated_correlation_id(), command_id => <<>>},
-        ActorId, PayloadMap).
-
 -spec generated_correlation_id() -> binary().
 generated_correlation_id() -> binary:encode_hex(crypto:strong_rand_bytes(16), lowercase).
+
+-spec protocol_encoding_close(map()) -> {cowboy_websocket:commands(), map()}.
+protocol_encoding_close(State) ->
+    {[{close, ?CLOSE_INTERNAL, <<"protocol encoding failed">>}], State}.
 
 -spec replace_gateway_session(pos_integer()) -> ok.
 replace_gateway_session(PlayerId) ->
@@ -225,6 +293,12 @@ session_name(PlayerId) -> {slg_gateway_session, PlayerId}.
 valid_command_id(CommandId) when byte_size(CommandId) >= 8, byte_size(CommandId) =< 64 ->
     re:run(CommandId, <<"^[A-Za-z0-9._:-]+$">>, [{capture, none}]) =:= match;
 valid_command_id(_CommandId) -> false.
+
+-spec map_view_payload(map()) -> map().
+map_view_payload(View = #{tiles := Tiles}) ->
+    PublicTileFields = [x, y, terrain_type, passable, move_cost, version],
+    (maps:with([world_id, center_x, center_y, min_x, min_y, max_x, max_y], View))#{
+        tiles => [maps:with(PublicTileFields, Tile) || Tile <- Tiles]}.
 
 -spec cancel_timer(undefined | reference()) -> ok.
 cancel_timer(undefined) -> ok;

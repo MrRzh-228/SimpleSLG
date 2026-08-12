@@ -38,7 +38,10 @@ crypto_test_() ->
         end}.
 
 setup() ->
+    ok = ensure_loaded(slg_core),
     ok = ensure_loaded(slg_account),
+    ok = application:set_env(slg_core, game_config_file,
+        filename:join([workspace_root(), "apps", "slg_core", "priv", "game.v1.json"])),
     ok = application:set_env(slg_account, bcrypt_log_rounds, 4),
     ok = application:set_env(slg_account, jwt_secret,
         <<"unit-test-jwt-secret-at-least-32-bytes-long">>),
@@ -56,6 +59,16 @@ ensure_loaded(Application) ->
     case application:load(Application) of
         ok -> ok;
         {error, {already_loaded, Application}} -> ok
+    end.
+
+workspace_root() ->
+    find_workspace_root(filename:dirname(code:which(?MODULE))).
+
+-spec find_workspace_root(file:filename_all()) -> file:filename_all().
+find_workspace_root(Directory) ->
+    case filelib:is_regular(filename:join(Directory, "rebar.config")) of
+        true -> Directory;
+        false -> find_workspace_root(filename:dirname(Directory))
     end.
 
 password_hash_and_verify() ->

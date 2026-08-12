@@ -26,9 +26,11 @@ init(Req0, Mode) ->
 health(live) -> {200, public_health()};
 health(ready) ->
     Health = public_health(),
-    case slg_gateway_account_client:health() of
-        {ok, #{ready := true}} -> {200, Health#{status => <<"ready">>}};
-        _ -> {503, Health#{status => <<"not_ready">>}}
+    WorldHealth = slg_gateway_world_client:health(),
+    ReadyHealth = maps:merge(Health, WorldHealth),
+    case {slg_gateway_account_client:health(), maps:get(world_ready, WorldHealth)} of
+        {{ok, #{ready := true}}, true} -> {200, ReadyHealth#{status => <<"ready">>}};
+        _ -> {503, ReadyHealth#{status => <<"not_ready">>}}
     end.
 
 -spec public_health() -> map().

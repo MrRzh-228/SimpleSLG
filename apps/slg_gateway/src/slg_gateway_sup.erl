@@ -23,6 +23,18 @@ init([]) ->
             shutdown => 5000,
             type => worker,
             modules => [slg_gateway_auth_limiter]},
+        #{id => slg_gateway_world_dispatcher,
+            start => {slg_gateway_world_dispatcher, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [slg_gateway_world_dispatcher]},
+        #{id => slg_gateway_world_request_sup,
+            start => {slg_gateway_world_request_sup, start_link, []},
+            restart => permanent,
+            shutdown => infinity,
+            type => supervisor,
+            modules => [slg_gateway_world_request_sup]},
         #{id => slg_gateway_http,
             start => {slg_gateway_http, start_link, []},
             restart => permanent,
@@ -30,5 +42,6 @@ init([]) ->
             type => worker,
             modules => [slg_gateway_http]}
     ],
-    %% limiter 重启会连带重启 listener，清除旧请求对已失效 lease 状态的依赖。
+    %% dispatcher 位于 request supervisor 前；admission owner 重启时 rest_for_one 会终止
+    %% 全部旧 worker，避免计数归零后旧 I/O 仍存活而突破上限。limiter 重启同样清理整条路径。
     {ok, {#{strategy => rest_for_one, intensity => 5, period => 10}, Children}}.

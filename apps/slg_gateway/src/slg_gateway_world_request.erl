@@ -1,0 +1,28 @@
+-module(slg_gateway_world_request).
+
+%% @doc 受监督的短生命周期 world 查询。远端 failover 只在此进程阻塞；总超时由
+%% world client 限制。调用方已退出时丢弃结果，temporary child 随后正常结束，避免泄漏。
+-export([start_link/3, init/3]).
+
+-spec start_link(pid(), binary(), [term()]) -> {ok, pid()} | {error, term()}.
+start_link(ReplyTo, RequestId, Args) ->
+    proc_lib:start_link(?MODULE, init, [ReplyTo, RequestId, Args]).
+
+-spec init(pid(), binary(), [term()]) -> no_return().
+init(ReplyTo, RequestId, Args) ->
+    proc_lib:init_ack({ok, self()}),
+    Result = try apply(client_module(), get_map_view, Args) of
+        Value -> Value
+    catch
+        _:_ -> {error, #{class => retryable, code => world_service_unavailable,
+            retryable => true}}
+    end,
+    case is_process_alive(ReplyTo) of
+        true -> ReplyTo ! {world_view_result, RequestId, Result};
+        false -> ok
+    end,
+    exit(normal).
+
+-spec client_module() -> module().
+client_module() ->
+    application:get_env(slg_gateway, world_client_module, slg_gateway_world_client).

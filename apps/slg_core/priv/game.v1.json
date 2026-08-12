@@ -8,9 +8,20 @@
     "height": 256,
     "partition_width": 32,
     "partition_height": 32,
+    "max_view_radius": 16,
     "spawn_margin": 2,
     "spawn_spacing": 4,
-    "territory_radius": 1
+    "territory_radius": 1,
+    "terrain": {
+      "seed": 202608,
+      "distribution": {"plain": 70, "forest": 20, "mountain": 7, "water": 3},
+      "rules": {
+        "plain": {"passable": true, "move_cost": 1},
+        "forest": {"passable": true, "move_cost": 2},
+        "mountain": {"passable": false, "move_cost": 0},
+        "water": {"passable": false, "move_cost": 0}
+      }
+    }
   },
   "resources": {
     "types": ["wood", "stone", "iron", "food"],

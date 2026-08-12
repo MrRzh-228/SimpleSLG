@@ -1,7 +1,12 @@
 {application, slg_world, [
     {description, "SLG partitioned world map and marching domain"},
     {vsn, "0.1.0"},
-    {registered, [slg_world_sup, slg_world_partition_sup]},
+    {registered, [slg_world_sup, slg_world_partition_sup,
+        slg_world_bootstrap_sup, slg_world_bootstrap]},
     {mod, {slg_world_app, []}},
-    {applications, [kernel, stdlib, slg_core, slg_store]}
+    {applications, [kernel, stdlib, crypto, slg_core, slg_store]},
+    {env, [
+        {bootstrap_mode, persistent},
+        {bootstrap_retry_ms, 1000}
+    ]}
 ]}.

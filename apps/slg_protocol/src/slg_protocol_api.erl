@@ -76,6 +76,8 @@ message_type(get_player_snapshot_request) -> <<"player.snapshot.request.v1">>;
 message_type(player_snapshot_response) -> <<"player.snapshot.response.v1">>;
 message_type(upgrade_city_building_request) -> <<"city.building.upgrade.request.v1">>;
 message_type(upgrade_city_building_response) -> <<"city.building.upgrade.response.v1">>;
+message_type(get_map_view_request) -> <<"map.view.request.v1">>;
+message_type(get_map_view_response) -> <<"map.view.response.v1">>;
 message_type(session_replaced) -> <<"session.replaced.v1">>;
 message_type(error_response) -> <<"error.response.v1">>.
 
@@ -88,6 +90,8 @@ with_message(get_player_snapshot_request, Fun) -> Fun('GetPlayerSnapshotRequest'
 with_message(player_snapshot_response, Fun) -> Fun('PlayerSnapshotResponse');
 with_message(upgrade_city_building_request, Fun) -> Fun('UpgradeCityBuildingRequest');
 with_message(upgrade_city_building_response, Fun) -> Fun('UpgradeCityBuildingResponse');
+with_message(get_map_view_request, Fun) -> Fun('GetMapViewRequest');
+with_message(get_map_view_response, Fun) -> Fun('GetMapViewResponse');
 with_message(session_replaced, Fun) -> Fun('SessionReplaced');
 with_message(error_response, Fun) -> Fun('ErrorResponse');
 with_message(_Type, _Fun) -> failure(unknown_message_type).

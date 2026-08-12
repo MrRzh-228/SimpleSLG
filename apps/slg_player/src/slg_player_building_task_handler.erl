@@ -8,7 +8,7 @@
 
 -define(MAX_IN_FLIGHT, 32).
 
--spec start_link() -> gen_server:startlink_ret().
+-spec start_link() -> gen_server:start_ret().
 start_link() -> gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
 -spec init([]) -> {ok, map()}.

@@ -21,6 +21,7 @@ init_per_suite(Config) ->
             ok = ensure_loaded(slg_gateway),
             ok = ensure_loaded(slg_core),
             ok = ensure_loaded(slg_store),
+            ok = ensure_loaded(slg_world),
             %% rebar3 CT 的 test profile 不复制应用 priv 目录；显式指向工作区配置，
             %% 仍使用同一份版本化 game config，而不是为测试伪造数值。
             ok = application:set_env(slg_core, game_config_file,
@@ -38,6 +39,11 @@ init_per_suite(Config) ->
             {ok, _} = application:ensure_all_started(inets),
             ok = wait_until(fun storage_ready/0, 10000),
             {ok, _} = slg_store_api:migrate(),
+            ok = application:set_env(slg_world, bootstrap_mode, persistent),
+            ok = application:set_env(slg_world, bootstrap_retry_ms, 100),
+            {ok, _} = application:ensure_all_started(slg_world),
+            ok = wait_until(fun() -> maps:get(ready, slg_world_api:health(), false) end,
+                120000),
             Config;
         _ -> {skip, "set SLG_REAL_DB_TESTS=true to run account integration tests"}
     end.
@@ -45,6 +51,7 @@ init_per_suite(Config) ->
 -spec end_per_suite(list()) -> ok.
 end_per_suite(_Config) ->
     _ = application:stop(slg_gateway),
+    _ = application:stop(slg_world),
     _ = application:stop(slg_account),
     ok.
 
@@ -516,6 +523,7 @@ http_and_binary_websocket_auth(_Config) ->
         delete_json(Port, "/v1/sessions/current", LogoutBody),
     {200, #{<<"data">> := LogoutData}} =
         delete_json(Port, "/v1/sessions/current", LogoutBody),
+    ok = websocket_network_map_view(Port, AccessToken, RegisteredPlayerId),
     ok = websocket_callback_auth(AccessToken, RegisteredPlayerId),
     {ok, _Columns, [[AccountId]]} = slg_store_api:query(
         <<"SELECT id FROM accounts WHERE account_name = ?">>, [AccountName]),
@@ -525,6 +533,114 @@ http_and_binary_websocket_auth(_Config) ->
             "AND aggregate_id = ? AND event_type = 'account.registered'">>, [AccountId]),
     cleanup(AccountId, CommandId),
     ok.
+
+%% 真实 TCP -> Cowboy -> WebSocket 二进制 Protobuf E2E。客户端帧必须 masked；
+%% 此路径不直接调用 handler callback，因此同时验证 upgrade、帧解析和异步回传。
+-spec websocket_network_map_view(inet:port_number(), binary(), pos_integer()) -> ok.
+websocket_network_map_view(Port, AccessToken, ExpectedPlayerId) ->
+    {ok, Socket} = gen_tcp:connect({127, 0, 0, 1}, Port,
+        [binary, {active, false}, {packet, raw}], 5000),
+    try
+        Key = base64:encode(crypto:strong_rand_bytes(16)),
+        Upgrade = ["GET /v1/game/ws HTTP/1.1\r\n",
+            "Host: 127.0.0.1\r\n", "Upgrade: websocket\r\n",
+            "Connection: Upgrade\r\n", "Sec-WebSocket-Version: 13\r\n",
+            "Sec-WebSocket-Key: ", Key, "\r\n\r\n"],
+        ok = gen_tcp:send(Socket, Upgrade),
+        {ok, UpgradeResponse} = recv_http_headers(Socket, <<>>),
+        true = binary:match(UpgradeResponse, <<"HTTP/1.1 101">>) =/= nomatch,
+        {ok, AuthPayload} = slg_protocol_api:encode_payload(ws_auth_request,
+            #{access_token => AccessToken}),
+        {ok, AuthEnvelope} = slg_protocol_api:encode_envelope(#{
+            message_type => slg_protocol_api:message_type(ws_auth_request),
+            correlation_id => <<"network-ws-auth">>, payload => AuthPayload}),
+        ok = send_masked_binary_frame(Socket, AuthEnvelope),
+        {ok, AuthResponse} = recv_binary_frame(Socket),
+        {ok, AuthResponseEnvelope} = slg_protocol_api:decode_envelope(AuthResponse),
+        {ok, #{authenticated := true, player_id := ExpectedPlayerId}} =
+            slg_protocol_api:decode_payload(ws_auth_response,
+                maps:get(payload, AuthResponseEnvelope)),
+        {ok, MapPayload} = slg_protocol_api:encode_payload(get_map_view_request,
+            #{world_id => 1, center_x => 2, center_y => 2, radius => 1}),
+        {ok, MapEnvelope} = slg_protocol_api:encode_envelope(#{
+            message_type => slg_protocol_api:message_type(get_map_view_request),
+            correlation_id => <<"network-map-correlation">>,
+            command_id => <<"network-map-command">>, actor_id => ExpectedPlayerId,
+            payload => MapPayload}),
+        ok = send_masked_binary_frame(Socket, MapEnvelope),
+        {ok, MapResponse} = recv_binary_frame(Socket),
+        {ok, MapResponseEnvelope} = slg_protocol_api:decode_envelope(MapResponse),
+        <<"network-map-correlation">> = maps:get(correlation_id, MapResponseEnvelope),
+        {ok, #{world_id := 1, tiles := Tiles}} = slg_protocol_api:decode_payload(
+            get_map_view_response, maps:get(payload, MapResponseEnvelope)),
+        9 = length(Tiles)
+    after
+        gen_tcp:close(Socket)
+    end,
+    ok.
+
+-spec recv_http_headers(port(), binary()) -> {ok, binary()} | {error, term()}.
+recv_http_headers(Socket, Acc) ->
+    case binary:match(Acc, <<"\r\n\r\n">>) of
+        nomatch ->
+            case gen_tcp:recv(Socket, 0, 5000) of
+                {ok, Data} -> recv_http_headers(Socket, <<Acc/binary, Data/binary>>);
+                Error -> Error
+            end;
+        _ -> {ok, Acc}
+    end.
+
+-spec send_masked_binary_frame(port(), binary()) -> ok | {error, term()}.
+send_masked_binary_frame(Socket, Payload) ->
+    Mask = crypto:strong_rand_bytes(4),
+    Length = byte_size(Payload),
+    Header = case Length of
+        N when N < 126 -> <<16#82, 1:1, N:7>>;
+        N when N =< 16#ffff -> <<16#82, 1:1, 126:7, N:16/unsigned-big>>;
+        N -> <<16#82, 1:1, 127:7, N:64/unsigned-big>>
+    end,
+    gen_tcp:send(Socket, [Header, Mask, mask_payload(Payload, Mask)]).
+
+-spec mask_payload(binary(), binary()) -> binary().
+mask_payload(Payload, <<M0, M1, M2, M3>>) ->
+    MaskTuple = {M0, M1, M2, M3},
+    list_to_binary([Byte bxor element((Index rem 4) + 1, MaskTuple)
+        || {Byte, Index} <- lists:zip(binary_to_list(Payload),
+            lists:seq(0, byte_size(Payload) - 1))]).
+
+-spec recv_binary_frame(port()) -> {ok, binary()} | {error, term()}.
+recv_binary_frame(Socket) ->
+    case gen_tcp:recv(Socket, 2, 5000) of
+        {ok, <<1:1, 0:3, 2:4, Masked:1, Length0:7>>} ->
+            case recv_frame_length(Socket, Length0) of
+                {ok, Length} -> recv_frame_payload(Socket, Masked, Length);
+                Error -> Error
+            end;
+        {ok, Header} -> {error, {unexpected_websocket_header, Header}};
+        Error -> Error
+    end.
+
+-spec recv_frame_length(port(), non_neg_integer()) -> {ok, non_neg_integer()} | {error, term()}.
+recv_frame_length(_Socket, Length) when Length < 126 -> {ok, Length};
+recv_frame_length(Socket, 126) ->
+    case gen_tcp:recv(Socket, 2, 5000) of
+        {ok, <<Length:16/unsigned-big>>} -> {ok, Length};
+        Error -> Error
+    end;
+recv_frame_length(Socket, 127) ->
+    case gen_tcp:recv(Socket, 8, 5000) of
+        {ok, <<Length:64/unsigned-big>>} -> {ok, Length};
+        Error -> Error
+    end.
+
+-spec recv_frame_payload(port(), 0 | 1, non_neg_integer()) ->
+    {ok, binary()} | {error, term()}.
+recv_frame_payload(Socket, 0, Length) -> gen_tcp:recv(Socket, Length, 5000);
+recv_frame_payload(Socket, 1, Length) ->
+    case {gen_tcp:recv(Socket, 4, 5000), gen_tcp:recv(Socket, Length, 5000)} of
+        {{ok, Mask}, {ok, Payload}} -> {ok, mask_payload(Payload, Mask)};
+        {Error, _} -> Error
+    end.
 
 -spec websocket_callback_auth(binary(), pos_integer()) -> ok.
 websocket_callback_auth(AccessToken, ExpectedPlayerId) ->
@@ -572,14 +688,33 @@ websocket_callback_auth(AccessToken, ExpectedPlayerId) ->
     {[{binary, SnapshotResponse}], State1} =
         slg_gateway_ws_handler:websocket_handle({binary, SnapshotEnvelope}, State1),
     {ok, SnapshotResponseEnvelope} = slg_protocol_api:decode_envelope(SnapshotResponse),
-    {ok, #{player_id := ExpectedPlayerId, resources := Resources,
+    {ok, #{player_id := ExpectedPlayerId, world_id := WorldId,
+        city_x := CityX, city_y := CityY, resources := Resources,
         buildings := Buildings, troops := Troops}} = slg_protocol_api:decode_payload(
             player_snapshot_response, maps:get(payload, SnapshotResponseEnvelope)),
     4 = length(Resources),
     5 = length(Buildings),
     1 = length(Troops),
-    ok = assert_fenced_snapshot_is_retryable(ExpectedPlayerId, State1),
-    ok = slg_gateway_ws_handler:terminate(normal, #{}, State1),
+    {ok, MapPayload} = slg_protocol_api:encode_payload(get_map_view_request,
+        #{world_id => WorldId, center_x => CityX, center_y => CityY, radius => 2}),
+    {ok, MapEnvelope} = slg_protocol_api:encode_envelope(#{
+        message_type => slg_protocol_api:message_type(get_map_view_request),
+        correlation_id => <<"map-correlation">>, command_id => <<"map-command-0001">>,
+        actor_id => ExpectedPlayerId, payload => MapPayload}),
+    {[], StateWithPendingMap} =
+        slg_gateway_ws_handler:websocket_handle({binary, MapEnvelope}, State1),
+    MapResult = receive
+        Message = {world_view_result, <<"map-command-0001">>, _} -> Message
+    after 2000 -> ct:fail(map_view_async_timeout)
+    end,
+    {[{binary, MapResponse}], StateAfterMap} =
+        slg_gateway_ws_handler:websocket_info(MapResult, StateWithPendingMap),
+    {ok, MapResponseEnvelope} = slg_protocol_api:decode_envelope(MapResponse),
+    {ok, #{world_id := WorldId, tiles := MapTiles}} = slg_protocol_api:decode_payload(
+        get_map_view_response, maps:get(payload, MapResponseEnvelope)),
+    true = length(MapTiles) >= 9,
+    ok = assert_fenced_snapshot_is_retryable(ExpectedPlayerId, StateAfterMap),
+    ok = slg_gateway_ws_handler:terminate(normal, #{}, StateAfterMap),
     receive
         {'DOWN', FirstMonitor, process, FirstConnection, normal} -> ok;
         {'DOWN', FirstMonitor, process, FirstConnection, Reason} ->
@@ -710,10 +845,15 @@ task_succeeded(TaskId) ->
 
 -spec workspace_root() -> file:filename_all().
 workspace_root() ->
-    %% CT 会切换 cwd 到日志目录；从 test beam 的稳定 _build/test/lib/... 位置回溯仓库根目录。
-    Beam = code:which(?MODULE),
-    filename:dirname(filename:dirname(filename:dirname(filename:dirname(filename:dirname(
-        filename:dirname(Beam)))))).
+    %% CT 会切换 cwd，且独立 REBAR_BASE_DIR 会增加目录层级，因此按 marker 回溯。
+    find_workspace_root(filename:dirname(code:which(?MODULE))).
+
+-spec find_workspace_root(file:filename_all()) -> file:filename_all().
+find_workspace_root(Directory) ->
+    case filelib:is_regular(filename:join(Directory, "rebar.config")) of
+        true -> Directory;
+        false -> find_workspace_root(filename:dirname(Directory))
+    end.
 
 -spec assert_initialized_once(pos_integer(), pos_integer()) -> ok.
 assert_initialized_once(AccountId, PlayerId) ->

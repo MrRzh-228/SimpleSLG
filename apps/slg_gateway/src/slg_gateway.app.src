@@ -2,7 +2,8 @@
     {description, "SLG HTTP and WebSocket edge gateway"},
     {vsn, "0.1.0"},
     {registered, [slg_gateway_sup, slg_gateway_session_metrics,
-        slg_gateway_auth_limiter, slg_gateway_http]},
+        slg_gateway_auth_limiter, slg_gateway_world_request_sup,
+        slg_gateway_world_dispatcher, slg_gateway_http]},
     {mod, {slg_gateway_app, []}},
     {applications, [kernel, stdlib, crypto, cowboy, prometheus, slg_core, slg_protocol]},
     {env, [
@@ -11,6 +12,9 @@
         {max_connections, 4096},
         {auth_max_in_flight, 64},
         {account_call_timeout_ms, 10000},
+        {world_call_timeout_ms, 500},
+        {world_readiness_timeout_ms, 200},
+        {world_max_in_flight, 64},
         {websocket_auth_timeout_ms, 5000},
         {websocket_idle_timeout_ms, 60000}
     ]}

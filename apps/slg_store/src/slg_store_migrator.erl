@@ -169,7 +169,7 @@ apply_loaded(Connection, Migration, Rest, Applied, Versions, Sql) ->
 -spec apply_one(pid(), migration(), binary(), binary()) -> ok | {error, term()}.
 apply_one(Connection, Migration, Sql, Checksum) ->
     case mysql:query(Connection, Sql) of
-        ok -> record_applied(Connection, Migration, Checksum);
+        ok -> record_when_effect_valid(Connection, Migration, Checksum);
         {error, Reason} ->
             %% MySQL DDL 会在版本记录写入前独立提交。若上一次恰在此窗口退出，先验证
             %% schema 的真实效果；只有定义完全匹配才补记版本，不能把任意 duplicate 当成功。
@@ -178,6 +178,17 @@ apply_one(Connection, Migration, Sql, Checksum) ->
                 false -> {error, safe_reason(Reason)}
             end
     end.
+
+%% CREATE TABLE IF NOT EXISTS 成功只表示 SQL 可执行，不表示既存表满足权威 schema。
+%% 对声明了完整 effect contract 的 migration，成功和 duplicate 恢复路径都必须先验证。
+-spec record_when_effect_valid(pid(), migration(), binary()) -> ok | {error, term()}.
+record_when_effect_valid(Connection, Migration = #{version := 19}, Checksum) ->
+    case migration_effect_present(Connection, 19) of
+        true -> record_applied(Connection, Migration, Checksum);
+        false -> {error, migration_effect_mismatch}
+    end;
+record_when_effect_valid(Connection, Migration, Checksum) ->
+    record_applied(Connection, Migration, Checksum).
 
 -spec record_applied(pid(), migration(), binary()) -> ok | {error, term()}.
 record_applied(Connection, Migration, Checksum) ->
@@ -221,7 +232,103 @@ migration_effect_present(Connection, 18) ->
             <<"state,finish_at,id">>) andalso
         check_constraint_matches(Connection, <<"city_buildings">>,
             <<"chk_city_buildings_state">>);
+migration_effect_present(Connection, 19) ->
+    Checks = [
+        {columns, tiles_columns_match(Connection)},
+        {primary_key, primary_key_matches(Connection, <<"tiles">>, <<"world_id,x,y">>)},
+        {partition_index, index_matches(Connection, <<"tiles">>, <<"idx_tiles_partition">>,
+            <<"world_id,partition_x,partition_y,y,x">>)},
+        {world_foreign_key, foreign_key_matches(Connection, <<"tiles">>,
+            <<"fk_tiles_world">>, <<"world_id">>, <<"worlds">>, <<"id">>,
+            <<"RESTRICT">>, <<"RESTRICT">>)},
+        {terrain_check, check_constraint_matches(Connection, <<"tiles">>,
+            <<"chk_tiles_terrain">>)},
+        {movement_check, check_constraint_matches(Connection, <<"tiles">>,
+            <<"chk_tiles_movement">>)},
+        {version_check, check_constraint_matches(Connection, <<"tiles">>,
+            <<"chk_tiles_version">>)}
+    ],
+    case [Name || {Name, false} <- Checks] of
+        [] -> true;
+        Failed ->
+            logger:error(#{event => migration_effect_mismatch, version => 19,
+                failed_contracts => Failed}),
+            false
+    end;
 migration_effect_present(_Connection, _Version) -> false.
+
+-spec tiles_columns_match(pid()) -> boolean().
+tiles_columns_match(Connection) ->
+    Sql = <<"SELECT column_name, LOWER(column_type), is_nullable, column_default, LOWER(extra) "
+        "FROM information_schema.columns WHERE table_schema = DATABASE() "
+        "AND table_name = 'tiles' ORDER BY ordinal_position">>,
+    case mysql:query(Connection, Sql) of
+        {ok, _Columns, Rows} ->
+            normalize_column_rows(Rows) =:= [
+                [<<"world_id">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+                [<<"x">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+                [<<"y">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+                [<<"partition_x">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+                [<<"partition_y">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+                [<<"terrain_type">>, <<"varchar(16)">>, <<"NO">>, null, <<>>],
+                [<<"passable">>, <<"tinyint(1)">>, <<"NO">>, null, <<>>],
+                [<<"move_cost">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+                [<<"version">>, <<"bigint unsigned">>, <<"NO">>, <<"1">>, <<>>],
+                [<<"created_at">>, <<"datetime(6)">>, <<"NO">>,
+                    <<"current_timestamp(6)">>, <<"default_generated">>],
+                [<<"updated_at">>, <<"datetime(6)">>, <<"NO">>,
+                    <<"current_timestamp(6)">>,
+                    <<"default_generated on update current_timestamp(6)">>]
+            ];
+        _ -> false
+    end.
+
+-spec normalize_column_rows([[term()]]) -> [[term()]].
+normalize_column_rows(Rows) ->
+    [[to_binary(Name), to_binary(Type), to_binary(Nullable),
+        normalize_default_lower(Default), to_binary(Extra)]
+        || [Name, Type, Nullable, Default, Extra] <- Rows].
+
+-spec normalize_default_lower(term()) -> term().
+normalize_default_lower(null) -> null;
+normalize_default_lower(undefined) -> null;
+normalize_default_lower(Value) -> string:lowercase(to_binary(Value)).
+
+-spec primary_key_matches(pid(), binary(), binary()) -> boolean().
+primary_key_matches(Connection, Table, ExpectedColumns) ->
+    Sql = <<"SELECT non_unique, GROUP_CONCAT(column_name ORDER BY seq_in_index SEPARATOR ',') "
+        "FROM information_schema.statistics WHERE table_schema = DATABASE() "
+        "AND table_name = ? AND index_name = 'PRIMARY' GROUP BY non_unique">>,
+    case mysql:query(Connection, Sql, [Table]) of
+        {ok, _Columns, [[0, Columns0]]} -> to_binary(Columns0) =:= ExpectedColumns;
+        _ -> false
+    end.
+
+-spec foreign_key_matches(pid(), binary(), binary(), binary(), binary(), binary(),
+    binary(), binary()) -> boolean().
+foreign_key_matches(Connection, Table, Constraint, Columns, ReferencedTable,
+        ReferencedColumns, DeleteRule, UpdateRule) ->
+    Sql = <<"SELECT GROUP_CONCAT(column_name ORDER BY ordinal_position SEPARATOR ','), "
+        "kcu.referenced_table_name, "
+        "GROUP_CONCAT(referenced_column_name ORDER BY ordinal_position SEPARATOR ','), "
+        "rc.delete_rule, rc.update_rule "
+        "FROM information_schema.key_column_usage kcu "
+        "JOIN information_schema.referential_constraints rc "
+        "ON rc.constraint_schema = kcu.constraint_schema "
+        "AND rc.table_name = kcu.table_name AND rc.constraint_name = kcu.constraint_name "
+        "WHERE kcu.table_schema = DATABASE() AND kcu.table_name = ? "
+        "AND kcu.constraint_name = ? AND kcu.referenced_table_name IS NOT NULL "
+        "GROUP BY kcu.referenced_table_name, rc.delete_rule, rc.update_rule">>,
+    case mysql:query(Connection, Sql, [Table, Constraint]) of
+        {ok, _ResultColumns,
+                [[Columns0, ReferencedTable0, ReferencedColumns0, DeleteRule0, UpdateRule0]]} ->
+            to_binary(Columns0) =:= Columns andalso
+                to_binary(ReferencedTable0) =:= ReferencedTable andalso
+                to_binary(ReferencedColumns0) =:= ReferencedColumns andalso
+                to_binary(DeleteRule0) =:= DeleteRule andalso
+                to_binary(UpdateRule0) =:= UpdateRule;
+        _ -> false
+    end.
 
 -spec column_matches(pid(), binary(), binary(), binary(), term(), binary(), term()) -> boolean().
 column_matches(Connection, Table, Column, DataType, Length, Nullable, Default) ->
@@ -266,7 +373,68 @@ check_constraint_matches(Connection, Table, Constraint) ->
             binary:match(Clause, <<"state">>) =/= nomatch andalso
                 binary:match(Clause, <<"idle">>) =/= nomatch andalso
                 binary:match(Clause, <<"upgrading">>) =/= nomatch;
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_tiles_terrain">> ->
+            check_clause_semantically_equal(Clause0,
+                <<"terrain_type IN ('plain', 'forest', 'mountain', 'water')">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_tiles_movement">> ->
+            check_clause_semantically_equal(Clause0,
+                <<"(passable = TRUE AND move_cost > 0) OR "
+                    "(passable = FALSE AND move_cost = 0)">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_tiles_version">> ->
+            check_clause_semantically_equal(Clause0, <<"version > 0">>);
         _ -> false
+    end.
+
+%% MySQL 会补反引号、字符集 introducer 及原子谓词括号。这里只消除这些不影响
+%% 语义的 canonical 差异，保留 AND/OR 的分组并做完整等值比较；额外分支、相反
+%% 比较或扩大的 IN 集合都会被拒绝，不能再靠包含若干 token 冒充发布约束。
+-spec check_clause_semantically_equal(term(), binary()) -> boolean().
+check_clause_semantically_equal(Actual, Expected) ->
+    canonical_check_clause(Actual) =:= canonical_check_clause(Expected).
+
+-spec canonical_check_clause(term()) -> binary().
+canonical_check_clause(Clause0) ->
+    Lower = string:lowercase(to_binary(Clause0)),
+    Unescaped = binary:replace(Lower, <<"\\'">>, <<"'">>, [global]),
+    WithoutIntroducers = re:replace(Unescaped, <<"_[a-z0-9]+'">>, <<"'">>,
+        [global, {return, binary}]),
+    Compact = re:replace(WithoutIntroducers, <<"[`\\s]">>, <<>>,
+        [global, {return, binary}]),
+    Booleans = binary:replace(binary:replace(Compact,
+        <<"=true">>, <<"=1">>, [global]), <<"=false">>, <<"=0">>, [global]),
+    %% information_schema 通常把每个比较再包一层括号；去掉原子层括号不会改变
+    %% 运算优先级，而逻辑子表达式的括号必须保留。
+    Atomic = re:replace(Booleans,
+        <<"\\(([a-z_][a-z0-9_]*(?:=|<>|!=|<=|>=|<|>)(?:[a-z_][a-z0-9_]*|[0-9]+))\\)">>,
+        <<"\\1">>, [global, {return, binary}]),
+    strip_outer_parentheses(Atomic).
+
+-spec strip_outer_parentheses(binary()) -> binary().
+strip_outer_parentheses(<<"(", Rest/binary>>) when byte_size(Rest) > 0 ->
+    case binary:last(Rest) =:= $) andalso encloses_whole_expression(Rest) of
+        true ->
+            strip_outer_parentheses(binary:part(Rest, 0, byte_size(Rest) - 1));
+        false -> <<"(", Rest/binary>>
+    end;
+strip_outer_parentheses(Clause) -> Clause.
+
+-spec encloses_whole_expression(binary()) -> boolean().
+encloses_whole_expression(Rest) ->
+    encloses_whole_expression(Rest, 1, 0, byte_size(Rest)).
+
+-spec encloses_whole_expression(binary(), integer(), non_neg_integer(), non_neg_integer()) ->
+    boolean().
+encloses_whole_expression(_Rest, _Depth, Position, Size) when Position >= Size -> true;
+encloses_whole_expression(Rest, Depth, Position, Size) ->
+    Character = binary:at(Rest, Position),
+    NextDepth = case Character of
+        $( -> Depth + 1;
+        $) -> Depth - 1;
+        _ -> Depth
+    end,
+    case NextDepth =:= 0 andalso Position < Size - 1 of
+        true -> false;
+        false -> encloses_whole_expression(Rest, NextDepth, Position + 1, Size)
     end.
 
 -spec normalize_default(term()) -> term().

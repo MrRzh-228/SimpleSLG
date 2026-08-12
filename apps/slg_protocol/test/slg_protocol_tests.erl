@@ -66,3 +66,33 @@ building_upgrade_round_trip_test() ->
     {ok, Decoded} = slg_protocol_api:decode_payload(upgrade_city_building_response,
         ResponseBinary),
     ?assertEqual(11, maps:get(building_id, maps:get(building, Decoded))).
+
+map_view_round_trip_test() ->
+    Request = #{world_id => 1, center_x => 31, center_y => 31, radius => 2},
+    {ok, RequestBinary} = slg_protocol_api:encode_payload(get_map_view_request, Request),
+    ?assertEqual({ok, Request},
+        slg_protocol_api:decode_payload(get_map_view_request, RequestBinary)),
+    Tile = #{x => 31, y => 31, terrain_type => <<"plain">>, passable => true,
+        move_cost => 1, version => 1},
+    Response = #{world_id => 1, center_x => 31, center_y => 31,
+        min_x => 29, min_y => 29, max_x => 33, max_y => 33, tiles => [Tile]},
+    {ok, ResponseBinary} = slg_protocol_api:encode_payload(get_map_view_response, Response),
+    ?assertEqual({ok, Response},
+        slg_protocol_api:decode_payload(get_map_view_response, ResponseBinary)).
+
+max_configured_map_view_fits_envelope_test() ->
+    WorstTile = #{x => 16#FFFFFFFF, y => 16#FFFFFFFF,
+        terrain_type => <<"0123456789abcdef">>, passable => true,
+        move_cost => 16#FFFFFFFF, version => 16#FFFFFFFFFFFFFFFF},
+    Response = #{world_id => 16#FFFFFFFFFFFFFFFF,
+        center_x => 16#FFFFFFFF, center_y => 16#FFFFFFFF,
+        min_x => 16#FFFFFFFF, min_y => 16#FFFFFFFF,
+        max_x => 16#FFFFFFFF, max_y => 16#FFFFFFFF,
+        tiles => lists:duplicate(1225, WorstTile)},
+    {ok, Payload} = slg_protocol_api:encode_payload(get_map_view_response, Response),
+    ?assertMatch({ok, _}, slg_protocol_api:encode_envelope(#{
+        message_type => slg_protocol_api:message_type(get_map_view_response),
+        correlation_id => binary:copy(<<"c">>, 64),
+        command_id => binary:copy(<<"m">>, 64),
+        actor_id => 16#FFFFFFFFFFFFFFFF, payload => Payload,
+        sent_at_ms => 16#FFFFFFFFFFFFFFFF})).

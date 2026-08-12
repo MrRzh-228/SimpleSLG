@@ -329,11 +329,13 @@ pending -> running -> succeeded
 | 第 14 周 | 版本冻结、生产 relx releases、生产 Docker 镜像、配置与 Secret 清单、migration 发布顺序、升级/回滚演练、运维手册、接口文档、验收报告 | 全量质量门禁通过；完整 Compose 冷启动和冒烟通过；升级、回滚及滚动重启可复现 |
 | 第 15–16 周 | 依赖、NIF、性能或分布式缺陷缓冲 | 不扩大 MVP 范围 |
 
-截至 2026-08-12，代码已完成第 1～7 周切片，并已进入第 8 周城市建筑切片开发。注册与玩家恢复见
+截至 2026-08-12，代码已完成第 1～9 周切片。注册与玩家恢复见
 [`stage-5-registration-player.md`](stage-5-registration-player.md)，资源惰性结算见
 [`stage-6-resource-settlement.md`](stage-6-resource-settlement.md)；第 7 周从持久 deadline task、
 Redis 到期索引与恢复扫描开始，不得在玩家进程内创建不可恢复 timer。具体实现见
-[`stage-7-scheduler-task-outbox.md`](stage-7-scheduler-task-outbox.md)。
+[`stage-7-scheduler-task-outbox.md`](stage-7-scheduler-task-outbox.md)。第 9 周地图与只读 Partition
+投影见 [`stage-9-world-map.md`](stage-9-world-map.md)；第 10 周在此基础上实现 MySQL lease、
+epoch fencing 与权威写 owner，不得把现有只读 Partition 进程或 `pg` 成员资格当作写权限。
 
 ## 四、测试、验收与交付
 

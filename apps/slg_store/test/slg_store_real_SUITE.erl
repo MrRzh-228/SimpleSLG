@@ -4,13 +4,16 @@
 -export([migration_and_outbox/1, transaction_rollback/1, redis_round_trip/1,
     bounded_mysql_admission/1, transaction_connection_loss/1,
     supervised_connection_recovery/1, migration_ddl_recovery/1,
-    outbox_claim_migration_recovery/1, building_upgrade_migration_recovery/1]).
+    outbox_claim_migration_recovery/1, building_upgrade_migration_recovery/1,
+    tiles_migration_recovery/1, tiles_partial_schema_is_rejected/1,
+    tiles_weak_constraints_are_rejected/1]).
 
 -spec all() -> [atom()].
 all() -> [migration_and_outbox, transaction_rollback, redis_round_trip,
     bounded_mysql_admission, transaction_connection_loss, supervised_connection_recovery,
     migration_ddl_recovery, outbox_claim_migration_recovery,
-    building_upgrade_migration_recovery].
+    building_upgrade_migration_recovery, tiles_migration_recovery,
+    tiles_partial_schema_is_rejected, tiles_weak_constraints_are_rejected].
 
 -spec init_per_suite(list()) -> list() | {skip, string()}.
 init_per_suite(Config) ->
@@ -44,9 +47,14 @@ ensure_loaded(Application) ->
 
 -spec workspace_root() -> file:filename_all().
 workspace_root() ->
-    Beam = code:which(?MODULE),
-    filename:dirname(filename:dirname(filename:dirname(filename:dirname(filename:dirname(
-        filename:dirname(Beam)))))).
+    find_workspace_root(filename:dirname(code:which(?MODULE))).
+
+-spec find_workspace_root(file:filename_all()) -> file:filename_all().
+find_workspace_root(Directory) ->
+    case filelib:is_regular(filename:join(Directory, "rebar.config")) of
+        true -> Directory;
+        false -> find_workspace_root(filename:dirname(Directory))
+    end.
 
 -spec migration_and_outbox(list()) -> ok.
 migration_and_outbox(_Config) ->
@@ -127,6 +135,108 @@ building_upgrade_migration_recovery(_Config) ->
             [Name, Checksum])
     end,
     ok.
+
+%% 019 使用可重入 CREATE TABLE；DDL 成功但版本记录丢失后，重跑必须安全补记版本。
+-spec tiles_migration_recovery(list()) -> ok.
+tiles_migration_recovery(_Config) ->
+    {ok, _Columns, [[Name, Checksum]]} = slg_store_api:query(
+        <<"SELECT name, checksum FROM schema_migrations WHERE version = 19">>, []),
+    try
+        ok = slg_store_api:query(<<"DELETE FROM schema_migrations WHERE version = 19">>, []),
+        pending = slg_store_migrator:schema_status(),
+        {ok, [19]} = slg_store_api:migrate(),
+        ready = slg_store_migrator:schema_status()
+    after
+        ok = slg_store_api:query(
+            <<"INSERT INTO schema_migrations (version, name, checksum) VALUES (19, ?, ?) "
+                "ON DUPLICATE KEY UPDATE name = VALUES(name), checksum = VALUES(checksum)">>,
+            [Name, Checksum])
+    end,
+    ok.
+
+%% IF NOT EXISTS 遇到同名错误表也会返回成功；迁移器必须验证完整 effect contract，
+%% 不能把缺列、缺主键和缺约束的表误记为已应用。
+-spec tiles_partial_schema_is_rejected(list()) -> ok.
+tiles_partial_schema_is_rejected(_Config) ->
+    ok = slg_store_api:query(<<"DELETE FROM schema_migrations WHERE version = 19">>, []),
+    ok = slg_store_api:query(<<"DROP TABLE tiles">>, []),
+    ok = slg_store_api:query(
+        <<"CREATE TABLE tiles (world_id BIGINT UNSIGNED NOT NULL) ENGINE=InnoDB">>, []),
+    try
+        {error, {migration_failed, 19, migration_effect_mismatch}} = slg_store_api:migrate(),
+        {ok, _Columns, [[0]]} = slg_store_api:query(
+            <<"SELECT COUNT(*) FROM schema_migrations WHERE version = 19">>, [])
+    after
+        ok = slg_store_api:query(<<"DROP TABLE tiles">>, [])
+    end,
+    {ok, [19]} = slg_store_api:migrate(),
+    ready = slg_store_migrator:schema_status(),
+    ok.
+
+%% 同名约束并不代表语义相同：扩大 CHECK 接受集合、或把父 world 的删除/更新
+%% 改成 CASCADE 都会破坏权威地图不变量，恢复路径必须拒绝且不得补记 version=19。
+-spec tiles_weak_constraints_are_rejected(list()) -> ok.
+tiles_weak_constraints_are_rejected(_Config) ->
+    ok = slg_store_api:query(<<"DELETE FROM schema_migrations WHERE version = 19">>, []),
+    ok = slg_store_api:query(<<"DROP TABLE tiles">>, []),
+    try
+        ok = slg_store_api:query(weak_tiles_table_sql(<<>>), []),
+        ok = assert_tiles_migration_rejected(),
+        ok = slg_store_api:query(<<"DROP TABLE tiles">>, []),
+        ok = slg_store_api:query(canonical_tiles_table_sql(
+            <<" ON DELETE CASCADE ON UPDATE CASCADE">>), []),
+        ok = assert_tiles_migration_rejected()
+    after
+        ok = slg_store_api:query(<<"DROP TABLE tiles">>, [])
+    end,
+    {ok, [19]} = slg_store_api:migrate(),
+    ready = slg_store_migrator:schema_status(),
+    ok.
+
+-spec assert_tiles_migration_rejected() -> ok.
+assert_tiles_migration_rejected() ->
+    {error, {migration_failed, 19, migration_effect_mismatch}} = slg_store_api:migrate(),
+    {ok, _Columns, [[0]]} = slg_store_api:query(
+        <<"SELECT COUNT(*) FROM schema_migrations WHERE version = 19">>, []),
+    ok.
+
+-spec weak_tiles_table_sql(binary()) -> binary().
+weak_tiles_table_sql(ForeignKeyRules) ->
+    tiles_table_sql(ForeignKeyRules,
+        <<"CHECK (terrain_type IN ('plain', 'forest', 'mountain', 'water') "
+            "OR terrain_type = 'lava')">>,
+        <<"CHECK (((passable = TRUE AND move_cost > 0) OR "
+            "(passable = FALSE AND move_cost = 0)) OR passable = passable)">>,
+        <<"CHECK (version > 0 OR version = 0)">>).
+
+-spec canonical_tiles_table_sql(binary()) -> binary().
+canonical_tiles_table_sql(ForeignKeyRules) ->
+    tiles_table_sql(ForeignKeyRules,
+        <<"CHECK (terrain_type IN ('plain', 'forest', 'mountain', 'water'))">>,
+        <<"CHECK ((passable = TRUE AND move_cost > 0) OR "
+            "(passable = FALSE AND move_cost = 0))">>,
+        <<"CHECK (version > 0)">>).
+
+-spec tiles_table_sql(binary(), binary(), binary(), binary()) -> binary().
+tiles_table_sql(ForeignKeyRules, TerrainCheck, MovementCheck, VersionCheck) ->
+    iolist_to_binary([
+        <<"CREATE TABLE tiles ("
+            "world_id BIGINT UNSIGNED NOT NULL, x INT UNSIGNED NOT NULL, "
+            "y INT UNSIGNED NOT NULL, partition_x INT UNSIGNED NOT NULL, "
+            "partition_y INT UNSIGNED NOT NULL, terrain_type VARCHAR(16) NOT NULL, "
+            "passable BOOLEAN NOT NULL, move_cost INT UNSIGNED NOT NULL, "
+            "version BIGINT UNSIGNED NOT NULL DEFAULT 1, "
+            "created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), "
+            "updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) "
+            "ON UPDATE CURRENT_TIMESTAMP(6), PRIMARY KEY (world_id, x, y), "
+            "KEY idx_tiles_partition (world_id, partition_x, partition_y, y, x), "
+            "CONSTRAINT fk_tiles_world FOREIGN KEY (world_id) REFERENCES worlds(id)">>,
+        ForeignKeyRules,
+        <<", CONSTRAINT chk_tiles_terrain ">>, TerrainCheck,
+        <<", CONSTRAINT chk_tiles_movement ">>, MovementCheck,
+        <<", CONSTRAINT chk_tiles_version ">>, VersionCheck,
+        <<") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci">>
+    ]).
 
 -spec transaction_rollback(list()) -> ok.
 transaction_rollback(_Config) ->

@@ -11,6 +11,11 @@
 -export_type([config/0, validation_error/0]).
 
 -define(KEY, {?MODULE, current}).
+%% gpb 对 map 字段使用 tagged tuple 的实际编码已由协议边界测试度量：radius=17
+%% 最多返回 35*35=1225 个最坏 TileSnapshot，连同 64-byte correlation_id/
+%% command_id 的 Envelope 仍小于 65536 bytes；radius=18 的 1369 个最坏 tile
+%% 已会使 payload 超限，因此配置必须 fail closed。
+-define(MAX_VIEW_RADIUS, 17).
 
 -spec load(file:filename_all()) -> {ok, config()} | {error, term()}.
 load(Path) ->
@@ -18,8 +23,9 @@ load(Path) ->
         {ok, Binary} ->
             try json:decode(Binary) of
                 Config when is_map(Config) ->
-                    case validate(Config) of
-                        ok -> {ok, Config};
+                    CompatibleConfig = compatible_config(Config),
+                    case validate(CompatibleConfig) of
+                        ok -> {ok, CompatibleConfig};
                         {error, Errors} -> {error, {invalid_config, Errors}}
                     end;
                 _ ->
@@ -33,27 +39,32 @@ load(Path) ->
 
 -spec validate(term()) -> ok | {error, [validation_error()]}.
 validate(Config) when is_map(Config) ->
+    CompatibleConfig = compatible_config(Config),
     Errors = lists:append([
-        exact_integer(Config, [<<"schema_version">>], 1),
-        non_empty_binary(Config, [<<"game_version">>]),
-        positive_integer(Config, [<<"world">>, <<"default_world_id">>]),
-        non_empty_binary(Config, [<<"world">>, <<"default_world_name">>]),
-        positive_integer(Config, [<<"world">>, <<"width">>]),
-        positive_integer(Config, [<<"world">>, <<"height">>]),
-        positive_integer(Config, [<<"world">>, <<"partition_width">>]),
-        positive_integer(Config, [<<"world">>, <<"partition_height">>]),
-        non_negative_integer(Config, [<<"world">>, <<"spawn_margin">>]),
-        positive_integer(Config, [<<"world">>, <<"spawn_spacing">>]),
-        positive_integer(Config, [<<"world">>, <<"territory_radius">>]),
-        resource_types(Config),
-        initial_resources(Config),
-        non_empty_binary(Config, [<<"registration">>, <<"city_name">>]),
-        non_negative_integer(Config, [<<"registration">>, <<"initial_troop_units">>]),
-        initial_buildings(Config),
-        building_upgrades(Config)
+        exact_integer(CompatibleConfig, [<<"schema_version">>], 1),
+        non_empty_binary(CompatibleConfig, [<<"game_version">>]),
+        positive_integer(CompatibleConfig, [<<"world">>, <<"default_world_id">>]),
+        non_empty_binary(CompatibleConfig, [<<"world">>, <<"default_world_name">>]),
+        positive_integer(CompatibleConfig, [<<"world">>, <<"width">>]),
+        positive_integer(CompatibleConfig, [<<"world">>, <<"height">>]),
+        positive_integer(CompatibleConfig, [<<"world">>, <<"partition_width">>]),
+        positive_integer(CompatibleConfig, [<<"world">>, <<"partition_height">>]),
+        bounded_positive_integer(CompatibleConfig,
+            [<<"world">>, <<"max_view_radius">>], ?MAX_VIEW_RADIUS),
+        non_negative_integer(CompatibleConfig, [<<"world">>, <<"spawn_margin">>]),
+        positive_integer(CompatibleConfig, [<<"world">>, <<"spawn_spacing">>]),
+        positive_integer(CompatibleConfig, [<<"world">>, <<"territory_radius">>]),
+        terrain(CompatibleConfig),
+        resource_types(CompatibleConfig),
+        initial_resources(CompatibleConfig),
+        non_empty_binary(CompatibleConfig, [<<"registration">>, <<"city_name">>]),
+        non_negative_integer(CompatibleConfig,
+            [<<"registration">>, <<"initial_troop_units">>]),
+        initial_buildings(CompatibleConfig),
+        building_upgrades(CompatibleConfig)
     ]),
     case Errors of
-        [] -> validate_partitioning(Config);
+        [] -> validate_partitioning(CompatibleConfig);
         _ -> {error, Errors}
     end;
 validate(_Config) ->
@@ -74,6 +85,24 @@ put(Config) -> persistent_term:put(?KEY, Config).
 -spec erase() -> boolean().
 erase() -> persistent_term:erase(?KEY).
 
+%% schema_version=1 已经发布，旧文件没有地图视野和地形字段。兼容默认值必须在统一
+%% 校验前补齐并由 load/1 返回，确保所有节点使用同一快照，而不是各业务进程自行猜测。
+-spec compatible_config(map()) -> map().
+compatible_config(Config = #{<<"schema_version">> := 1, <<"world">> := World})
+        when is_map(World) ->
+    Terrain = #{<<"seed">> => 0,
+        <<"distribution">> => #{<<"plain">> => 70, <<"forest">> => 20,
+            <<"mountain">> => 7, <<"water">> => 3},
+        <<"rules">> => #{
+            <<"plain">> => #{<<"passable">> => true, <<"move_cost">> => 1},
+            <<"forest">> => #{<<"passable">> => true, <<"move_cost">> => 2},
+            <<"mountain">> => #{<<"passable">> => false, <<"move_cost">> => 0},
+            <<"water">> => #{<<"passable">> => false, <<"move_cost">> => 0}}},
+    Config#{<<"world">> := World#{
+        <<"max_view_radius">> => maps:get(<<"max_view_radius">>, World, 16),
+        <<"terrain">> => maps:get(<<"terrain">>, World, Terrain)}};
+compatible_config(Config) -> Config.
+
 -spec exact_integer(map(), [binary()], integer()) -> [validation_error()].
 exact_integer(Config, Path, Expected) ->
     case value_at(Config, Path) of
@@ -92,6 +121,15 @@ non_empty_binary(Config, Path) ->
 positive_integer(Config, Path) ->
     case value_at(Config, Path) of
         Value when is_integer(Value), Value > 0 -> [];
+        _ -> [validation_error(Path, expected_positive_integer)]
+    end.
+
+-spec bounded_positive_integer(map(), [binary()], pos_integer()) -> [validation_error()].
+bounded_positive_integer(Config, Path, Maximum) ->
+    case value_at(Config, Path) of
+        Value when is_integer(Value), Value > 0, Value =< Maximum -> [];
+        Value when is_integer(Value), Value > Maximum ->
+            [validation_error(Path, exceeds_protocol_size_limit)];
         _ -> [validation_error(Path, expected_positive_integer)]
     end.
 
@@ -191,6 +229,39 @@ valid_resource_delta(Map, AllowEmpty) when is_map(Map) ->
         lists:all(fun({Type, Value}) -> is_non_empty_binary(Type) andalso
             is_integer(Value) andalso Value >= 0 end, maps:to_list(Map));
 valid_resource_delta(_Map, _AllowEmpty) -> false.
+
+%% 地形分布与移动规则属于版本化数值；这里只校验完整性和不变量，不在地图进程中
+%% 隐式补默认值，避免不同节点生成不同的权威投影。
+-spec terrain(map()) -> [validation_error()].
+terrain(Config) ->
+    Path = [<<"world">>, <<"terrain">>],
+    Types = [<<"plain">>, <<"forest">>, <<"mountain">>, <<"water">>],
+    case value_at(Config, Path) of
+        #{<<"seed">> := Seed, <<"distribution">> := Distribution,
+                <<"rules">> := Rules} when is_integer(Seed), Seed >= 0,
+                is_map(Distribution), is_map(Rules) ->
+            DistributionValid = lists:sort(maps:keys(Distribution)) =:= lists:sort(Types)
+                andalso lists:all(fun(Type) ->
+                    Value = maps:get(Type, Distribution),
+                    is_integer(Value) andalso Value >= 0
+                end, Types)
+                andalso lists:sum(maps:values(Distribution)) =:= 100,
+            RulesValid = valid_terrain_rules(Rules),
+            case DistributionValid andalso RulesValid of
+                true -> [];
+                false -> [validation_error(Path, invalid_terrain)]
+            end;
+        _ -> [validation_error(Path, invalid_terrain)]
+    end.
+
+-spec valid_terrain_rules(map()) -> boolean().
+valid_terrain_rules(#{
+        <<"plain">> := #{<<"passable">> := true, <<"move_cost">> := 1},
+        <<"forest">> := #{<<"passable">> := true, <<"move_cost">> := 2},
+        <<"mountain">> := #{<<"passable">> := false, <<"move_cost">> := 0},
+        <<"water">> := #{<<"passable">> := false, <<"move_cost">> := 0}} = Rules) ->
+    map_size(Rules) =:= 4;
+valid_terrain_rules(_Rules) -> false.
 
 -spec validate_partitioning(map()) -> ok | {error, [validation_error()]}.
 validate_partitioning(Config) ->

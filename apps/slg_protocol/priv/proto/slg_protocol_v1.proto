@@ -70,6 +70,33 @@ message UpgradeCityBuildingResponse {
   repeated ResourceSnapshot resources = 2;
 }
 
+message GetMapViewRequest {
+  uint64 world_id = 1;
+  uint32 center_x = 2;
+  uint32 center_y = 3;
+  uint32 radius = 4;
+}
+
+message TileSnapshot {
+  uint32 x = 1;
+  uint32 y = 2;
+  string terrain_type = 3;
+  bool passable = 4;
+  uint32 move_cost = 5;
+  uint64 version = 6;
+}
+
+message GetMapViewResponse {
+  uint64 world_id = 1;
+  uint32 center_x = 2;
+  uint32 center_y = 3;
+  uint32 min_x = 4;
+  uint32 min_y = 5;
+  uint32 max_x = 6;
+  uint32 max_y = 7;
+  repeated TileSnapshot tiles = 8;
+}
+
 message TroopSnapshot {
   uint64 troop_id = 1;
   uint32 troop_no = 2;
