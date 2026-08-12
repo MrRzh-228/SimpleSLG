@@ -2,6 +2,32 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
+building_upgrade_plan_test() ->
+    ok = load_game_config(),
+    {ok, Plan} = slg_player_building:upgrade_plan(#{building_type => <<"wood_field">>, level => 1}),
+    ?assertEqual(2, maps:get(target_level, Plan)),
+    ?assertEqual(60, maps:get(duration_seconds, Plan)),
+    ?assertEqual(#{<<"wood">> => 100}, maps:get(cost, Plan)).
+
+building_max_level_test() ->
+    ok = load_game_config(),
+    ?assertEqual({error, building_max_level},
+        slg_player_building:upgrade_plan(#{building_type => <<"wood_field">>, level => 20})).
+
+building_completion_keeps_newer_cached_upgrade_test() ->
+    Newer = #{building_id => 11, level => 2, state => <<"upgrading">>, version => 4,
+        task_id => <<"next-task">>, finish_at => 200},
+    Completion = #{building_id => 11, level => 2, version => 3},
+    ?assertEqual([Newer], slg_player_building:merge_completion(Completion, [Newer])).
+
+building_completion_advances_older_cache_test() ->
+    Older = #{building_id => 11, level => 1, state => <<"upgrading">>, version => 2,
+        task_id => <<"current-task">>, finish_at => 100},
+    Completion = #{building_id => 11, level => 2, version => 3},
+    [Merged] = slg_player_building:merge_completion(Completion, [Older]),
+    ?assertMatch(#{level := 2, state := <<"idle">>, version := 3,
+        task_id := <<>>, finish_at := 0}, Merged).
+
 spawn_coordinate_test() ->
     World = #{width => 256, height => 256, spawn_margin => 2, spawn_spacing => 4},
     ?assertEqual({ok, {2, 2}}, slg_player_spawn:coordinate(1, World)),
@@ -58,3 +84,10 @@ resource_consumption_test() ->
 -spec resource(non_neg_integer(), non_neg_integer(), non_neg_integer()) -> map().
 resource(Amount, Capacity, Rate) -> #{resource_type => <<"wood">>, amount => Amount,
     capacity => Capacity, rate_per_second => Rate, version => 1}.
+
+-spec load_game_config() -> ok.
+load_game_config() ->
+    %% EUnit 不一定启动 slg_core application，故从 rebar3 工作区的版本化源文件加载。
+    Path = filename:join(["apps", "slg_core", "priv", "game.v1.json"]),
+    {ok, Config} = slg_core_config:load(Path),
+    slg_core_config:put(Config).

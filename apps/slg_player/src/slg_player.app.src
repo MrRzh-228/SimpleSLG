@@ -8,6 +8,7 @@
         {io_module, slg_player_repository}
     ]},
     {registered, [slg_player_sup, slg_player_metrics, slg_player_io_sup,
+        slg_player_building_task_handler,
         slg_player_session_sup]},
     {mod, {slg_player_app, []}},
     {applications, [kernel, stdlib, slg_core, slg_store]}

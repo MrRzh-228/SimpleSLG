@@ -6,7 +6,8 @@
     initial_city_name/0, initial_troop_units/0, init_owner_instance_id/0,
     owner_instance_id/0, new_session_owner_id/0,
     lease_duration_seconds/0, lease_renew_interval_ms/0,
-    max_pending_io_requests/0, io_module/0]).
+    max_pending_io_requests/0, io_module/0, building_upgrade_rule/1,
+    building_upgrade_max_level/0]).
 
 -define(OWNER_INSTANCE_KEY, {?MODULE, owner_instance_id}).
 
@@ -47,6 +48,16 @@ initial_city_name() -> slg_core_config:get([<<"registration">>, <<"city_name">>]
 -spec initial_troop_units() -> non_neg_integer().
 initial_troop_units() ->
     slg_core_config:get([<<"registration">>, <<"initial_troop_units">>]).
+
+%% @doc 建筑升级数值只从版本化配置读取；调用方不得把客户端价格或时长带入事务。
+-spec building_upgrade_rule(binary()) -> map().
+building_upgrade_rule(BuildingType) ->
+    Rules = slg_core_config:get([<<"building_upgrades">>, <<"rules">>]),
+    maps:get(BuildingType, Rules).
+
+-spec building_upgrade_max_level() -> pos_integer().
+building_upgrade_max_level() ->
+    slg_core_config:get([<<"building_upgrades">>, <<"max_level">>]).
 
 %% @doc 同一 BEAM 启动周期使用稳定 owner instance；节点重启后换 ID，必须经租约接管递增 epoch。
 -spec init_owner_instance_id() -> ok.

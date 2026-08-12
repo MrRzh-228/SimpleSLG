@@ -50,3 +50,19 @@ session_replaced_round_trip_test() ->
     {ok, Binary} = slg_protocol_api:encode_payload(session_replaced, #{player_id => 7}),
     ?assertEqual({ok, #{player_id => 7}},
         slg_protocol_api:decode_payload(session_replaced, Binary)).
+
+building_upgrade_round_trip_test() ->
+    {ok, RequestBinary} = slg_protocol_api:encode_payload(upgrade_city_building_request,
+        #{building_id => 11}),
+    ?assertEqual({ok, #{building_id => 11}},
+        slg_protocol_api:decode_payload(upgrade_city_building_request, RequestBinary)),
+    Response = #{building => #{building_id => 11, slot_no => 1,
+            building_type => <<"wood_field">>, level => 1, state => <<"upgrading">>,
+            version => 2, finish_at => 123456, task_id => <<"task-12345678">>},
+        resources => [#{resource_type => <<"wood">>, amount => 900, capacity => 10000,
+            rate_per_second => 1, version => 2}]},
+    {ok, ResponseBinary} = slg_protocol_api:encode_payload(upgrade_city_building_response,
+        Response),
+    {ok, Decoded} = slg_protocol_api:decode_payload(upgrade_city_building_response,
+        ResponseBinary),
+    ?assertEqual(11, maps:get(building_id, maps:get(building, Decoded))).

@@ -29,6 +29,14 @@ init([]) ->
             modules => [slg_player_io_sup]
         },
         #{
+            id => slg_player_building_task_handler,
+            start => {slg_player_building_task_handler, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [slg_player_building_task_handler]
+        },
+        #{
             id => slg_player_session_sup,
             start => {slg_player_session_sup, start_link, []},
             restart => permanent,

@@ -49,7 +49,8 @@ validate(Config) when is_map(Config) ->
         initial_resources(Config),
         non_empty_binary(Config, [<<"registration">>, <<"city_name">>]),
         non_negative_integer(Config, [<<"registration">>, <<"initial_troop_units">>]),
-        initial_buildings(Config)
+        initial_buildings(Config),
+        building_upgrades(Config)
     ]),
     case Errors of
         [] -> validate_partitioning(Config);
@@ -158,6 +159,38 @@ valid_initial_building(#{<<"slot">> := Slot, <<"type">> := Type, <<"level">> := 
     is_non_empty_binary(Type) andalso byte_size(Type) =< 32 andalso
     is_integer(Level) andalso Level > 0;
 valid_initial_building(_Building) -> false.
+
+%% 建筑数值属于版本化数据，不在玩家 callback 中推导或硬编码。每种初始建筑必须恰有
+%% 一条升级规则，保证注册配置与后续升级状态机不会分叉。
+-spec building_upgrades(map()) -> [validation_error()].
+building_upgrades(Config) ->
+    Path = [<<"building_upgrades">>],
+    case value_at(Config, Path) of
+        #{<<"max_level">> := MaxLevel, <<"rules">> := Rules} when is_integer(MaxLevel),
+                MaxLevel > 1, is_map(Rules) ->
+            Types = [maps:get(<<"type">>, Building) || Building <-
+                value_at(Config, [<<"registration">>, <<"buildings">>]), is_map(Building)],
+            case lists:all(fun(Type) -> valid_upgrade_rule(maps:get(Type, Rules, undefined)) end,
+                    Types) of
+                true -> [];
+                false -> [validation_error(Path, invalid_building_upgrades)]
+            end;
+        _ -> [validation_error(Path, invalid_building_upgrades)]
+    end.
+
+-spec valid_upgrade_rule(term()) -> boolean().
+valid_upgrade_rule(#{<<"duration_seconds">> := Duration, <<"cost">> := Cost,
+        <<"rate_delta">> := RateDelta, <<"capacity_delta">> := CapacityDelta}) ->
+    is_integer(Duration) andalso Duration > 0 andalso valid_resource_delta(Cost, false) andalso
+        valid_resource_delta(RateDelta, true) andalso valid_resource_delta(CapacityDelta, true);
+valid_upgrade_rule(_Rule) -> false.
+
+-spec valid_resource_delta(term(), boolean()) -> boolean().
+valid_resource_delta(Map, AllowEmpty) when is_map(Map) ->
+    (AllowEmpty orelse map_size(Map) > 0) andalso
+        lists:all(fun({Type, Value}) -> is_non_empty_binary(Type) andalso
+            is_integer(Value) andalso Value >= 0 end, maps:to_list(Map));
+valid_resource_delta(_Map, _AllowEmpty) -> false.
 
 -spec validate_partitioning(map()) -> ok | {error, [validation_error()]}.
 validate_partitioning(Config) ->

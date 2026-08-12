@@ -31,5 +31,15 @@
       {"slot": 4, "type": "farm", "level": 1},
       {"slot": 5, "type": "warehouse", "level": 1}
     ]
+  },
+  "building_upgrades": {
+    "max_level": 20,
+    "rules": {
+      "wood_field": {"duration_seconds": 60, "cost": {"wood": 100}, "rate_delta": {"wood": 1}, "capacity_delta": {}},
+      "quarry": {"duration_seconds": 60, "cost": {"stone": 100}, "rate_delta": {"stone": 1}, "capacity_delta": {}},
+      "iron_mine": {"duration_seconds": 60, "cost": {"iron": 100}, "rate_delta": {"iron": 1}, "capacity_delta": {}},
+      "farm": {"duration_seconds": 60, "cost": {"food": 100}, "rate_delta": {"food": 1}, "capacity_delta": {}},
+      "warehouse": {"duration_seconds": 60, "cost": {"wood": 50, "stone": 50}, "rate_delta": {}, "capacity_delta": {"wood": 1000, "stone": 1000, "iron": 1000, "food": 1000}}
+    }
   }
 }

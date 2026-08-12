@@ -74,6 +74,8 @@ message_type(ping_request) -> <<"ping.request.v1">>;
 message_type(pong_response) -> <<"pong.response.v1">>;
 message_type(get_player_snapshot_request) -> <<"player.snapshot.request.v1">>;
 message_type(player_snapshot_response) -> <<"player.snapshot.response.v1">>;
+message_type(upgrade_city_building_request) -> <<"city.building.upgrade.request.v1">>;
+message_type(upgrade_city_building_response) -> <<"city.building.upgrade.response.v1">>;
 message_type(session_replaced) -> <<"session.replaced.v1">>;
 message_type(error_response) -> <<"error.response.v1">>.
 
@@ -84,6 +86,8 @@ with_message(ping_request, Fun) -> Fun('PingRequest');
 with_message(pong_response, Fun) -> Fun('PongResponse');
 with_message(get_player_snapshot_request, Fun) -> Fun('GetPlayerSnapshotRequest');
 with_message(player_snapshot_response, Fun) -> Fun('PlayerSnapshotResponse');
+with_message(upgrade_city_building_request, Fun) -> Fun('UpgradeCityBuildingRequest');
+with_message(upgrade_city_building_response, Fun) -> Fun('UpgradeCityBuildingResponse');
 with_message(session_replaced, Fun) -> Fun('SessionReplaced');
 with_message(error_response, Fun) -> Fun('ErrorResponse');
 with_message(_Type, _Fun) -> failure(unknown_message_type).

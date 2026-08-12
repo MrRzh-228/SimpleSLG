@@ -301,9 +301,20 @@ pending -> running -> succeeded
 
 按一名开发者安排 14 周计划，额外保留 2 周风险缓冲，不用于新增功能。
 
+### 3.1 构建、打包、部署与发布策略
+
+构建和发布不作为同一个阶段处理：
+
+- **构建（Build）** 从第 1 周建立并贯穿全部开发周期，包括依赖解析、代码生成、编译和自动化测试；不能推迟到功能开发结束后集中处理。
+- **打包（Package）** 在第 1 周建立最小 relx release、基础 Linux 开发镜像和 Compose 拓扑骨架，用于尽早验证 OTP 29、NIF、应用启动顺序及节点互联。此时只要求可重复生成和可启动，不视为可交付的生产版本。
+- **部署验证（Deploy Verification）** 随功能纵向切片持续扩充。只有 release 组装、运行时配置、migration 或节点拓扑发生变化时，才执行对应 release 和 Compose 冒烟测试。
+- **正式发布（Release）** 放在第 14 周，包括版本冻结、生产镜像、配置与 Secret 清单、migration 执行顺序、升级/回滚、冷启动、滚动重启、运维文档和验收报告。
+
+因此，第 1 周解决“工程能否被可靠构建和启动”，第 14 周解决“完整 MVP 能否被安全、可重复地交付和运维”；两者目标不同，不重复实施。
+
 | 周期 | 交付内容 | 完成门槛 |
 |---|---|---|
-| 第 1 周 | rebar3 umbrella、OTP 应用骨架、依赖兼容性验证、Compose、ADR | OTP 29 下 compile、release、节点互联成功 |
+| 第 1 周 | rebar3 umbrella、OTP 应用骨架、依赖兼容性验证、最小 relx release、基础 Linux 开发镜像、Compose 拓扑骨架、ADR | OTP 29 下可重复 compile；最小 release 和镜像可启动；节点互联成功；明确不作为生产发布物 |
 | 第 2–3 周 | 配置系统、MySQL/Redis 连接、迁移器、Repository、Outbox、日志指标基础 | 数据库迁移和故障重连 CT 通过 |
 | 第 4 周 | Cowboy HTTP/WS、Protobuf envelope、JWT/bcrypt、刷新令牌、注销、live/ready/metrics | 注册、登录、刷新、注销和二进制 WS 认证通过 |
 | 第 5 周 | 注册 Saga、角色进程、角色恢复、顶号、角色快照 | 中途宕机后可继续完成注册 |
@@ -314,11 +325,11 @@ pending -> running -> succeeded
 | 第 10 周 | MySQL 分区租约、epoch fencing、路由缓存 | 双节点争抢时只有一个合法写入者 |
 | 第 11 周 | 世界要塞、地块占用与完成任务 | 并发建造只产生一个建筑 |
 | 第 12 周 | A*、单分区行军、跨分区到达协议 | 重放和节点故障下部队只到达一次 |
-| 第 13 周 | 分布式故障 CT、性能压测、邮箱和慢任务治理 | 达到容量及恢复指标 |
-| 第 14 周 | relx release、Docker 镜像、运维手册、接口文档、验收报告 | 全量质量门禁和 Compose 冒烟通过 |
+| 第 13 周 | 全系统集成、分布式故障 CT、性能压测、邮箱和慢任务治理、候选版本演练 | 达到容量及恢复指标；候选版本完成冷启动、节点重启和依赖故障演练 |
+| 第 14 周 | 版本冻结、生产 relx releases、生产 Docker 镜像、配置与 Secret 清单、migration 发布顺序、升级/回滚演练、运维手册、接口文档、验收报告 | 全量质量门禁通过；完整 Compose 冷启动和冒烟通过；升级、回滚及滚动重启可复现 |
 | 第 15–16 周 | 依赖、NIF、性能或分布式缺陷缓冲 | 不扩大 MVP 范围 |
 
-截至 2026-08-11，代码已完成第 1～7 周切片。注册与玩家恢复见
+截至 2026-08-12，代码已完成第 1～7 周切片，并已进入第 8 周城市建筑切片开发。注册与玩家恢复见
 [`stage-5-registration-player.md`](stage-5-registration-player.md)，资源惰性结算见
 [`stage-6-resource-settlement.md`](stage-6-resource-settlement.md)；第 7 周从持久 deadline task、
 Redis 到期索引与恢复扫描开始，不得在玩家进程内创建不可恢复 timer。具体实现见
@@ -358,7 +369,11 @@ Common Test 分布式：
 - logic 节点退出后角色在另一节点恢复。
 - Redis 暂停、清空、恢复期间 MySQL 状态不丢失。
 
-质量门禁使用 rebar3 官方命令体系：[rebar3 Commands](https://rebar3.org/docs/commands/)
+质量门禁使用 rebar3 官方命令体系，并按变更风险分层执行，避免每个小切片都重复承担完整发布成本：[rebar3 Commands](https://rebar3.org/docs/commands/)
+
+- **日常变更门禁**：执行 `rebar3 compile`、受影响应用的 EUnit/CT 和 `git diff --check`。
+- **阶段完成门禁**：在日常门禁基础上执行完整 `rebar3 eunit`、相关 Common Test、`rebar3 xref`；涉及 release 组装、运行时配置、migration 或节点拓扑时，额外构建对应 release 并执行 Compose 冒烟。
+- **第 13～14 周候选与正式发布门禁**：执行下列全量命令，并完成多节点故障、冷启动、滚动重启、migration、升级与回滚验证。任何未通过或未执行项都必须记录原因，不得以局部测试替代最终验收。
 
 ```text
 rebar3 compile

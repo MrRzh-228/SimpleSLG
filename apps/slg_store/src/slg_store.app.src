@@ -6,6 +6,7 @@
     {mod, {slg_store_app, []}},
     {applications, [kernel, stdlib, crypto, mysql, eredis, prometheus, slg_core]},
     {env, [
+        {migration_directory, default},
         {enabled, false},
         {mysql_pool_size, 4},
         {redis_pool_size, 2},

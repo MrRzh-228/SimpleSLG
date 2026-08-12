@@ -92,10 +92,9 @@ migrate(Connection) ->
 
 -spec load_and_apply(pid()) -> {ok, [non_neg_integer()]} | {error, term()}.
 load_and_apply(Connection) ->
-    case code:priv_dir(slg_store) of
-        {error, Reason} -> {error, {priv_dir_unavailable, Reason}};
-        PrivDirectory ->
-            Directory = filename:join(PrivDirectory, "migrations"),
+    case migration_directory() of
+        {error, Reason} -> {error, Reason};
+        {ok, Directory} ->
             case migrations(Directory) of
                 {ok, Migrations} ->
                     case applied(Connection) of
@@ -104,6 +103,20 @@ load_and_apply(Connection) ->
                     end;
                 {error, Reason} -> {error, Reason}
             end
+    end.
+
+%% @doc release 默认从应用 priv 读取；测试可显式指向同一工作区 migration，
+%% 避免 rebar3 CT 临时拷贝缺少 priv 时静默把旧 schema 当作最新。
+-spec migration_directory() -> {ok, file:filename_all()} | {error, term()}.
+migration_directory() ->
+    case application:get_env(slg_store, migration_directory, default) of
+        Directory when is_list(Directory); is_binary(Directory) -> {ok, Directory};
+        default ->
+            case code:priv_dir(slg_store) of
+                {error, Reason} -> {error, {priv_dir_unavailable, Reason}};
+                PrivDirectory -> {ok, filename:join(PrivDirectory, "migrations")}
+            end;
+        _ -> {error, invalid_migration_directory}
     end.
 
 -spec ensure_migration_table(pid()) -> ok | {error, term()}.
@@ -186,7 +199,8 @@ migration_effect_present(Connection, 6) ->
         index_matches(Connection, <<"outbox_events">>, <<"idx_outbox_correlation">>,
             <<"correlation_id">>);
 migration_effect_present(Connection, 15) ->
-    check_constraint_matches(Connection, <<"chk_player_resources_capacity">>);
+    check_constraint_matches(Connection, <<"player_resources">>,
+        <<"chk_player_resources_capacity">>);
 migration_effect_present(Connection, 17) ->
     column_matches(Connection, <<"outbox_events">>, <<"max_attempts">>,
         <<"int">>, null, <<"NO">>, <<"10">>) andalso
@@ -198,6 +212,15 @@ migration_effect_present(Connection, 17) ->
             <<"datetime">>, null, <<"YES">>, null) andalso
         index_matches(Connection, <<"outbox_events">>, <<"idx_outbox_claim">>,
             <<"published_at,failed_at,next_attempt_at,claim_until,id">>);
+migration_effect_present(Connection, 18) ->
+    column_matches(Connection, <<"city_buildings">>, <<"task_id">>,
+        <<"varchar">>, 64, <<"YES">>, null) andalso
+        column_matches(Connection, <<"city_buildings">>, <<"completed_task_id">>,
+            <<"varchar">>, 64, <<"YES">>, null) andalso
+        index_matches(Connection, <<"city_buildings">>, <<"idx_city_buildings_finish">>,
+            <<"state,finish_at,id">>) andalso
+        check_constraint_matches(Connection, <<"city_buildings">>,
+            <<"chk_city_buildings_state">>);
 migration_effect_present(_Connection, _Version) -> false.
 
 -spec column_matches(pid(), binary(), binary(), binary(), term(), binary(), term()) -> boolean().
@@ -223,21 +246,26 @@ index_matches(Connection, Table, Index, ExpectedColumns) ->
         _ -> false
     end.
 
--spec check_constraint_matches(pid(), binary()) -> boolean().
-check_constraint_matches(Connection, Constraint) ->
+-spec check_constraint_matches(pid(), binary(), binary()) -> boolean().
+check_constraint_matches(Connection, Table, Constraint) ->
     Sql = <<"SELECT cc.check_clause FROM information_schema.check_constraints cc "
         "JOIN information_schema.table_constraints tc "
         "ON tc.constraint_schema = cc.constraint_schema "
         "AND tc.constraint_name = cc.constraint_name "
         "WHERE cc.constraint_schema = DATABASE() AND cc.constraint_name = ? "
-        "AND tc.table_name = 'player_resources' AND tc.constraint_type = 'CHECK'">>,
-    case mysql:query(Connection, Sql, [Constraint]) of
-        {ok, _Columns, [[Clause0]]} ->
+        "AND tc.table_name = ? AND tc.constraint_type = 'CHECK'">>,
+    case mysql:query(Connection, Sql, [Constraint, Table]) of
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_player_resources_capacity">> ->
             Clause = string:lowercase(to_binary(Clause0)),
             Normalized = binary:replace(binary:replace(binary:replace(binary:replace(
                 Clause, <<"`">>, <<>>, [global]), <<" ">>, <<>>, [global]),
                 <<"(">>, <<>>, [global]), <<")">>, <<>>, [global]),
             Normalized =:= <<"amount<=capacity">>;
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_city_buildings_state">> ->
+            Clause = string:lowercase(to_binary(Clause0)),
+            binary:match(Clause, <<"state">>) =/= nomatch andalso
+                binary:match(Clause, <<"idle">>) =/= nomatch andalso
+                binary:match(Clause, <<"upgrading">>) =/= nomatch;
         _ -> false
     end.
 
@@ -269,10 +297,10 @@ migration_table_exists(Connection) ->
 
 -spec expected_migrations() -> {ok, #{non_neg_integer() => binary()}} | {error, term()}.
 expected_migrations() ->
-    case code:priv_dir(slg_store) of
+    case migration_directory() of
         {error, Reason} -> {error, Reason};
-        PrivDirectory ->
-            case migrations(filename:join(PrivDirectory, "migrations")) of
+        {ok, Directory} ->
+            case migrations(Directory) of
                 {ok, Migrations} -> expected_checksums(Migrations, #{});
                 {error, Reason} -> {error, Reason}
             end

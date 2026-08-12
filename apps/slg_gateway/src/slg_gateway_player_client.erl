@@ -3,7 +3,8 @@
 %% @doc Gateway 到玩家 facade 的分布式适配器。
 %% rendezvous hashing 只选择首选 logic 节点；玩家进程注册表和 MySQL 恢复处理节点变化。
 
--export([attach_account/2, detach/2, snapshot/1, player_nodes/0, route_node/2]).
+-export([attach_account/2, detach/2, snapshot/1, upgrade_building/2,
+    player_nodes/0, route_node/2]).
 
 -spec attach_account(pos_integer(), pid()) -> {ok, map()} | {error, map()}.
 attach_account(AccountId, ConnectionPid) ->
@@ -19,6 +20,9 @@ detach(PlayerId, ConnectionPid) ->
 
 -spec snapshot(pos_integer()) -> {ok, map()} | {error, map()}.
 snapshot(PlayerId) -> call(PlayerId, snapshot, [PlayerId]).
+
+-spec upgrade_building(pos_integer(), map()) -> {ok, map()} | {error, map()}.
+upgrade_building(PlayerId, Command) -> call(PlayerId, upgrade_building, [PlayerId, Command]).
 
 -spec player_nodes() -> [node()].
 player_nodes() -> slg_core_api:service_nodes(player).

@@ -9,7 +9,9 @@
 
 -type operation() ::
     {settle_resources, pos_integer(), binary(), pos_integer(), non_neg_integer()} |
-    {renew_lease, pos_integer(), binary(), pos_integer(), pos_integer()}.
+    {renew_lease, pos_integer(), binary(), pos_integer(), pos_integer()} |
+    {start_building_upgrade, pos_integer(), binary(), pos_integer(), map(), non_neg_integer()} |
+    {complete_building_upgrade, binary(), binary(), pos_integer(), pos_integer(), pos_integer()}.
 
 -spec start_link(pid(), reference(), operation()) -> gen_server:start_ret().
 start_link(OwnerPid, Ref, Operation) ->
@@ -54,4 +56,20 @@ execute({settle_resources, PlayerId, OwnerId, Epoch, NowSeconds}) ->
     Module:settle_resources(PlayerId, OwnerId, Epoch, NowSeconds);
 execute({renew_lease, PlayerId, OwnerId, Epoch, DurationSeconds}) ->
     Module = slg_player_config:io_module(),
-    Module:renew_lease(PlayerId, OwnerId, Epoch, DurationSeconds).
+    Module:renew_lease(PlayerId, OwnerId, Epoch, DurationSeconds);
+execute({start_building_upgrade, PlayerId, OwnerId, Epoch, Command, Now}) ->
+    Module = slg_player_config:io_module(),
+    Module:start_building_upgrade(PlayerId, OwnerId, Epoch, Command, Now);
+execute({complete_building_upgrade, TaskId, SchedulerOwnerId, PlayerId, BuildingId, TargetLevel}) ->
+    %% 完成写入与 scheduler ACK 分属不同权威聚合，崩溃窗口由 building.task_id 的重放幂等收敛。
+    case slg_player_repository:complete_building_upgrade(TaskId, PlayerId, BuildingId, TargetLevel) of
+        {ok, Result} ->
+            case slg_scheduler_api:complete_task(TaskId, SchedulerOwnerId, Result) of
+                {ok, _} -> {ok, Result};
+                {error, Error} -> {error, Error}
+            end;
+        {error, Error} ->
+            _ = slg_scheduler_api:retry_task(TaskId, SchedulerOwnerId,
+                maps:get(code, Error, building_completion_failed)),
+            {error, Error}
+    end.

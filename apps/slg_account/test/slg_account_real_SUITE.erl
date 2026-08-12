@@ -4,12 +4,13 @@
 -export([registration_saga_resume/1, registration_terminal_failure/1,
     registration_login_refresh_logout/1, resource_lazy_settlement/1,
     settlement_commit_fence/1, resource_async_backpressure/1,
-    http_and_binary_websocket_auth/1, utc_seconds/0, settle_resources/4, renew_lease/4]).
+    building_upgrade_idempotency/1, http_and_binary_websocket_auth/1,
+    utc_seconds/0, settle_resources/4, renew_lease/4]).
 
 -spec all() -> [atom()].
 all() -> [registration_saga_resume, registration_terminal_failure,
     registration_login_refresh_logout, resource_lazy_settlement, settlement_commit_fence,
-    resource_async_backpressure,
+    resource_async_backpressure, building_upgrade_idempotency,
     http_and_binary_websocket_auth].
 
 -spec init_per_suite(list()) -> list() | {skip, string()}.
@@ -18,11 +19,20 @@ init_per_suite(Config) ->
         "true" ->
             ok = ensure_loaded(slg_account),
             ok = ensure_loaded(slg_gateway),
+            ok = ensure_loaded(slg_core),
+            ok = ensure_loaded(slg_store),
+            %% rebar3 CT 的 test profile 不复制应用 priv 目录；显式指向工作区配置，
+            %% 仍使用同一份版本化 game config，而不是为测试伪造数值。
+            ok = application:set_env(slg_core, game_config_file,
+                filename:join([workspace_root(), "apps", "slg_core", "priv", "game.v1.json"])),
+            ok = application:set_env(slg_store, migration_directory,
+                filename:join([workspace_root(), "apps", "slg_store", "priv", "migrations"])),
             ok = application:set_env(slg_account, bcrypt_log_rounds, 4),
             ok = application:set_env(slg_account, jwt_secret,
                 <<"real-test-jwt-secret-at-least-32-bytes-long">>),
             ok = application:set_env(slg_gateway, http_port, 0),
             {ok, _} = application:ensure_all_started(slg_account),
+            {ok, _} = application:ensure_all_started(slg_scheduler),
             true = slg_account_password_server:ready(),
             {ok, _} = application:ensure_all_started(slg_gateway),
             {ok, _} = application:ensure_all_started(inets),
@@ -36,6 +46,56 @@ init_per_suite(Config) ->
 end_per_suite(_Config) ->
     _ = application:stop(slg_gateway),
     _ = application:stop(slg_account),
+    ok.
+
+%% @doc 真实 MySQL 验证：同 command_id 重放不重复扣费；完成 task 即使被再次执行也不会二次升级。
+-spec building_upgrade_idempotency(list()) -> ok.
+building_upgrade_idempotency(_Config) ->
+    {AccountName, RegistrationCommandId} = unique_account("building"),
+    Registration = #{command_id => RegistrationCommandId,
+        correlation_id => unique_id("building-registration-correlation"),
+        account_name => AccountName, password => <<"building-integration-password-123">>},
+    {ok, #{account_id := AccountId, player := #{player_id := PlayerId}}} =
+        slg_account_api:register(Registration),
+    {ok, Snapshot0} = slg_player_api:snapshot(PlayerId),
+    [Building0 | _] = maps:get(buildings, Snapshot0),
+    BuildingId = maps:get(building_id, Building0),
+    Wood0 = resource_amount(<<"wood">>, maps:get(resources, Snapshot0)),
+    Command = #{command_id => unique_id("building-upgrade-command"),
+        correlation_id => unique_id("building-upgrade-correlation"), building_id => BuildingId},
+    {ok, First = #{task_id := TaskId, building := #{state := <<"upgrading">>}}} =
+        slg_player_api:upgrade_building(PlayerId, Command),
+    {ok, First} = slg_player_api:upgrade_building(PlayerId, Command),
+    %% 响应中是同一事务扣费后的快照；重复命令返回完全相同的持久结果。
+    100 = Wood0 - resource_amount(<<"wood">>, maps:get(resources, First)),
+    %% 注入可复现的时间窗口：旧速率从 last_settled_at 运行 10 秒后建筑完成，
+    %% scheduler 再迟到 10 秒。完成事务只能按旧速率增加 10 木材，不能追溯使用新速率。
+    ok = slg_store_api:query(<<"UPDATE player_resources SET amount = 900, "
+        "last_settled_at = DATE_SUB(UTC_TIMESTAMP(0), INTERVAL 20 SECOND) "
+        "WHERE player_id = ? AND resource_type = 'wood'">>, [PlayerId]),
+    ok = slg_store_api:query(<<"UPDATE city_buildings b JOIN cities c ON c.id = b.city_id "
+        "JOIN player_resources r ON r.player_id = c.player_id AND r.resource_type = 'wood' "
+        "SET b.finish_at = TIMESTAMPADD(SECOND, 10, r.last_settled_at) "
+        "WHERE b.task_id = ?">>, [TaskId]),
+    ok = slg_store_api:query(<<"UPDATE tasks SET deadline = "
+        "DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE task_id = ?">>, [TaskId]),
+    {ok, _} = slg_scheduler_api:run_task_once(),
+    ok = wait_until(fun() -> task_succeeded(TaskId) end, 5000),
+    {ok, _ResourceColumns, [[910, 2]]} = slg_store_api:query(
+        <<"SELECT amount, rate_per_second FROM player_resources "
+            "WHERE player_id = ? AND resource_type = 'wood'">>, [PlayerId]),
+    {ok, Snapshot2} = slg_player_api:snapshot(PlayerId),
+    [Building2 | _] = [Building || Building <- maps:get(buildings, Snapshot2),
+        maps:get(building_id, Building) =:= BuildingId],
+    2 = maps:get(level, Building2),
+    %% 模拟完成回调的迟到重放；completed_task_id 使其成为只读成功。
+    {ok, #{outcome := already_completed}} =
+        slg_player_repository:complete_building_upgrade(TaskId, PlayerId, BuildingId, 2),
+    {ok, Snapshot3} = slg_player_api:snapshot(PlayerId),
+    [Building3 | _] = [Building || Building <- maps:get(buildings, Snapshot3),
+        maps:get(building_id, Building) =:= BuildingId],
+    2 = maps:get(level, Building3),
+    cleanup(AccountId, RegistrationCommandId),
     ok.
 
 -spec registration_saga_resume(list()) -> ok.
@@ -621,6 +681,10 @@ cleanup(AccountId, CommandId) ->
 
 -spec cleanup_player(pos_integer()) -> ok.
 cleanup_player(PlayerId) ->
+    %% tasks 不设数据库外键，避免调度器历史记录反向阻塞聚合清理；测试清理必须显式删除。
+    ok = slg_store_api:query(<<"DELETE FROM tasks WHERE aggregate_type = 'city_building' "
+        "AND aggregate_id IN (SELECT b.id FROM city_buildings b JOIN cities c ON c.id = b.city_id "
+        "WHERE c.player_id = ?)">>, [PlayerId]),
     ok = slg_store_api:query(<<"DELETE FROM outbox_events WHERE aggregate_type = 'player' "
         "AND aggregate_id = ?">>, [PlayerId]),
     ok = slg_store_api:query(<<"DELETE FROM troops WHERE player_id = ?">>, [PlayerId]),
@@ -631,6 +695,25 @@ cleanup_player(PlayerId) ->
     ok = slg_store_api:query(<<"DELETE FROM cities WHERE player_id = ?">>, [PlayerId]),
     ok = slg_store_api:query(<<"DELETE FROM players WHERE id = ?">>, [PlayerId]),
     ok.
+
+-spec resource_amount(binary(), [map()]) -> non_neg_integer().
+resource_amount(Type, Resources) ->
+    maps:get(amount, hd([Resource || Resource <- Resources,
+        maps:get(resource_type, Resource) =:= Type])).
+
+-spec task_succeeded(binary()) -> boolean().
+task_succeeded(TaskId) ->
+    case slg_store_api:task_state(TaskId) of
+        {ok, #{status := succeeded}} -> true;
+        _ -> false
+    end.
+
+-spec workspace_root() -> file:filename_all().
+workspace_root() ->
+    %% CT 会切换 cwd 到日志目录；从 test beam 的稳定 _build/test/lib/... 位置回溯仓库根目录。
+    Beam = code:which(?MODULE),
+    filename:dirname(filename:dirname(filename:dirname(filename:dirname(filename:dirname(
+        filename:dirname(Beam)))))).
 
 -spec assert_initialized_once(pos_integer(), pos_integer()) -> ok.
 assert_initialized_once(AccountId, PlayerId) ->

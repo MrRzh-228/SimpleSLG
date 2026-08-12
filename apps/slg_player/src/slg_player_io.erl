@@ -7,3 +7,5 @@
     {ok, [map()]} | {error, map()}.
 -callback renew_lease(pos_integer(), binary(), pos_integer(), pos_integer()) ->
     {ok, pos_integer()} | {error, map()}.
+-callback start_building_upgrade(pos_integer(), binary(), pos_integer(), map(), non_neg_integer()) ->
+    {ok, map()} | {error, map()}.

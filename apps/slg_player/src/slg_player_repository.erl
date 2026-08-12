@@ -6,6 +6,7 @@
 
 -export([reserve_birth/1, initialize_registration/1, fail_registration/2, registration/1,
     find_player_id_by_account/1, load_snapshot/1, settle_resources/4,
+    start_building_upgrade/5, complete_building_upgrade/4,
     acquire_lease/3, acquire_session_lease/4, renew_lease/4, release_lease/3]).
 
 -spec reserve_birth(binary()) -> {ok, atom()} | {error, map()}.
@@ -82,6 +83,299 @@ settle_resources(PlayerId, OwnerId, Epoch, NowSeconds) ->
             {error, Reason} -> {error, Reason}
         end
     end), resource_settlement_failed).
+
+%% @doc 升级命令在同一 MySQL 事务内完成 lease fencing、命令幂等、惰性结算、扣费、
+%% 单城队列占位和 deadline task 落库。任务索引即使未写入 Redis，也会由 scheduler 的 MySQL 扫描发现。
+-spec start_building_upgrade(pos_integer(), binary(), pos_integer(), map(), non_neg_integer()) ->
+    {ok, map()} | {error, map()}.
+start_building_upgrade(PlayerId, OwnerId, Epoch,
+        #{command_id := CommandId, building_id := BuildingId, correlation_id := CorrelationId}, Now)
+        when is_binary(CommandId), is_integer(BuildingId), BuildingId > 0,
+                is_binary(CorrelationId), is_integer(Now), Now >= 0 ->
+    TaskId = slg_player_building:task_id(),
+    normalize_transaction(slg_store_api:transaction(fun(Tx) ->
+        case validate_write_lease(Tx, PlayerId, OwnerId, Epoch) of
+            ok ->
+                case start_building_upgrade_tx(Tx, PlayerId, CommandId, BuildingId,
+                        CorrelationId, TaskId, Now) of
+                    {ok, _Result} = Success ->
+                        %% 扣费与 task 落库期间 lease 可能在数据库时钟下过期；提交前再次 fencing，
+                        %% 确保旧在线 owner 绝不会留下一个已扣费的升级命令。
+                        case validate_write_lease(Tx, PlayerId, OwnerId, Epoch) of
+                            ok -> Success;
+                            {error, Reason} -> {error, Reason}
+                        end;
+                    {error, _Reason} = Failure -> Failure
+                end;
+            {error, Reason} -> {error, Reason}
+        end
+    end), building_upgrade_failed);
+start_building_upgrade(_PlayerId, _OwnerId, _Epoch, _Command, _Now) ->
+    {error, slg_player_error:new(validation, invalid_building_upgrade_command)}.
+
+%% @doc task handler 可被重投。仅 task_id 仍匹配 upgrading 行时升级一次；已完成记录直接成功，
+%% 避免 scheduler claim 恢复或重复投递把同一建筑连升多级。
+-spec complete_building_upgrade(binary(), pos_integer(), pos_integer(), pos_integer()) ->
+    {ok, map()} | {error, map()}.
+complete_building_upgrade(TaskId, PlayerId, BuildingId, TargetLevel)
+        when is_binary(TaskId), is_integer(PlayerId), PlayerId > 0,
+                is_integer(BuildingId), BuildingId > 0,
+                is_integer(TargetLevel), TargetLevel > 0 ->
+    normalize_transaction(slg_store_api:transaction(fun(Tx) ->
+        complete_building_upgrade_tx(Tx, TaskId, PlayerId, BuildingId, TargetLevel)
+    end), building_upgrade_completion_failed);
+complete_building_upgrade(_TaskId, _PlayerId, _BuildingId, _TargetLevel) ->
+    {error, slg_player_error:new(validation, invalid_building_completion)}.
+
+-spec start_building_upgrade_tx(slg_store_api:tx(), pos_integer(), binary(), pos_integer(),
+    binary(), binary(), non_neg_integer()) -> {ok, map()} | {error, term()}.
+start_building_upgrade_tx(Tx, PlayerId, CommandId, BuildingId, CorrelationId, TaskId, Now) ->
+    RequestHash = crypto:hash(sha256, <<"city.building.upgrade:",
+        (integer_to_binary(BuildingId))/binary>>),
+    Insert = <<"INSERT INTO processed_commands "
+        "(command_id, command_type, owner_id, request_hash, expires_at) "
+        "VALUES (?, 'city.building.upgrade', ?, ?, DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 7 DAY)) "
+        "ON DUPLICATE KEY UPDATE command_id = VALUES(command_id)">>,
+    case slg_store_api:query(Tx, Insert, [CommandId, PlayerId, RequestHash]) of
+        ok -> resolve_building_upgrade_command(Tx, PlayerId, CommandId, RequestHash,
+            BuildingId, CorrelationId, TaskId, Now);
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec resolve_building_upgrade_command(slg_store_api:tx(), pos_integer(), binary(), binary(),
+    pos_integer(), binary(), binary(), non_neg_integer()) -> {ok, map()} | {error, term()}.
+resolve_building_upgrade_command(Tx, PlayerId, CommandId, RequestHash, BuildingId,
+        CorrelationId, TaskId, Now) ->
+    Sql = <<"SELECT command_type, owner_id, request_hash, CAST(result_payload AS CHAR) "
+        "FROM processed_commands WHERE command_id = ? FOR UPDATE">>,
+    case slg_store_api:query(Tx, Sql, [CommandId]) of
+        {ok, _Columns, [[<<"city.building.upgrade">>, PlayerId, RequestHash, Result]]} ->
+            case nullish(Result) of
+                true -> create_building_upgrade(Tx, PlayerId, CommandId, BuildingId,
+                    CorrelationId, TaskId, Now);
+                false -> existing_building_upgrade(Tx, PlayerId, to_binary(Result))
+            end;
+        {ok, _Columns, [_]} ->
+            {error, slg_player_error:new(conflict, command_id_reused)};
+        {error, Reason} -> {error, Reason};
+        _ -> {error, slg_player_error:new(internal, command_resolution_failed)}
+    end.
+
+-spec create_building_upgrade(slg_store_api:tx(), pos_integer(), binary(), pos_integer(),
+    binary(), binary(), non_neg_integer()) -> {ok, map()} | {error, term()}.
+create_building_upgrade(Tx, PlayerId, CommandId, BuildingId, CorrelationId, TaskId, Now) ->
+    %% 锁定同城全部建筑行，使“检查空队列”和“占用目标建筑”形成同一临界区。
+    BuildingsSql = <<"SELECT b.id, b.city_id, b.slot_no, b.building_type, b.level, b.state, b.version "
+        "FROM city_buildings b JOIN cities c ON c.id = b.city_id "
+        "WHERE c.player_id = ? ORDER BY b.id FOR UPDATE">>,
+    case slg_store_api:query(Tx, BuildingsSql, [PlayerId]) of
+        {ok, _Columns, Rows} ->
+            case upgrade_building_row(Rows, BuildingId) of
+                {error, Reason} -> {error, Reason};
+                {ok, Building} ->
+                    case city_queue_available(Rows) of
+                        false -> {error, slg_player_error:new(conflict, city_build_queue_busy, true)};
+                        true -> plan_and_persist_building_upgrade(Tx, PlayerId, CommandId,
+                            CorrelationId, TaskId, Now, Building)
+                    end
+            end;
+        {error, Reason} -> {error, Reason};
+        _ -> {error, slg_player_error:new(internal, building_lookup_failed)}
+    end.
+
+-spec upgrade_building_row([[term()]], pos_integer()) -> {ok, map()} | {error, map()}.
+upgrade_building_row(Rows, BuildingId) ->
+    case [#{building_id => Id, city_id => CityId, slot_no => Slot, building_type => to_binary(Type),
+            level => Level, state => to_binary(State), version => Version} ||
+            [Id, CityId, Slot, Type, Level, State, Version] <- Rows, Id =:= BuildingId] of
+        [Building] ->
+            case maps:get(state, Building) of
+                <<"idle">> -> {ok, Building};
+                _ -> {error, slg_player_error:new(conflict, building_already_upgrading, true)}
+            end;
+        [] -> {error, slg_player_error:new(validation, building_not_owned)}
+    end.
+
+-spec city_queue_available([[term()]]) -> boolean().
+city_queue_available(Rows) ->
+    not lists:any(fun([_Id, _CityId, _Slot, _Type, _Level, State, _Version]) ->
+        to_binary(State) =:= <<"upgrading">>
+    end, Rows).
+
+-spec plan_and_persist_building_upgrade(slg_store_api:tx(), pos_integer(), binary(), binary(),
+    binary(), non_neg_integer(), map()) -> {ok, map()} | {error, term()}.
+plan_and_persist_building_upgrade(Tx, PlayerId, CommandId, CorrelationId, TaskId, Now, Building) ->
+    case slg_player_building:upgrade_plan(Building) of
+        {error, Code} -> {error, slg_player_error:new(validation, Code)};
+        {ok, Plan = #{cost := Cost, duration_seconds := Duration, target_level := TargetLevel}} ->
+            case settle_resources_tx(Tx, PlayerId, Now) of
+                {error, Reason} -> {error, Reason};
+                {ok, SettledResources} ->
+                    case slg_player_resource:consume(SettledResources, Cost) of
+                        {error, insufficient_resources} ->
+                            {error, slg_player_error:new(conflict, insufficient_resources, true)};
+                        {error, _} -> {error, slg_player_error:new(internal, invalid_building_cost)};
+                        {ok, Resources} ->
+                            case persist_consumed_resources(Tx, PlayerId, SettledResources, Resources) of
+                                ok -> persist_building_upgrade(Tx, PlayerId, CommandId,
+                                    CorrelationId, TaskId, Now, Building, Plan, Resources, TargetLevel, Duration);
+                                {error, Reason} -> {error, Reason}
+                            end
+                    end
+            end
+    end.
+
+-spec persist_consumed_resources(slg_store_api:tx(), pos_integer(), [map()], [map()]) ->
+    ok | {error, term()}.
+persist_consumed_resources(_Tx, _PlayerId, [], []) -> ok;
+persist_consumed_resources(Tx, PlayerId,
+        [#{resource_type := Type, version := Version} | OldRest],
+        [#{resource_type := Type, amount := Amount} | NewRest]) ->
+    Sql = <<"UPDATE player_resources SET amount = ?, version = version + 1 "
+        "WHERE player_id = ? AND resource_type = ? AND version = ?">>,
+    case slg_store_api:query(Tx, Sql, [Amount, PlayerId, Type, Version]) of
+        ok -> persist_consumed_resources(Tx, PlayerId, OldRest, NewRest);
+        {error, Reason} -> {error, Reason}
+    end;
+persist_consumed_resources(_Tx, _PlayerId, _Old, _New) ->
+    {error, slg_player_error:new(internal, resource_version_mismatch)}.
+
+-spec persist_building_upgrade(slg_store_api:tx(), pos_integer(), binary(), binary(), binary(),
+    non_neg_integer(), map(), map(), [map()], pos_integer(), pos_integer()) ->
+    {ok, map()} | {error, term()}.
+persist_building_upgrade(Tx, PlayerId, CommandId, CorrelationId, TaskId, Now, Building,
+        Plan, Resources, TargetLevel, Duration) ->
+    BuildingId = maps:get(building_id, Building),
+    Version = maps:get(version, Building),
+    Update = <<"UPDATE city_buildings SET state = 'upgrading', task_id = ?, "
+        "started_at = UTC_TIMESTAMP(6), finish_at = TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP(6)), "
+        "version = version + 1 WHERE id = ? AND state = 'idle' AND version = ?">>,
+    case slg_store_api:query(Tx, Update, [TaskId, Duration, BuildingId, Version]) of
+        ok ->
+            Task = #{task_id => TaskId, task_type => <<"city.building.complete.v1">>,
+                aggregate_type => <<"city_building">>, aggregate_id => BuildingId,
+                command_id => CommandId, deadline => Now + Duration,
+                payload => #{player_id => PlayerId, building_id => BuildingId,
+                    target_level => TargetLevel}, payload_version => 1, max_attempts => 10},
+            case slg_store_api:enqueue_task(Tx, Task) of
+                {ok, TaskId} -> finish_building_upgrade_command(Tx, PlayerId, CommandId,
+                    CorrelationId, TaskId, Building#{state => <<"upgrading">>,
+                        task_id => TaskId, finish_at => Now + Duration, version => Version + 1},
+                    Resources, Plan);
+                {error, Reason} -> {error, Reason}
+            end;
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec finish_building_upgrade_command(slg_store_api:tx(), pos_integer(), binary(), binary(),
+    binary(), map(), [map()], map()) -> {ok, map()} | {error, term()}.
+finish_building_upgrade_command(Tx, PlayerId, CommandId, CorrelationId, TaskId, Building, Resources,
+        _Plan) ->
+    Result = #{building => maps:without([city_id], Building), resources => Resources, task_id => TaskId},
+    Payload = iolist_to_binary(json:encode(Result)),
+    Sql = <<"UPDATE processed_commands SET result_payload = ?, processed_at = UTC_TIMESTAMP(6) "
+        "WHERE command_id = ? AND owner_id = ?">>,
+    case slg_store_api:query(Tx, Sql, [Payload, CommandId, PlayerId]) of
+        ok ->
+            %% 事件与扣费、队列状态和 task 同一事务提交；监听方必须基于 event_id 幂等。
+            Event = #{event_id => event_id(), aggregate_type => <<"city_building">>,
+                aggregate_id => maps:get(building_id, Building), event_type => <<"city.building.upgrade_started">>,
+                correlation_id => CorrelationId, payload => #{player_id => PlayerId,
+                    building_id => maps:get(building_id, Building), task_id => TaskId}, payload_version => 1},
+            case slg_store_api:enqueue_outbox(Tx, Event) of
+                ok -> {ok, Result};
+                {error, Reason} -> {error, Reason}
+            end;
+        {error, Reason} -> {error, Reason}
+    end.
+
+-spec existing_building_upgrade(slg_store_api:tx(), pos_integer(), binary()) ->
+    {ok, map()} | {error, term()}.
+existing_building_upgrade(_Tx, _PlayerId, Json) ->
+    try json:decode(Json) of
+        #{<<"task_id">> := TaskId, <<"building">> := Building, <<"resources">> := Resources}
+                when is_binary(TaskId), is_map(Building), is_list(Resources) ->
+            %% 返回首次提交后的持久结果；重复命令绝不重新结算或扣费。
+            {ok, #{task_id => TaskId, building => json_building(Building),
+                resources => [json_resource(Resource) || Resource <- Resources]}};
+        _ -> {error, slg_player_error:new(internal, invalid_command_result)}
+    catch
+        _:_ -> {error, slg_player_error:new(internal, invalid_command_result)}
+    end.
+
+-spec complete_building_upgrade_tx(slg_store_api:tx(), binary(), pos_integer(), pos_integer(),
+    pos_integer()) -> {ok, map()} | {error, term()}.
+complete_building_upgrade_tx(Tx, TaskId, PlayerId, BuildingId, TargetLevel) ->
+    Sql = <<"SELECT b.id, b.city_id, b.building_type, b.level, b.state, b.task_id, "
+        "b.completed_task_id, b.version, b.finish_at <= UTC_TIMESTAMP(6), "
+        "CAST(UNIX_TIMESTAMP(b.finish_at) AS UNSIGNED) "
+        "FROM city_buildings b JOIN cities c ON c.id = b.city_id "
+        "WHERE b.id = ? AND c.player_id = ? FOR UPDATE">>,
+    case slg_store_api:query(Tx, Sql, [BuildingId, PlayerId]) of
+        {ok, _Columns, [[BuildingId, _CityId, _Type, TargetLevel, <<"idle">>, _Task,
+                TaskId, Version, _Due, _FinishAt]]} ->
+            {ok, #{building_id => BuildingId, level => TargetLevel, version => Version,
+                outcome => already_completed}};
+        {ok, _Columns, [[BuildingId, _CityId, Type, Level, <<"upgrading">>, TaskId,
+                _CompletedTask, Version, 1, FinishAt]]} when Level + 1 =:= TargetLevel ->
+            complete_active_building_upgrade(Tx, TaskId, PlayerId, BuildingId, to_binary(Type),
+                TargetLevel, Version, FinishAt);
+        {ok, _Columns, [[_Id, _CityId, _Type, _Level, <<"upgrading">>, _OtherTask,
+                _CompletedTask, _Version, _Due, _FinishAt]]} ->
+            {error, slg_player_error:new(conflict, building_task_mismatch, false)};
+        {ok, _Columns, [[_Id, _CityId, _Type, _Level, _State, _Task, _CompletedTask,
+                _Version, _Due, _FinishAt]]} ->
+            {error, slg_player_error:new(conflict, building_not_ready, true)};
+        {ok, _Columns, []} -> {error, slg_player_error:new(validation, building_not_owned)};
+        {error, Reason} -> {error, Reason};
+        _ -> {error, slg_player_error:new(internal, building_completion_lookup_failed)}
+    end.
+
+-spec complete_active_building_upgrade(slg_store_api:tx(), binary(), pos_integer(), pos_integer(),
+    binary(), pos_integer(), pos_integer(), non_neg_integer()) -> {ok, map()} | {error, term()}.
+complete_active_building_upgrade(Tx, TaskId, PlayerId, BuildingId, Type, TargetLevel, Version,
+        FinishAt) ->
+    case slg_player_building:upgrade_plan(#{building_type => Type, level => TargetLevel - 1}) of
+        {error, _} -> {error, slg_player_error:new(internal, invalid_building_upgrade_plan)};
+        {ok, #{rate_delta := RateDelta, capacity_delta := CapacityDelta}} ->
+            %% 新产出速率只能从完成 deadline 起生效。先按旧速率结算到 finish_at，
+            %% 再修改速率，避免 scheduler 迟到时把整个施工期间按新速率追溯发放。
+            case settle_resources_tx(Tx, PlayerId, FinishAt) of
+                {error, Reason} -> {error, Reason};
+                {ok, _SettledResources} ->
+                    Update = <<"UPDATE city_buildings SET level = ?, state = 'idle', task_id = NULL, "
+                        "finish_at = NULL, completed_task_id = ?, version = version + 1 "
+                        "WHERE id = ? AND state = 'upgrading' AND task_id = ? AND version = ? "
+                        "AND finish_at <= UTC_TIMESTAMP(6)">>,
+                    case slg_store_api:query(Tx, Update,
+                            [TargetLevel, TaskId, BuildingId, TaskId, Version]) of
+                        ok ->
+                            case apply_building_resource_deltas(Tx, PlayerId,
+                                    RateDelta, CapacityDelta) of
+                                ok -> {ok, #{building_id => BuildingId, level => TargetLevel,
+                                    version => Version + 1, outcome => completed}};
+                                {error, DeltaReason} -> {error, DeltaReason}
+                            end;
+                        {error, UpdateReason} -> {error, UpdateReason}
+                    end
+            end
+    end.
+
+-spec apply_building_resource_deltas(slg_store_api:tx(), pos_integer(), map(), map()) ->
+    ok | {error, term()}.
+apply_building_resource_deltas(Tx, PlayerId, RateDelta, CapacityDelta) ->
+    Types = lists:usort(maps:keys(RateDelta) ++ maps:keys(CapacityDelta)),
+    lists:foldl(fun(Type, ok) ->
+        Rate = maps:get(Type, RateDelta, 0), Capacity = maps:get(Type, CapacityDelta, 0),
+        Sql = <<"UPDATE player_resources SET rate_per_second = rate_per_second + ?, "
+            "capacity = capacity + ?, amount = LEAST(amount, capacity + ?), version = version + 1 "
+            "WHERE player_id = ? AND resource_type = ?">>,
+        case slg_store_api:query(Tx, Sql, [Rate, Capacity, Capacity, PlayerId, Type]) of
+            ok -> ok;
+            {error, Reason} -> {error, Reason}
+        end;
+        (_Type, Error) -> Error
+    end, ok, Types).
 
 -spec validate_write_lease(slg_store_api:tx(), pos_integer(), binary(), pos_integer()) ->
     ok | {error, term()}.
@@ -490,12 +784,15 @@ load_resources(Tx, PlayerId) ->
 
 -spec load_buildings(slg_store_api:tx(), pos_integer()) -> {ok, [map()]} | {error, term()}.
 load_buildings(Tx, CityId) ->
-    Sql = <<"SELECT id, slot_no, building_type, level, state, version "
+    Sql = <<"SELECT id, slot_no, building_type, level, state, version, "
+        "CASE WHEN finish_at IS NULL THEN 0 ELSE CAST(UNIX_TIMESTAMP(finish_at) AS UNSIGNED) END, "
+        "COALESCE(task_id, '') "
         "FROM city_buildings WHERE city_id = ? ORDER BY slot_no">>,
     case slg_store_api:query(Tx, Sql, [CityId]) of
         {ok, _Columns, Rows} -> {ok, [#{building_id => Id, slot_no => Slot,
             building_type => to_binary(Type), level => Level, state => to_binary(State),
-            version => Version} || [Id, Slot, Type, Level, State, Version] <- Rows]};
+            version => Version, finish_at => FinishAt, task_id => to_binary(TaskId)} ||
+            [Id, Slot, Type, Level, State, Version, FinishAt, TaskId] <- Rows]};
         {error, Reason} -> {error, Reason}
     end.
 
@@ -525,6 +822,30 @@ optional(_Key, null, Map) -> Map;
 optional(_Key, undefined, Map) -> Map;
 optional(Key, Value, Map) when Key =:= last_error_code -> Map#{Key => to_binary(Value)};
 optional(Key, Value, Map) -> Map#{Key => Value}.
+
+-spec nullish(term()) -> boolean().
+nullish(null) -> true;
+nullish(undefined) -> true;
+nullish(<<>>) -> true;
+nullish(_) -> false.
+
+-spec json_building(map()) -> map().
+json_building(Building) ->
+    #{building_id => maps:get(<<"building_id">>, Building),
+        slot_no => maps:get(<<"slot_no">>, Building),
+        building_type => maps:get(<<"building_type">>, Building),
+        level => maps:get(<<"level">>, Building), state => maps:get(<<"state">>, Building),
+        version => maps:get(<<"version">>, Building),
+        finish_at => maps:get(<<"finish_at">>, Building, 0),
+        task_id => maps:get(<<"task_id">>, Building, <<>>)}.
+
+-spec json_resource(map()) -> map().
+json_resource(Resource) ->
+    #{resource_type => maps:get(<<"resource_type">>, Resource),
+        amount => maps:get(<<"amount">>, Resource),
+        capacity => maps:get(<<"capacity">>, Resource),
+        rate_per_second => maps:get(<<"rate_per_second">>, Resource),
+        version => maps:get(<<"version">>, Resource)}.
 
 -spec to_status(term()) -> account_created | birth_reserved | completed | failed | unknown.
 to_status(<<"account_created">>) -> account_created;

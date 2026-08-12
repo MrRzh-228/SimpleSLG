@@ -118,6 +118,26 @@ handle_authenticated(Binary, State = #{player_id := PlayerId}) ->
                 false -> protocol_error(invalid_command_id, Envelope, State);
                 {error, _} -> protocol_error(invalid_snapshot_payload, Envelope, State)
             end;
+        {ok, Envelope = #{message_type := <<"city.building.upgrade.request.v1">>,
+                command_id := CommandId, payload := Payload}} ->
+            case valid_command_id(CommandId) andalso
+                    slg_protocol_api:decode_payload(upgrade_city_building_request, Payload) of
+                {ok, #{building_id := BuildingId}} when is_integer(BuildingId), BuildingId > 0 ->
+                    Command = #{command_id => CommandId,
+                        correlation_id => maps:get(correlation_id, Envelope, <<>>),
+                        building_id => BuildingId},
+                    case slg_gateway_player_client:upgrade_building(PlayerId, Command) of
+                        {ok, Result} ->
+                            Response = response(upgrade_city_building_response, Envelope,
+                                PlayerId, Result),
+                            {[{binary, Response}], State};
+                        {error, Error} -> protocol_error(maps:get(code, Error,
+                            building_upgrade_failed), maps:get(retryable, Error, false),
+                            Envelope, State)
+                    end;
+                false -> protocol_error(invalid_command_id, Envelope, State);
+                {error, _} -> protocol_error(invalid_building_upgrade_payload, Envelope, State)
+            end;
         {ok, Envelope} -> protocol_error(unknown_message_type, Envelope, State);
         {error, _} -> {[{close, ?CLOSE_POLICY, <<"invalid protobuf envelope">>}], State}
     end.

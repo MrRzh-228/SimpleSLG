@@ -57,6 +57,17 @@ message BuildingSnapshot {
   uint32 level = 4;
   string state = 5;
   uint64 version = 6;
+  uint64 finish_at = 7;
+  string task_id = 8;
+}
+
+message UpgradeCityBuildingRequest {
+  uint64 building_id = 1;
+}
+
+message UpgradeCityBuildingResponse {
+  BuildingSnapshot building = 1;
+  repeated ResourceSnapshot resources = 2;
 }
 
 message TroopSnapshot {

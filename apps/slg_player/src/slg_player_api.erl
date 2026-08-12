@@ -3,7 +3,8 @@
 %% @doc 玩家领域公开 facade；调用方只携带稳定 ID，不依赖动态 supervisor、global 名称或 gen_server 消息。
 
 -export([health/0, registration_world/0, resume_registration/1, registration_status/1,
-    summary_by_account/1, attach_account/2, detach/2, snapshot/1]).
+    summary_by_account/1, attach_account/2, detach/2, snapshot/1, upgrade_building/2,
+    building_completed/2]).
 
 -spec health() -> map().
 health() -> (slg_core_api:health())#{application => slg_player}.
@@ -58,6 +59,25 @@ snapshot(PlayerId) ->
         {error, Reason} -> {error, Reason}
     end.
 
+-spec upgrade_building(pos_integer(), map()) -> {ok, map()} | {error, map()}.
+upgrade_building(PlayerId, Command) when is_map(Command) ->
+    case valid_upgrade_command(Command) of
+        true ->
+            case ensure_player(PlayerId) of
+                {ok, PlayerPid} -> slg_player_session:upgrade_building(PlayerPid, Command);
+                {error, Reason} -> {error, Reason}
+            end;
+        false -> {error, slg_player_error:new(validation, invalid_building_upgrade_command)}
+    end.
+
+%% @doc scheduler 完成写入提交后调用。离线角色没有进程时无需补发，下一次恢复会直接读 MySQL。
+-spec building_completed(pos_integer(), map()) -> ok.
+building_completed(PlayerId, Completion) when is_map(Completion) ->
+    case global:whereis_name(global_name(PlayerId)) of
+        PlayerPid when is_pid(PlayerPid) -> slg_player_session:building_completed(PlayerPid, Completion);
+        undefined -> ok
+    end.
+
 -spec ensure_player(pos_integer()) -> {ok, pid()} | {error, map()}.
 ensure_player(PlayerId) ->
     case global:whereis_name(global_name(PlayerId)) of
@@ -107,3 +127,10 @@ domain_start_error([Head | Rest]) ->
     end;
 domain_start_error([]) -> error;
 domain_start_error(_Other) -> error.
+
+-spec valid_upgrade_command(map()) -> boolean().
+valid_upgrade_command(#{command_id := CommandId, correlation_id := CorrelationId,
+        building_id := BuildingId}) ->
+    is_binary(CommandId) andalso byte_size(CommandId) >= 8 andalso byte_size(CommandId) =< 64 andalso
+        is_binary(CorrelationId) andalso is_integer(BuildingId) andalso BuildingId > 0;
+valid_upgrade_command(_Command) -> false.

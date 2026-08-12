@@ -4,17 +4,24 @@
 -export([migration_and_outbox/1, transaction_rollback/1, redis_round_trip/1,
     bounded_mysql_admission/1, transaction_connection_loss/1,
     supervised_connection_recovery/1, migration_ddl_recovery/1,
-    outbox_claim_migration_recovery/1]).
+    outbox_claim_migration_recovery/1, building_upgrade_migration_recovery/1]).
 
 -spec all() -> [atom()].
 all() -> [migration_and_outbox, transaction_rollback, redis_round_trip,
     bounded_mysql_admission, transaction_connection_loss, supervised_connection_recovery,
-    migration_ddl_recovery, outbox_claim_migration_recovery].
+    migration_ddl_recovery, outbox_claim_migration_recovery,
+    building_upgrade_migration_recovery].
 
 -spec init_per_suite(list()) -> list() | {skip, string()}.
 init_per_suite(Config) ->
     case os:getenv("SLG_REAL_DB_TESTS") of
         "true" ->
+            ok = ensure_loaded(slg_core),
+            ok = ensure_loaded(slg_store),
+            ok = application:set_env(slg_core, game_config_file,
+                filename:join([workspace_root(), "apps", "slg_core", "priv", "game.v1.json"])),
+            ok = application:set_env(slg_store, migration_directory,
+                filename:join([workspace_root(), "apps", "slg_store", "priv", "migrations"])),
             {ok, _} = application:ensure_all_started(slg_store),
             ok = wait_until(fun storage_ready/0, 10000),
             {ok, _Applied} = slg_store_api:migrate(),
@@ -27,6 +34,19 @@ init_per_suite(Config) ->
 end_per_suite(_Config) ->
     _ = application:stop(slg_store),
     ok.
+
+-spec ensure_loaded(atom()) -> ok.
+ensure_loaded(Application) ->
+    case application:load(Application) of
+        ok -> ok;
+        {error, {already_loaded, Application}} -> ok
+    end.
+
+-spec workspace_root() -> file:filename_all().
+workspace_root() ->
+    Beam = code:which(?MODULE),
+    filename:dirname(filename:dirname(filename:dirname(filename:dirname(filename:dirname(
+        filename:dirname(Beam)))))).
 
 -spec migration_and_outbox(list()) -> ok.
 migration_and_outbox(_Config) ->
@@ -84,6 +104,25 @@ outbox_claim_migration_recovery(_Config) ->
     after
         ok = slg_store_api:query(
             <<"INSERT INTO schema_migrations (version, name, checksum) VALUES (17, ?, ?) "
+                "ON DUPLICATE KEY UPDATE name = VALUES(name), checksum = VALUES(checksum)">>,
+            [Name, Checksum])
+    end,
+    ok.
+
+%% 018 的 ALTER 已提交但版本记录缺失时，恢复检查必须在 city_buildings 上识别约束，
+%% 直接补记 migration，而不能再次执行 ADD COLUMN/CONSTRAINT。
+-spec building_upgrade_migration_recovery(list()) -> ok.
+building_upgrade_migration_recovery(_Config) ->
+    {ok, _Columns, [[Name, Checksum]]} = slg_store_api:query(
+        <<"SELECT name, checksum FROM schema_migrations WHERE version = 18">>, []),
+    try
+        ok = slg_store_api:query(<<"DELETE FROM schema_migrations WHERE version = 18">>, []),
+        pending = slg_store_migrator:schema_status(),
+        {ok, [18]} = slg_store_api:migrate(),
+        ready = slg_store_migrator:schema_status()
+    after
+        ok = slg_store_api:query(
+            <<"INSERT INTO schema_migrations (version, name, checksum) VALUES (18, ?, ?) "
                 "ON DUPLICATE KEY UPDATE name = VALUES(name), checksum = VALUES(checksum)">>,
             [Name, Checksum])
     end,

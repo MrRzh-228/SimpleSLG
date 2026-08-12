@@ -106,7 +106,18 @@
         building_type           => unicode:chardata(), % = 3, optional
         level                   => non_neg_integer(), % = 4, optional, 32 bits
         state                   => unicode:chardata(), % = 5, optional
-        version                 => non_neg_integer() % = 6, optional, 64 bits
+        version                 => non_neg_integer(), % = 6, optional, 64 bits
+        finish_at               => non_neg_integer(), % = 7, optional, 64 bits
+        task_id                 => unicode:chardata() % = 8, optional
+       }.
+
+-type 'UpgradeCityBuildingRequest'() ::
+      #{building_id             => non_neg_integer() % = 1, optional, 64 bits
+       }.
+
+-type 'UpgradeCityBuildingResponse'() ::
+      #{building                => 'BuildingSnapshot'(), % = 1, optional
+        resources               => ['ResourceSnapshot'()] % = 2, repeated
        }.
 
 -type 'TroopSnapshot'() ::
@@ -137,9 +148,9 @@
       #{player_id               => non_neg_integer() % = 1, optional, 64 bits
        }.
 
--export_type(['Envelope'/0, 'WsAuthRequest'/0, 'WsAuthResponse'/0, 'PingRequest'/0, 'PongResponse'/0, 'ErrorResponse'/0, 'GetPlayerSnapshotRequest'/0, 'ResourceSnapshot'/0, 'BuildingSnapshot'/0, 'TroopSnapshot'/0, 'PlayerSnapshotResponse'/0, 'SessionReplaced'/0]).
--type '$msg_name'() :: 'Envelope' | 'WsAuthRequest' | 'WsAuthResponse' | 'PingRequest' | 'PongResponse' | 'ErrorResponse' | 'GetPlayerSnapshotRequest' | 'ResourceSnapshot' | 'BuildingSnapshot' | 'TroopSnapshot' | 'PlayerSnapshotResponse' | 'SessionReplaced'.
--type '$msg'() :: 'Envelope'() | 'WsAuthRequest'() | 'WsAuthResponse'() | 'PingRequest'() | 'PongResponse'() | 'ErrorResponse'() | 'GetPlayerSnapshotRequest'() | 'ResourceSnapshot'() | 'BuildingSnapshot'() | 'TroopSnapshot'() | 'PlayerSnapshotResponse'() | 'SessionReplaced'().
+-export_type(['Envelope'/0, 'WsAuthRequest'/0, 'WsAuthResponse'/0, 'PingRequest'/0, 'PongResponse'/0, 'ErrorResponse'/0, 'GetPlayerSnapshotRequest'/0, 'ResourceSnapshot'/0, 'BuildingSnapshot'/0, 'UpgradeCityBuildingRequest'/0, 'UpgradeCityBuildingResponse'/0, 'TroopSnapshot'/0, 'PlayerSnapshotResponse'/0, 'SessionReplaced'/0]).
+-type '$msg_name'() :: 'Envelope' | 'WsAuthRequest' | 'WsAuthResponse' | 'PingRequest' | 'PongResponse' | 'ErrorResponse' | 'GetPlayerSnapshotRequest' | 'ResourceSnapshot' | 'BuildingSnapshot' | 'UpgradeCityBuildingRequest' | 'UpgradeCityBuildingResponse' | 'TroopSnapshot' | 'PlayerSnapshotResponse' | 'SessionReplaced'.
+-type '$msg'() :: 'Envelope'() | 'WsAuthRequest'() | 'WsAuthResponse'() | 'PingRequest'() | 'PongResponse'() | 'ErrorResponse'() | 'GetPlayerSnapshotRequest'() | 'ResourceSnapshot'() | 'BuildingSnapshot'() | 'UpgradeCityBuildingRequest'() | 'UpgradeCityBuildingResponse'() | 'TroopSnapshot'() | 'PlayerSnapshotResponse'() | 'SessionReplaced'().
 -export_type(['$msg_name'/0, '$msg'/0]).
 
 -if(?OTP_RELEASE >= 24).
@@ -165,6 +176,8 @@ encode_msg(Msg, MsgName, Opts) ->
         'GetPlayerSnapshotRequest' -> encode_msg_GetPlayerSnapshotRequest(id(Msg, TrUserData), TrUserData);
         'ResourceSnapshot' -> encode_msg_ResourceSnapshot(id(Msg, TrUserData), TrUserData);
         'BuildingSnapshot' -> encode_msg_BuildingSnapshot(id(Msg, TrUserData), TrUserData);
+        'UpgradeCityBuildingRequest' -> encode_msg_UpgradeCityBuildingRequest(id(Msg, TrUserData), TrUserData);
+        'UpgradeCityBuildingResponse' -> encode_msg_UpgradeCityBuildingResponse(id(Msg, TrUserData), TrUserData);
         'TroopSnapshot' -> encode_msg_TroopSnapshot(id(Msg, TrUserData), TrUserData);
         'PlayerSnapshotResponse' -> encode_msg_PlayerSnapshotResponse(id(Msg, TrUserData), TrUserData);
         'SessionReplaced' -> encode_msg_SessionReplaced(id(Msg, TrUserData), TrUserData)
@@ -502,15 +515,74 @@ encode_msg_BuildingSnapshot(#{} = M, Bin, TrUserData) ->
                  end;
              _ -> B4
          end,
+    B6 = case M of
+             #{version := F6} ->
+                 begin
+                     TrF6 = id(F6, TrUserData),
+                     if TrF6 =:= 0 -> B5;
+                        true -> e_varint(TrF6, <<B5/binary, 48>>, TrUserData)
+                     end
+                 end;
+             _ -> B5
+         end,
+    B7 = case M of
+             #{finish_at := F7} ->
+                 begin
+                     TrF7 = id(F7, TrUserData),
+                     if TrF7 =:= 0 -> B6;
+                        true -> e_varint(TrF7, <<B6/binary, 56>>, TrUserData)
+                     end
+                 end;
+             _ -> B6
+         end,
     case M of
-        #{version := F6} ->
+        #{task_id := F8} ->
             begin
-                TrF6 = id(F6, TrUserData),
-                if TrF6 =:= 0 -> B5;
-                   true -> e_varint(TrF6, <<B5/binary, 48>>, TrUserData)
+                TrF8 = id(F8, TrUserData),
+                case is_empty_string(TrF8) of
+                    true -> B7;
+                    false -> e_type_string(TrF8, <<B7/binary, 66>>, TrUserData)
                 end
             end;
-        _ -> B5
+        _ -> B7
+    end.
+
+encode_msg_UpgradeCityBuildingRequest(Msg, TrUserData) -> encode_msg_UpgradeCityBuildingRequest(Msg, <<>>, TrUserData).
+
+
+encode_msg_UpgradeCityBuildingRequest(#{} = M, Bin, TrUserData) ->
+    case M of
+        #{building_id := F1} ->
+            begin
+                TrF1 = id(F1, TrUserData),
+                if TrF1 =:= 0 -> Bin;
+                   true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                end
+            end;
+        _ -> Bin
+    end.
+
+encode_msg_UpgradeCityBuildingResponse(Msg, TrUserData) -> encode_msg_UpgradeCityBuildingResponse(Msg, <<>>, TrUserData).
+
+
+encode_msg_UpgradeCityBuildingResponse(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{building := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     if TrF1 =:= undefined -> Bin;
+                        true -> e_mfield_UpgradeCityBuildingResponse_building(TrF1, <<Bin/binary, 10>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    case M of
+        #{resources := F2} ->
+            TrF2 = id(F2, TrUserData),
+            if TrF2 == [] -> B1;
+               true -> e_field_UpgradeCityBuildingResponse_resources(TrF2, B1, TrUserData)
+            end;
+        _ -> B1
     end.
 
 encode_msg_TroopSnapshot(Msg, TrUserData) -> encode_msg_TroopSnapshot(Msg, <<>>, TrUserData).
@@ -715,6 +787,22 @@ encode_msg_SessionReplaced(#{} = M, Bin, TrUserData) ->
         _ -> Bin
     end.
 
+e_mfield_UpgradeCityBuildingResponse_building(Msg, Bin, TrUserData) ->
+    SubBin = encode_msg_BuildingSnapshot(Msg, <<>>, TrUserData),
+    Bin2 = e_varint(byte_size(SubBin), Bin),
+    <<Bin2/binary, SubBin/binary>>.
+
+e_mfield_UpgradeCityBuildingResponse_resources(Msg, Bin, TrUserData) ->
+    SubBin = encode_msg_ResourceSnapshot(Msg, <<>>, TrUserData),
+    Bin2 = e_varint(byte_size(SubBin), Bin),
+    <<Bin2/binary, SubBin/binary>>.
+
+e_field_UpgradeCityBuildingResponse_resources([Elem | Rest], Bin, TrUserData) ->
+    Bin2 = <<Bin/binary, 18>>,
+    Bin3 = e_mfield_UpgradeCityBuildingResponse_resources(id(Elem, TrUserData), Bin2, TrUserData),
+    e_field_UpgradeCityBuildingResponse_resources(Rest, Bin3, TrUserData);
+e_field_UpgradeCityBuildingResponse_resources([], Bin, _TrUserData) -> Bin.
+
 e_mfield_PlayerSnapshotResponse_resources(Msg, Bin, TrUserData) ->
     SubBin = encode_msg_ResourceSnapshot(Msg, <<>>, TrUserData),
     Bin2 = e_varint(byte_size(SubBin), Bin),
@@ -886,6 +974,8 @@ decode_msg_2_doit('ErrorResponse', Bin, TrUserData) -> id(decode_msg_ErrorRespon
 decode_msg_2_doit('GetPlayerSnapshotRequest', Bin, TrUserData) -> id(decode_msg_GetPlayerSnapshotRequest(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('ResourceSnapshot', Bin, TrUserData) -> id(decode_msg_ResourceSnapshot(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('BuildingSnapshot', Bin, TrUserData) -> id(decode_msg_BuildingSnapshot(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('UpgradeCityBuildingRequest', Bin, TrUserData) -> id(decode_msg_UpgradeCityBuildingRequest(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('UpgradeCityBuildingResponse', Bin, TrUserData) -> id(decode_msg_UpgradeCityBuildingResponse(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('TroopSnapshot', Bin, TrUserData) -> id(decode_msg_TroopSnapshot(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('PlayerSnapshotResponse', Bin, TrUserData) -> id(decode_msg_PlayerSnapshotResponse(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('SessionReplaced', Bin, TrUserData) -> id(decode_msg_SessionReplaced(Bin, TrUserData), TrUserData).
@@ -1350,88 +1440,227 @@ skip_32_ResourceSnapshot(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_
 
 skip_64_ResourceSnapshot(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dfp_read_field_def_ResourceSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
 
-decode_msg_BuildingSnapshot(Bin, TrUserData) -> dfp_read_field_def_BuildingSnapshot(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), TrUserData).
+decode_msg_BuildingSnapshot(Bin, TrUserData) ->
+    dfp_read_field_def_BuildingSnapshot(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), TrUserData).
 
-dfp_read_field_def_BuildingSnapshot(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_BuildingSnapshot_building_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-dfp_read_field_def_BuildingSnapshot(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_BuildingSnapshot_slot_no(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-dfp_read_field_def_BuildingSnapshot(<<26, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_BuildingSnapshot_building_type(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-dfp_read_field_def_BuildingSnapshot(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_BuildingSnapshot_level(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-dfp_read_field_def_BuildingSnapshot(<<42, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_BuildingSnapshot_state(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-dfp_read_field_def_BuildingSnapshot(<<48, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_BuildingSnapshot_version(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-dfp_read_field_def_BuildingSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _) -> #{building_id => F@_1, slot_no => F@_2, building_type => F@_3, level => F@_4, state => F@_5, version => F@_6};
-dfp_read_field_def_BuildingSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dg_read_field_def_BuildingSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+dfp_read_field_def_BuildingSnapshot(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_BuildingSnapshot_building_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_BuildingSnapshot_slot_no(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<26, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_BuildingSnapshot_building_type(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_BuildingSnapshot_level(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<42, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_BuildingSnapshot_state(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<48, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_BuildingSnapshot_version(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<56, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_BuildingSnapshot_finish_at(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<66, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_BuildingSnapshot_task_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_BuildingSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, _) ->
+    #{building_id => F@_1, slot_no => F@_2, building_type => F@_3, level => F@_4, state => F@_5, version => F@_6, finish_at => F@_7, task_id => F@_8};
+dfp_read_field_def_BuildingSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> dg_read_field_def_BuildingSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-dg_read_field_def_BuildingSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 32 - 7 ->
-    dg_read_field_def_BuildingSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-dg_read_field_def_BuildingSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+dg_read_field_def_BuildingSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 32 - 7 ->
+    dg_read_field_def_BuildingSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dg_read_field_def_BuildingSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     Key = X bsl N + Acc,
     case Key of
-        8 -> d_field_BuildingSnapshot_building_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-        16 -> d_field_BuildingSnapshot_slot_no(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-        26 -> d_field_BuildingSnapshot_building_type(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-        32 -> d_field_BuildingSnapshot_level(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-        42 -> d_field_BuildingSnapshot_state(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-        48 -> d_field_BuildingSnapshot_version(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        8 -> d_field_BuildingSnapshot_building_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        16 -> d_field_BuildingSnapshot_slot_no(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        26 -> d_field_BuildingSnapshot_building_type(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        32 -> d_field_BuildingSnapshot_level(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        42 -> d_field_BuildingSnapshot_state(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        48 -> d_field_BuildingSnapshot_version(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        56 -> d_field_BuildingSnapshot_finish_at(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        66 -> d_field_BuildingSnapshot_task_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
         _ ->
             case Key band 7 of
-                0 -> skip_varint_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-                1 -> skip_64_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-                2 -> skip_length_delimited_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-                3 -> skip_group_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-                5 -> skip_32_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData)
+                0 -> skip_varint_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+                1 -> skip_64_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+                2 -> skip_length_delimited_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+                3 -> skip_group_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+                5 -> skip_32_BuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData)
             end
     end;
-dg_read_field_def_BuildingSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _) -> #{building_id => F@_1, slot_no => F@_2, building_type => F@_3, level => F@_4, state => F@_5, version => F@_6}.
+dg_read_field_def_BuildingSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, _) -> #{building_id => F@_1, slot_no => F@_2, building_type => F@_3, level => F@_4, state => F@_5, version => F@_6, finish_at => F@_7, task_id => F@_8}.
 
-d_field_BuildingSnapshot_building_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 ->
-    d_field_BuildingSnapshot_building_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-d_field_BuildingSnapshot_building_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+d_field_BuildingSnapshot_building_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_BuildingSnapshot_building_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_BuildingSnapshot_building_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
-    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-d_field_BuildingSnapshot_slot_no(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_BuildingSnapshot_slot_no(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-d_field_BuildingSnapshot_slot_no(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+d_field_BuildingSnapshot_slot_no(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_BuildingSnapshot_slot_no(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_BuildingSnapshot_slot_no(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
-    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, F@_6, TrUserData).
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-d_field_BuildingSnapshot_building_type(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 ->
-    d_field_BuildingSnapshot_building_type(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-d_field_BuildingSnapshot_building_type(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, F@_6, TrUserData) ->
+d_field_BuildingSnapshot_building_type(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_BuildingSnapshot_building_type(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_BuildingSnapshot_building_type(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
-    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, F@_6, TrUserData).
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-d_field_BuildingSnapshot_level(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_BuildingSnapshot_level(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-d_field_BuildingSnapshot_level(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, F@_6, TrUserData) ->
+d_field_BuildingSnapshot_level(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_BuildingSnapshot_level(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_BuildingSnapshot_level(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
-    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, F@_6, TrUserData).
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-d_field_BuildingSnapshot_state(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_BuildingSnapshot_state(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-d_field_BuildingSnapshot_state(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, F@_6, TrUserData) ->
+d_field_BuildingSnapshot_state(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_BuildingSnapshot_state(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_BuildingSnapshot_state(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, F@_6, F@_7, F@_8, TrUserData) ->
     {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
-    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, F@_6, TrUserData).
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, F@_6, F@_7, F@_8, TrUserData).
 
-d_field_BuildingSnapshot_version(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_BuildingSnapshot_version(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-d_field_BuildingSnapshot_version(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, _, TrUserData) ->
+d_field_BuildingSnapshot_version(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_BuildingSnapshot_version(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_BuildingSnapshot_version(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, _, F@_7, F@_8, TrUserData) ->
     {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
-    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, NewFValue, TrUserData).
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, NewFValue, F@_7, F@_8, TrUserData).
 
-skip_varint_BuildingSnapshot(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> skip_varint_BuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-skip_varint_BuildingSnapshot(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dfp_read_field_def_BuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+d_field_BuildingSnapshot_finish_at(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_BuildingSnapshot_finish_at(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_BuildingSnapshot_finish_at(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _, F@_8, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, NewFValue, F@_8, TrUserData).
 
-skip_length_delimited_BuildingSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 ->
-    skip_length_delimited_BuildingSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
-skip_length_delimited_BuildingSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+d_field_BuildingSnapshot_task_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_BuildingSnapshot_task_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_BuildingSnapshot_task_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, _, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_BuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, NewFValue, TrUserData).
+
+skip_varint_BuildingSnapshot(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> skip_varint_BuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+skip_varint_BuildingSnapshot(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> dfp_read_field_def_BuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
+
+skip_length_delimited_BuildingSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    skip_length_delimited_BuildingSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+skip_length_delimited_BuildingSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     Length = X bsl N + Acc,
     <<_:Length/binary, Rest2/binary>> = Rest,
-    dfp_read_field_def_BuildingSnapshot(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+    dfp_read_field_def_BuildingSnapshot(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-skip_group_BuildingSnapshot(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+skip_group_BuildingSnapshot(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     {_, Rest} = read_group(Bin, FNum),
-    dfp_read_field_def_BuildingSnapshot(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+    dfp_read_field_def_BuildingSnapshot(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-skip_32_BuildingSnapshot(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dfp_read_field_def_BuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+skip_32_BuildingSnapshot(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> dfp_read_field_def_BuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-skip_64_BuildingSnapshot(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dfp_read_field_def_BuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+skip_64_BuildingSnapshot(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> dfp_read_field_def_BuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
+
+decode_msg_UpgradeCityBuildingRequest(Bin, TrUserData) -> dfp_read_field_def_UpgradeCityBuildingRequest(Bin, 0, 0, 0, id(0, TrUserData), TrUserData).
+
+dfp_read_field_def_UpgradeCityBuildingRequest(<<8, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> d_field_UpgradeCityBuildingRequest_building_id(Rest, Z1, Z2, F, F@_1, TrUserData);
+dfp_read_field_def_UpgradeCityBuildingRequest(<<>>, 0, 0, _, F@_1, _) -> #{building_id => F@_1};
+dfp_read_field_def_UpgradeCityBuildingRequest(Other, Z1, Z2, F, F@_1, TrUserData) -> dg_read_field_def_UpgradeCityBuildingRequest(Other, Z1, Z2, F, F@_1, TrUserData).
+
+dg_read_field_def_UpgradeCityBuildingRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 32 - 7 -> dg_read_field_def_UpgradeCityBuildingRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+dg_read_field_def_UpgradeCityBuildingRequest(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_UpgradeCityBuildingRequest_building_id(Rest, 0, 0, 0, F@_1, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_UpgradeCityBuildingRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                1 -> skip_64_UpgradeCityBuildingRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                2 -> skip_length_delimited_UpgradeCityBuildingRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                3 -> skip_group_UpgradeCityBuildingRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                5 -> skip_32_UpgradeCityBuildingRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData)
+            end
+    end;
+dg_read_field_def_UpgradeCityBuildingRequest(<<>>, 0, 0, _, F@_1, _) -> #{building_id => F@_1}.
+
+d_field_UpgradeCityBuildingRequest_building_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> d_field_UpgradeCityBuildingRequest_building_id(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+d_field_UpgradeCityBuildingRequest_building_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_UpgradeCityBuildingRequest(RestF, 0, 0, F, NewFValue, TrUserData).
+
+skip_varint_UpgradeCityBuildingRequest(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> skip_varint_UpgradeCityBuildingRequest(Rest, Z1, Z2, F, F@_1, TrUserData);
+skip_varint_UpgradeCityBuildingRequest(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_UpgradeCityBuildingRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_length_delimited_UpgradeCityBuildingRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> skip_length_delimited_UpgradeCityBuildingRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+skip_length_delimited_UpgradeCityBuildingRequest(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_UpgradeCityBuildingRequest(Rest2, 0, 0, F, F@_1, TrUserData).
+
+skip_group_UpgradeCityBuildingRequest(Bin, _, Z2, FNum, F@_1, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_UpgradeCityBuildingRequest(Rest, 0, Z2, FNum, F@_1, TrUserData).
+
+skip_32_UpgradeCityBuildingRequest(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_UpgradeCityBuildingRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_64_UpgradeCityBuildingRequest(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_UpgradeCityBuildingRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+decode_msg_UpgradeCityBuildingResponse(Bin, TrUserData) -> dfp_read_field_def_UpgradeCityBuildingResponse(Bin, 0, 0, 0, id('$undef', TrUserData), id([], TrUserData), TrUserData).
+
+dfp_read_field_def_UpgradeCityBuildingResponse(<<10, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> d_field_UpgradeCityBuildingResponse_building(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData);
+dfp_read_field_def_UpgradeCityBuildingResponse(<<18, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> d_field_UpgradeCityBuildingResponse_resources(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData);
+dfp_read_field_def_UpgradeCityBuildingResponse(<<>>, 0, 0, _, F@_1, R1, TrUserData) ->
+    S1 = #{},
+    S2 = if F@_1 == '$undef' -> S1;
+            true -> S1#{building => F@_1}
+         end,
+    if R1 == '$undef' -> S2;
+       true -> S2#{resources => lists_reverse(R1, TrUserData)}
+    end;
+dfp_read_field_def_UpgradeCityBuildingResponse(Other, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dg_read_field_def_UpgradeCityBuildingResponse(Other, Z1, Z2, F, F@_1, F@_2, TrUserData).
+
+dg_read_field_def_UpgradeCityBuildingResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) when N < 32 - 7 -> dg_read_field_def_UpgradeCityBuildingResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, TrUserData);
+dg_read_field_def_UpgradeCityBuildingResponse(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        10 -> d_field_UpgradeCityBuildingResponse_building(Rest, 0, 0, 0, F@_1, F@_2, TrUserData);
+        18 -> d_field_UpgradeCityBuildingResponse_resources(Rest, 0, 0, 0, F@_1, F@_2, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_UpgradeCityBuildingResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData);
+                1 -> skip_64_UpgradeCityBuildingResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData);
+                2 -> skip_length_delimited_UpgradeCityBuildingResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData);
+                3 -> skip_group_UpgradeCityBuildingResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData);
+                5 -> skip_32_UpgradeCityBuildingResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData)
+            end
+    end;
+dg_read_field_def_UpgradeCityBuildingResponse(<<>>, 0, 0, _, F@_1, R1, TrUserData) ->
+    S1 = #{},
+    S2 = if F@_1 == '$undef' -> S1;
+            true -> S1#{building => F@_1}
+         end,
+    if R1 == '$undef' -> S2;
+       true -> S2#{resources => lists_reverse(R1, TrUserData)}
+    end.
+
+d_field_UpgradeCityBuildingResponse_building(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) when N < 57 -> d_field_UpgradeCityBuildingResponse_building(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, TrUserData);
+d_field_UpgradeCityBuildingResponse_building(<<0:1, X:7, Rest/binary>>, N, Acc, F, Prev, F@_2, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bs:Len/binary, Rest2/binary>> = Rest, {id(decode_msg_BuildingSnapshot(Bs, TrUserData), TrUserData), Rest2} end,
+    dfp_read_field_def_UpgradeCityBuildingResponse(RestF,
+                                                   0,
+                                                   0,
+                                                   F,
+                                                   if Prev == '$undef' -> NewFValue;
+                                                      true -> merge_msg_BuildingSnapshot(Prev, NewFValue, TrUserData)
+                                                   end,
+                                                   F@_2,
+                                                   TrUserData).
+
+d_field_UpgradeCityBuildingResponse_resources(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) when N < 57 -> d_field_UpgradeCityBuildingResponse_resources(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, TrUserData);
+d_field_UpgradeCityBuildingResponse_resources(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, Prev, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bs:Len/binary, Rest2/binary>> = Rest, {id(decode_msg_ResourceSnapshot(Bs, TrUserData), TrUserData), Rest2} end,
+    dfp_read_field_def_UpgradeCityBuildingResponse(RestF, 0, 0, F, F@_1, cons(NewFValue, Prev, TrUserData), TrUserData).
+
+skip_varint_UpgradeCityBuildingResponse(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> skip_varint_UpgradeCityBuildingResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData);
+skip_varint_UpgradeCityBuildingResponse(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dfp_read_field_def_UpgradeCityBuildingResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData).
+
+skip_length_delimited_UpgradeCityBuildingResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) when N < 57 -> skip_length_delimited_UpgradeCityBuildingResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, TrUserData);
+skip_length_delimited_UpgradeCityBuildingResponse(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_UpgradeCityBuildingResponse(Rest2, 0, 0, F, F@_1, F@_2, TrUserData).
+
+skip_group_UpgradeCityBuildingResponse(Bin, _, Z2, FNum, F@_1, F@_2, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_UpgradeCityBuildingResponse(Rest, 0, Z2, FNum, F@_1, F@_2, TrUserData).
+
+skip_32_UpgradeCityBuildingResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dfp_read_field_def_UpgradeCityBuildingResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData).
+
+skip_64_UpgradeCityBuildingResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dfp_read_field_def_UpgradeCityBuildingResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData).
 
 decode_msg_TroopSnapshot(Bin, TrUserData) -> dfp_read_field_def_TroopSnapshot(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(0, TrUserData), TrUserData).
 
@@ -1820,6 +2049,8 @@ merge_msgs(Prev, New, MsgName, Opts) ->
         'GetPlayerSnapshotRequest' -> merge_msg_GetPlayerSnapshotRequest(Prev, New, TrUserData);
         'ResourceSnapshot' -> merge_msg_ResourceSnapshot(Prev, New, TrUserData);
         'BuildingSnapshot' -> merge_msg_BuildingSnapshot(Prev, New, TrUserData);
+        'UpgradeCityBuildingRequest' -> merge_msg_UpgradeCityBuildingRequest(Prev, New, TrUserData);
+        'UpgradeCityBuildingResponse' -> merge_msg_UpgradeCityBuildingResponse(Prev, New, TrUserData);
         'TroopSnapshot' -> merge_msg_TroopSnapshot(Prev, New, TrUserData);
         'PlayerSnapshotResponse' -> merge_msg_PlayerSnapshotResponse(Prev, New, TrUserData);
         'SessionReplaced' -> merge_msg_SessionReplaced(Prev, New, TrUserData)
@@ -1999,10 +2230,45 @@ merge_msg_BuildingSnapshot(PMsg, NMsg, _) ->
              {#{state := PFstate}, _} -> S5#{state => PFstate};
              _ -> S5
          end,
+    S7 = case {PMsg, NMsg} of
+             {_, #{version := NFversion}} -> S6#{version => NFversion};
+             {#{version := PFversion}, _} -> S6#{version => PFversion};
+             _ -> S6
+         end,
+    S8 = case {PMsg, NMsg} of
+             {_, #{finish_at := NFfinish_at}} -> S7#{finish_at => NFfinish_at};
+             {#{finish_at := PFfinish_at}, _} -> S7#{finish_at => PFfinish_at};
+             _ -> S7
+         end,
     case {PMsg, NMsg} of
-        {_, #{version := NFversion}} -> S6#{version => NFversion};
-        {#{version := PFversion}, _} -> S6#{version => PFversion};
-        _ -> S6
+        {_, #{task_id := NFtask_id}} -> S8#{task_id => NFtask_id};
+        {#{task_id := PFtask_id}, _} -> S8#{task_id => PFtask_id};
+        _ -> S8
+    end.
+
+-compile({nowarn_unused_function,merge_msg_UpgradeCityBuildingRequest/3}).
+merge_msg_UpgradeCityBuildingRequest(PMsg, NMsg, _) ->
+    S1 = #{},
+    case {PMsg, NMsg} of
+        {_, #{building_id := NFbuilding_id}} -> S1#{building_id => NFbuilding_id};
+        {#{building_id := PFbuilding_id}, _} -> S1#{building_id => PFbuilding_id};
+        _ -> S1
+    end.
+
+-compile({nowarn_unused_function,merge_msg_UpgradeCityBuildingResponse/3}).
+merge_msg_UpgradeCityBuildingResponse(PMsg, NMsg, TrUserData) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {#{building := PFbuilding}, #{building := NFbuilding}} -> S1#{building => merge_msg_BuildingSnapshot(PFbuilding, NFbuilding, TrUserData)};
+             {_, #{building := NFbuilding}} -> S1#{building => NFbuilding};
+             {#{building := PFbuilding}, _} -> S1#{building => PFbuilding};
+             {_, _} -> S1
+         end,
+    case {PMsg, NMsg} of
+        {#{resources := PFresources}, #{resources := NFresources}} -> S2#{resources => 'erlang_++'(PFresources, NFresources, TrUserData)};
+        {_, #{resources := NFresources}} -> S2#{resources => NFresources};
+        {#{resources := PFresources}, _} -> S2#{resources => PFresources};
+        {_, _} -> S2
     end.
 
 -compile({nowarn_unused_function,merge_msg_TroopSnapshot/3}).
@@ -2130,6 +2396,8 @@ verify_msg(Msg, MsgName, Opts) ->
         'GetPlayerSnapshotRequest' -> v_msg_GetPlayerSnapshotRequest(Msg, [MsgName], TrUserData);
         'ResourceSnapshot' -> v_msg_ResourceSnapshot(Msg, [MsgName], TrUserData);
         'BuildingSnapshot' -> v_msg_BuildingSnapshot(Msg, [MsgName], TrUserData);
+        'UpgradeCityBuildingRequest' -> v_msg_UpgradeCityBuildingRequest(Msg, [MsgName], TrUserData);
+        'UpgradeCityBuildingResponse' -> v_msg_UpgradeCityBuildingResponse(Msg, [MsgName], TrUserData);
         'TroopSnapshot' -> v_msg_TroopSnapshot(Msg, [MsgName], TrUserData);
         'PlayerSnapshotResponse' -> v_msg_PlayerSnapshotResponse(Msg, [MsgName], TrUserData);
         'SessionReplaced' -> v_msg_SessionReplaced(Msg, [MsgName], TrUserData);
@@ -2365,18 +2633,68 @@ v_msg_BuildingSnapshot(#{} = M, Path, TrUserData) ->
         #{version := F6} -> v_type_uint64(F6, [version | Path], TrUserData);
         _ -> ok
     end,
+    case M of
+        #{finish_at := F7} -> v_type_uint64(F7, [finish_at | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{task_id := F8} -> v_type_string(F8, [task_id | Path], TrUserData);
+        _ -> ok
+    end,
     lists:foreach(fun (building_id) -> ok;
                       (slot_no) -> ok;
                       (building_type) -> ok;
                       (level) -> ok;
                       (state) -> ok;
                       (version) -> ok;
+                      (finish_at) -> ok;
+                      (task_id) -> ok;
                       (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
                   end,
                   maps:keys(M)),
     ok;
 v_msg_BuildingSnapshot(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'BuildingSnapshot'}, M, Path);
 v_msg_BuildingSnapshot(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'BuildingSnapshot'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_UpgradeCityBuildingRequest/3}).
+-dialyzer({nowarn_function,v_msg_UpgradeCityBuildingRequest/3}).
+v_msg_UpgradeCityBuildingRequest(#{} = M, Path, TrUserData) ->
+    case M of
+        #{building_id := F1} -> v_type_uint64(F1, [building_id | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (building_id) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_UpgradeCityBuildingRequest(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'UpgradeCityBuildingRequest'}, M, Path);
+v_msg_UpgradeCityBuildingRequest(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'UpgradeCityBuildingRequest'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_UpgradeCityBuildingResponse/3}).
+-dialyzer({nowarn_function,v_msg_UpgradeCityBuildingResponse/3}).
+v_msg_UpgradeCityBuildingResponse(#{} = M, Path, TrUserData) ->
+    case M of
+        #{building := F1} -> v_submsg_BuildingSnapshot(F1, [building | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{resources := F2} ->
+            if is_list(F2) ->
+                   _ = [v_submsg_ResourceSnapshot(Elem, [resources | Path], TrUserData) || Elem <- F2],
+                   ok;
+               true -> mk_type_error({invalid_list_of, {msg, 'ResourceSnapshot'}}, F2, [resources | Path])
+            end;
+        _ -> ok
+    end,
+    lists:foreach(fun (building) -> ok;
+                      (resources) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_UpgradeCityBuildingResponse(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'UpgradeCityBuildingResponse'}, M, Path);
+v_msg_UpgradeCityBuildingResponse(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'UpgradeCityBuildingResponse'}, X, Path).
 
 -compile({nowarn_unused_function,v_submsg_TroopSnapshot/3}).
 -dialyzer({nowarn_function,v_submsg_TroopSnapshot/3}).
@@ -2628,7 +2946,12 @@ get_msg_defs() ->
        #{name => building_type, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
        #{name => level, fnum => 4, rnum => 5, type => uint32, occurrence => optional, opts => []},
        #{name => state, fnum => 5, rnum => 6, type => string, occurrence => optional, opts => []},
-       #{name => version, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []}]},
+       #{name => version, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []},
+       #{name => finish_at, fnum => 7, rnum => 8, type => uint64, occurrence => optional, opts => []},
+       #{name => task_id, fnum => 8, rnum => 9, type => string, occurrence => optional, opts => []}]},
+     {{msg, 'UpgradeCityBuildingRequest'}, [#{name => building_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}]},
+     {{msg, 'UpgradeCityBuildingResponse'},
+      [#{name => building, fnum => 1, rnum => 2, type => {msg, 'BuildingSnapshot'}, occurrence => optional, opts => []}, #{name => resources, fnum => 2, rnum => 3, type => {msg, 'ResourceSnapshot'}, occurrence => repeated, opts => []}]},
      {{msg, 'TroopSnapshot'},
       [#{name => troop_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
        #{name => troop_no, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
@@ -2652,14 +2975,41 @@ get_msg_defs() ->
      {{msg, 'SessionReplaced'}, [#{name => player_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}]}].
 
 
-get_msg_names() -> ['Envelope', 'WsAuthRequest', 'WsAuthResponse', 'PingRequest', 'PongResponse', 'ErrorResponse', 'GetPlayerSnapshotRequest', 'ResourceSnapshot', 'BuildingSnapshot', 'TroopSnapshot', 'PlayerSnapshotResponse', 'SessionReplaced'].
+get_msg_names() ->
+    ['Envelope',
+     'WsAuthRequest',
+     'WsAuthResponse',
+     'PingRequest',
+     'PongResponse',
+     'ErrorResponse',
+     'GetPlayerSnapshotRequest',
+     'ResourceSnapshot',
+     'BuildingSnapshot',
+     'UpgradeCityBuildingRequest',
+     'UpgradeCityBuildingResponse',
+     'TroopSnapshot',
+     'PlayerSnapshotResponse',
+     'SessionReplaced'].
 
 
 get_group_names() -> [].
 
 
 get_msg_or_group_names() ->
-    ['Envelope', 'WsAuthRequest', 'WsAuthResponse', 'PingRequest', 'PongResponse', 'ErrorResponse', 'GetPlayerSnapshotRequest', 'ResourceSnapshot', 'BuildingSnapshot', 'TroopSnapshot', 'PlayerSnapshotResponse', 'SessionReplaced'].
+    ['Envelope',
+     'WsAuthRequest',
+     'WsAuthResponse',
+     'PingRequest',
+     'PongResponse',
+     'ErrorResponse',
+     'GetPlayerSnapshotRequest',
+     'ResourceSnapshot',
+     'BuildingSnapshot',
+     'UpgradeCityBuildingRequest',
+     'UpgradeCityBuildingResponse',
+     'TroopSnapshot',
+     'PlayerSnapshotResponse',
+     'SessionReplaced'].
 
 
 get_enum_names() -> [].
@@ -2707,7 +3057,12 @@ find_msg_def('BuildingSnapshot') ->
      #{name => building_type, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
      #{name => level, fnum => 4, rnum => 5, type => uint32, occurrence => optional, opts => []},
      #{name => state, fnum => 5, rnum => 6, type => string, occurrence => optional, opts => []},
-     #{name => version, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []}];
+     #{name => version, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []},
+     #{name => finish_at, fnum => 7, rnum => 8, type => uint64, occurrence => optional, opts => []},
+     #{name => task_id, fnum => 8, rnum => 9, type => string, occurrence => optional, opts => []}];
+find_msg_def('UpgradeCityBuildingRequest') -> [#{name => building_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}];
+find_msg_def('UpgradeCityBuildingResponse') ->
+    [#{name => building, fnum => 1, rnum => 2, type => {msg, 'BuildingSnapshot'}, occurrence => optional, opts => []}, #{name => resources, fnum => 2, rnum => 3, type => {msg, 'ResourceSnapshot'}, occurrence => repeated, opts => []}];
 find_msg_def('TroopSnapshot') ->
     [#{name => troop_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
      #{name => troop_no, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
@@ -2796,6 +3151,8 @@ fqbin_to_msg_name(<<"slg.protocol.v1.ErrorResponse">>) -> 'ErrorResponse';
 fqbin_to_msg_name(<<"slg.protocol.v1.GetPlayerSnapshotRequest">>) -> 'GetPlayerSnapshotRequest';
 fqbin_to_msg_name(<<"slg.protocol.v1.ResourceSnapshot">>) -> 'ResourceSnapshot';
 fqbin_to_msg_name(<<"slg.protocol.v1.BuildingSnapshot">>) -> 'BuildingSnapshot';
+fqbin_to_msg_name(<<"slg.protocol.v1.UpgradeCityBuildingRequest">>) -> 'UpgradeCityBuildingRequest';
+fqbin_to_msg_name(<<"slg.protocol.v1.UpgradeCityBuildingResponse">>) -> 'UpgradeCityBuildingResponse';
 fqbin_to_msg_name(<<"slg.protocol.v1.TroopSnapshot">>) -> 'TroopSnapshot';
 fqbin_to_msg_name(<<"slg.protocol.v1.PlayerSnapshotResponse">>) -> 'PlayerSnapshotResponse';
 fqbin_to_msg_name(<<"slg.protocol.v1.SessionReplaced">>) -> 'SessionReplaced';
@@ -2811,6 +3168,8 @@ msg_name_to_fqbin('ErrorResponse') -> <<"slg.protocol.v1.ErrorResponse">>;
 msg_name_to_fqbin('GetPlayerSnapshotRequest') -> <<"slg.protocol.v1.GetPlayerSnapshotRequest">>;
 msg_name_to_fqbin('ResourceSnapshot') -> <<"slg.protocol.v1.ResourceSnapshot">>;
 msg_name_to_fqbin('BuildingSnapshot') -> <<"slg.protocol.v1.BuildingSnapshot">>;
+msg_name_to_fqbin('UpgradeCityBuildingRequest') -> <<"slg.protocol.v1.UpgradeCityBuildingRequest">>;
+msg_name_to_fqbin('UpgradeCityBuildingResponse') -> <<"slg.protocol.v1.UpgradeCityBuildingResponse">>;
 msg_name_to_fqbin('TroopSnapshot') -> <<"slg.protocol.v1.TroopSnapshot">>;
 msg_name_to_fqbin('PlayerSnapshotResponse') -> <<"slg.protocol.v1.PlayerSnapshotResponse">>;
 msg_name_to_fqbin('SessionReplaced') -> <<"slg.protocol.v1.SessionReplaced">>;
@@ -2853,7 +3212,20 @@ get_all_proto_names() -> ["slg_protocol_v1"].
 
 
 get_msg_containment("slg_protocol_v1") ->
-    ['BuildingSnapshot', 'Envelope', 'ErrorResponse', 'GetPlayerSnapshotRequest', 'PingRequest', 'PlayerSnapshotResponse', 'PongResponse', 'ResourceSnapshot', 'SessionReplaced', 'TroopSnapshot', 'WsAuthRequest', 'WsAuthResponse'];
+    ['BuildingSnapshot',
+     'Envelope',
+     'ErrorResponse',
+     'GetPlayerSnapshotRequest',
+     'PingRequest',
+     'PlayerSnapshotResponse',
+     'PongResponse',
+     'ResourceSnapshot',
+     'SessionReplaced',
+     'TroopSnapshot',
+     'UpgradeCityBuildingRequest',
+     'UpgradeCityBuildingResponse',
+     'WsAuthRequest',
+     'WsAuthResponse'];
 get_msg_containment(P) -> error({gpb_error, {badproto, P}}).
 
 
@@ -2882,6 +3254,8 @@ get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.ErrorResponse">>) -> "slg_prot
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetPlayerSnapshotRequest">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.ResourceSnapshot">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.BuildingSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.UpgradeCityBuildingRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.UpgradeCityBuildingResponse">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TroopSnapshot">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PlayerSnapshotResponse">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.SessionReplaced">>) -> "slg_protocol_v1";

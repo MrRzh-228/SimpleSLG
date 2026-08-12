@@ -100,5 +100,9 @@ valid_config() -> #{
     <<"registration">> => #{<<"city_name">> => <<"city">>,
         <<"initial_troop_units">> => 10,
         <<"buildings">> => [#{<<"slot">> => 1, <<"type">> => <<"warehouse">>,
-            <<"level">> => 1}]}
+            <<"level">> => 1}]},
+    <<"building_upgrades">> => #{<<"max_level">> => 20,
+        <<"rules">> => #{<<"warehouse">> => #{<<"duration_seconds">> => 60,
+            <<"cost">> => #{<<"wood">> => 1}, <<"rate_delta">> => #{},
+            <<"capacity_delta">> => #{<<"wood">> => 1}}}}
 }.
