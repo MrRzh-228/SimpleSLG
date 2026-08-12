@@ -59,8 +59,9 @@
 1. 修改前使用 `rg` 查找公开 API、supervisor、schema、migration、协议和已有测试。
 2. 按最小纵向切片实现：协议、领域命令、状态所有者、持久化、投影/推送和测试一起交付。
 3. 业务功能使用 `$slg-feature-development`；多节点、故障恢复或一致性验证使用 `$slg-distributed-verification`。
-4. migration 只前向演进。不要重写已发布 migration；需要修正时新增 migration。
-5. 保持变更聚焦，不顺手格式化或重构无关代码，不覆盖用户已有改动。
+4. 用户要求“按计划继续下一阶段”并包含开发、Review、修复和本地提交的完整交付时，使用 `$slg-deliver-next-stage` 编排全过程。
+5. migration 只前向演进。不要重写已发布 migration；需要修正时新增 migration。
+6. 保持变更聚焦，不顺手格式化或重构无关代码，不覆盖用户已有改动。
 
 ## 中文注释规范
 
@@ -69,7 +70,7 @@
 - 对公开 facade、非直观的纯函数和关键 callback，优先使用 `%% @doc` 或紧邻代码的 `%%` 注释；修改行为时必须同步更新已经失效的注释。
 - 动态 supervisor、临时 worker、异步探测和连接交接必须注释其生命周期及泄漏防护；数据库 migration 应注释新增字段或约束承担的业务不变量。
 - 自动生成文件（例如 `slg_protocol_v1_pb.erl`）禁止手工补注释；应在 schema、生成脚本或调用层记录设计说明。
-- 注释变更同样必须通过 `rebar3 compile`，并按影响范围执行 EUnit、Common Test、xref、Dialyzer 和 release 门禁。
+- 注释变更同样必须通过 `rebar3 compile`；EUnit、Common Test、xref、Dialyzer 和 release 是按影响范围选择的稳定态/发布门禁候选，不是开发循环中的逐次全量清单。
 
 ## rebar3 质量门禁
 
@@ -88,6 +89,8 @@ rebar3 as prod release -n slg_all_release
 - Common Test 覆盖 OTP application、MySQL/Redis、HTTP/WebSocket、Protobuf 和多节点行为。
 - 分布式测试不得依赖长时间真实等待；注入 clock 或显式触发 deadline。
 - 交付时报告实际运行的命令与结果。未运行的门禁必须说明原因，不得写成已通过。
+- 开发与 Review 修复期间只运行 compile、受影响 EUnit/CT 和 `git diff --check`；不得在代码仍持续变化时反复运行完整门禁。
+- 只有范围冻结、唯一复审结束、P0/P1 修复完成且聚焦测试通过后，才进入稳定态并执行一次完整阶段门禁。完整门禁失败后先退出稳定态并用最小复现修复，禁止在输入未变化时反复运行同一失败命令。
 
 ## 完成定义
 

@@ -23,10 +23,12 @@
 - EUnit：校验、公式、状态转换、边界和重复输入。
 - Common Test：application 启动、真实 adapter、migration、网络契约、持久任务和恢复。
 - 分布式影响：调用 `$slg-distributed-verification` 覆盖 owner 接管、重复投递和节点中断。
+- migration 的表达式规范化和组合边界先写纯函数 EUnit；真实 MySQL 只保留最少用例验证 DDL、`information_schema`、锁、事务和约束执行语义。
+- 修复循环只运行 compile 和受影响用例；范围冻结、唯一复审结束且 P0/P1 修复完成后才视为稳定，并运行一次阶段门禁。不重复执行输入和环境均未变化的已通过命令。
 
 ## rebar3 门禁
 
-按变更范围执行：
+下列命令是稳定态与发布门禁候选，不是开发循环的逐次命令清单；按变更范围选择：
 
 ```powershell
 rebar3 compile

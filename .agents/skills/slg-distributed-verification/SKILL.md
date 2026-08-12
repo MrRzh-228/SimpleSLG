@@ -15,6 +15,15 @@ description: 设计并执行 Erlang/OTP 29 MMO-SLG 的多节点 Common Test、�
 6. 同时验证客户端结果、MySQL 权威状态、owner/epoch、outbox/task 和重复副作用，而不是只检查返回值。
 7. 用 rebar3 运行测试，保留失败 suite/case、seed、日志目录和复现命令。
 
+## 执行成本控制
+
+- 从测试矩阵选择能证明不变量的最低层级：纯逻辑用 EUnit，数据库特有语义才进入真实 adapter CT，多节点行为才启动 peer/release。
+- migration 的约束表达式、规范化和组合边界用纯函数测试覆盖；每类 MySQL 特有行为保留一个代表性成功/失败 case，不在真实数据库中穷举 token 或表达式组合。
+- 一个交付阶段只启动一次 Compose 依赖栈并创建一个隔离 schema/namespace，所有聚焦 case 复用它，最后统一清理。禁止在每个 case 前后重启容器或创建新数据库。
+- 修复循环只运行指定 suite/case；范围冻结、唯一复审结束且 P0/P1 修复完成后，相关 suite 才完整运行一次。相同代码、配置和依赖下已经通过的命令直接复用结果。
+- 存储 migration case 不应隐式启动完整 world bootstrap、生成全量地图或其他无关应用；用最小 application 集合和 fixture 证明目标不变量。
+- 单条聚焦门禁超出预期时间时先定位环境启动、重复 migration、数据量和真实等待，禁止不分析原因地反复运行同一命令。
+
 ## 验证原则
 
 - 优先验证不变量：最多一个 owner、最多一次领域效果、资源守恒、状态可恢复、旧 epoch 不可写。

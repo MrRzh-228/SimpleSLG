@@ -12,7 +12,7 @@ description: 按纵向切片实现 Erlang/OTP 29 SLG 业务功能，覆盖 HTTP/
 3. 先写成功条件、服务端校验、状态 owner、幂等键、事务边界、错误和恢复行为。
 4. 以兼容方式更新 HTTP/Protobuf 契约，然后实现领域纯函数、OTP facade/owner、持久化与投影。
 5. 先增加最小 EUnit，再增加跨 application、存储、网络或任务路径的 Common Test。
-6. 通过 rebar3 执行与风险相称的门禁，检查 diff 中是否混入无关改动。
+6. 开发期间只执行 compile 与受影响测试；交付工作流确认范围冻结和 Review 修复完成后，再执行一次与风险相称的完整阶段门禁，并检查 diff 中是否混入无关改动。
 7. 报告行为变化、migration/协议、幂等与失败语义、测试命令和结果。
 
 ## 决策边界
