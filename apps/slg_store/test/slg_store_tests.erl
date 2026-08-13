@@ -71,6 +71,17 @@ schema_state_test() ->
     ?assertEqual(checksum_mismatch,
         slg_store_migrator:schema_state(#{1 => A}, #{1 => B})).
 
+stage_migration_baseline_requires_exact_contiguous_versions_test() ->
+    ?assertEqual(ok, slg_store_migrator:validate_baseline_versions(
+        lists:seq(1, 21), 21)),
+    ?assertMatch({error, {invalid_migration_baseline, 21, []}},
+        slg_store_migrator:validate_baseline_versions([], 21)),
+    ?assertMatch({error, {invalid_migration_baseline, 21, _}},
+        slg_store_migrator:validate_baseline_versions(
+            lists:delete(13, lists:seq(1, 21)), 21)),
+    ?assertMatch({error, {invalid_migration_baseline, 21, _}},
+        slg_store_migrator:validate_baseline_versions(lists:seq(1, 22), 21)).
+
 valid_task_test() ->
     ?assertEqual(ok, slg_store_tasks:validate(valid_task())).
 
@@ -85,6 +96,85 @@ task_backoff_is_bounded_test() ->
     ?assertEqual(1, slg_store_tasks:backoff_seconds(1, 300)),
     ?assertEqual(8, slg_store_tasks:backoff_seconds(4, 300)),
     ?assertEqual(10, slg_store_tasks:backoff_seconds(20, 10)).
+
+march_recoverable_retry_policy_is_explicit_test() ->
+    ?assertEqual(recoverable, slg_store_tasks:retry_policy(
+        <<"world.march.arrive.v1">>, #{retryable => true, code => not_owner})),
+    ?assertEqual(recoverable, slg_store_tasks:retry_policy(
+        <<"world.march.source_confirm.v1">>, {task_not_accepted, backpressure})),
+    ?assertEqual(permanent, slg_store_tasks:retry_policy(
+        <<"world.march.arrive.v1">>, #{retryable => false, code => invalid_task})),
+    ?assertEqual(permanent, slg_store_tasks:retry_policy(
+        <<"world.fort.complete.v1">>, #{retryable => true})).
+
+expired_march_claim_reopens_exhausted_attempt_cycle_test() ->
+    ?assertEqual(0, slg_store_tasks:expired_recovery_attempts(
+        <<"world.march.arrive.v1">>, 10, 10)),
+    ?assertEqual(0, slg_store_tasks:expired_recovery_attempts(
+        <<"world.march.source_confirm.v1">>, 11, 10)),
+    ?assertEqual(9, slg_store_tasks:expired_recovery_attempts(
+        <<"world.march.arrive.v1">>, 9, 10)),
+    ?assertEqual(10, slg_store_tasks:expired_recovery_attempts(
+        <<"world.fort.complete.v1">>, 10, 10)).
+
+march_migration_canonical_columns_cover_all_position_fields_test() ->
+    MarchColumns = slg_store_migrator:canonical_columns(22),
+    Stage23 = slg_store_migrator:canonical_columns(23),
+    Stage25 = slg_store_migrator:canonical_columns(25),
+    Stage26 = slg_store_migrator:canonical_columns(26),
+    ?assertEqual(30, length(MarchColumns)),
+    ?assertEqual(15, length(Stage23)),
+    ?assertEqual(15, length(Stage25)),
+    ?assertEqual(15, length(Stage26)),
+    ?assertEqual(Stage23, Stage25),
+    lists:foreach(fun(Name) ->
+        [Stage25Column] = [Column || Column = [ColumnName | _] <- Stage25,
+            ColumnName =:= Name],
+        [Stage26Column] = [Column || Column = [ColumnName | _] <- Stage26,
+            ColumnName =:= Name],
+        ?assertMatch([Name, _, <<"YES">>, _, _], Stage25Column),
+        ?assertMatch([Name, _, <<"NO">>, _, _], Stage26Column)
+    end, [<<"world_id">>, <<"x">>, <<"y">>, <<"partition_x">>, <<"partition_y">>]),
+    [ActiveMarchColumn] = [Column || Column = [<<"active_march_id">> | _] <- Stage26],
+    ?assertMatch([<<"active_march_id">>, _, <<"YES">>, _, _], ActiveMarchColumn).
+
+troop_migration_canonical_foreign_key_actions_test() ->
+    NoAction = {<<"NO ACTION">>, <<"NO ACTION">>},
+    Restrict = {<<"RESTRICT">>, <<"RESTRICT">>},
+    lists:foreach(fun(Version) ->
+        ?assertEqual(NoAction, slg_store_migrator:canonical_foreign_key_rules(
+            Version, <<"fk_troops_player">>)),
+        ?assertEqual(NoAction, slg_store_migrator:canonical_foreign_key_rules(
+            Version, <<"fk_troops_city">>))
+    end, [23, 25, 26]),
+    lists:foreach(fun(Version) ->
+        ?assertEqual(Restrict, slg_store_migrator:canonical_foreign_key_rules(
+            Version, <<"fk_troops_world">>))
+    end, [23, 26]),
+    ?assertEqual(Restrict, slg_store_migrator:canonical_foreign_key_rules(
+        26, <<"fk_troops_active_march">>)).
+
+migration_025_and_026_split_foreign_key_rebind_test() ->
+    PrivDirectory = code:priv_dir(slg_store),
+    MigrationDirectory = filename:join(PrivDirectory, "migrations"),
+    {ok, DropSql} = file:read_file(filename:join(MigrationDirectory,
+        "025_drop_troop_world_foreign_key.sql")),
+    {ok, EnforceSql} = file:read_file(filename:join(MigrationDirectory,
+        "026_enforce_troop_world_position.sql")),
+    ?assertEqual(1, length(binary:matches(DropSql, <<"ALTER TABLE troops">>))),
+    ?assertMatch({_, _}, binary:match(DropSql, <<"DROP FOREIGN KEY fk_troops_world">>)),
+    ?assertEqual(nomatch, binary:match(DropSql, <<"MODIFY COLUMN">>)),
+    ?assertEqual(nomatch, binary:match(DropSql, <<"ADD CONSTRAINT">>)),
+    ?assertEqual(1, length(binary:matches(EnforceSql, <<"ALTER TABLE troops">>))),
+    ?assertEqual(nomatch, binary:match(EnforceSql, <<"DROP FOREIGN KEY">>)),
+    assert_binary_tokens_in_order(EnforceSql, [
+        <<"MODIFY COLUMN world_id BIGINT UNSIGNED NOT NULL">>,
+        <<"MODIFY COLUMN partition_y INT UNSIGNED NOT NULL">>,
+        <<"ADD CONSTRAINT fk_troops_world FOREIGN KEY">>,
+        <<"ON DELETE RESTRICT ON UPDATE RESTRICT">>,
+        <<"ADD CONSTRAINT fk_troops_active_march FOREIGN KEY">>,
+        <<"ON DELETE RESTRICT ON UPDATE RESTRICT">>
+    ]).
 
 partition_lease_decision_and_epoch_test() ->
     OwnerA = <<"owner-a">>,
@@ -165,6 +255,13 @@ partition_route_slow_cache_ages_and_expires_test() ->
         persistent_term:erase(Key),
         restore_env(partition_lease_clock_module, PreviousClock)
     end.
+
+-spec assert_binary_tokens_in_order(binary(), [binary()]) -> ok.
+assert_binary_tokens_in_order(_Sql, []) -> ok;
+assert_binary_tokens_in_order(Sql, [Token | Rest]) ->
+    {Position, Length} = binary:match(Sql, Token),
+    Next = Position + Length,
+    assert_binary_tokens_in_order(binary:part(Sql, Next, byte_size(Sql) - Next), Rest).
 
 -spec monotonic_ms() -> integer().
 monotonic_ms() -> persistent_term:get({?MODULE, monotonic_ms}).

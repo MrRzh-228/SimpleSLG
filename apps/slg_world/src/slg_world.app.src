@@ -4,7 +4,7 @@
     {registered, [slg_world_sup, slg_world_partition_sup,
         slg_world_lease_io_sup, slg_world_lease_manager,
         slg_world_command_io_sup, slg_world_command_manager,
-        slg_world_build_task_handler,
+        slg_world_build_task_handler, slg_world_march_task_handler,
         slg_world_bootstrap_sup, slg_world_bootstrap]},
     {mod, {slg_world_app, []}},
     {applications, [kernel, stdlib, crypto, slg_core, slg_store]},

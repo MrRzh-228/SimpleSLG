@@ -103,6 +103,25 @@ world_build_round_trip_test() ->
     ?assertMatch({ok, #{status := <<"pending">>}},
         slg_protocol_api:decode_payload(task_changed, TaskEvent)).
 
+march_round_trip_test() ->
+    Request = #{troop_id => 7, world_id => 1, start_x => 31, start_y => 2,
+        target_x => 32, target_y => 2},
+    {ok, RequestBinary} = slg_protocol_api:encode_payload(start_march_request, Request),
+    ?assertEqual({ok, Request},
+        slg_protocol_api:decode_payload(start_march_request, RequestBinary)),
+    March = #{march_id => 9, troop_id => 7, world_id => 1, state => <<"marching">>,
+        path => [#{x => 31, y => 2}, #{x => 32, y => 2}], path_cost => 1,
+        started_at => 100, arrive_at => 101, arrival_task_id => <<"arrival-1">>, version => 1},
+    {ok, ResponseBinary} = slg_protocol_api:encode_payload(start_march_response,
+        #{march => March}),
+    ?assertEqual({ok, #{march => March}},
+        slg_protocol_api:decode_payload(start_march_response, ResponseBinary)),
+    {ok, EventBinary} = slg_protocol_api:encode_payload(march_changed,
+        #{march_id => 9, troop_id => 7, world_id => 1, state => <<"completed">>,
+            x => 32, y => 2, task_id => <<"confirm-1">>}),
+    ?assertMatch({ok, #{state := <<"completed">>}},
+        slg_protocol_api:decode_payload(march_changed, EventBinary)).
+
 max_configured_map_view_fits_envelope_test() ->
     WorstTile = #{x => 16#FFFFFFFF, y => 16#FFFFFFFF,
         terrain_type => <<"0123456789abcdef">>, passable => true,

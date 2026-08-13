@@ -312,7 +312,7 @@ pending -> running -> succeeded
 
 - **构建（Build）** 从第 1 周建立并贯穿全部开发周期，包括依赖解析、代码生成、编译和自动化测试；不能推迟到功能开发结束后集中处理。
 - **打包（Package）** 在第 1 周建立最小 relx release、基础 Linux 开发镜像和 Compose 拓扑骨架，用于尽早验证 OTP 29、NIF、应用启动顺序及节点互联。此时只要求可重复生成和可启动，不视为可交付的生产版本。
-- **部署验证（Deploy Verification）** 随功能纵向切片持续扩充。migration 与存储 adapter 变化通过隔离真实依赖 CT 验证；只有 release 组装、运行时配置、应用启动顺序或节点拓扑发生变化时，才执行对应 release 和 Compose 冒烟测试。
+- **部署验证（Deploy Verification）** 随功能纵向切片持续扩充。开发阶段从上一已验证 migration 版本的只读基线 schema 克隆隔离库，只应用并验证本阶段新增 migration；不再每阶段从空库重复执行 001～最新。存储 adapter 变化仍通过隔离真实依赖 CT 验证。只有 release 组装、运行时配置、应用启动顺序或节点拓扑发生变化时，才执行对应 release 和 Compose 冒烟测试。
 - **正式发布（Release）** 放在第 14 周，包括版本冻结、生产镜像、配置与 Secret 清单、migration 执行顺序、升级/回滚、冷启动、滚动重启、运维文档和验收报告。这里的回滚指 release 与配置回退；数据库 migration 仍只向前，不执行 down migration。数据库恢复依赖兼容窗口、备份恢复或新增修复 migration；若新版本已写入旧版本无法识别的数据，必须明确标记为不可直接应用回滚。
 
 因此，第 1 周解决“工程能否被可靠构建和启动”，第 14 周解决“完整 MVP 能否被安全、可重复地交付和运维”；两者目标不同，不重复实施。
@@ -355,12 +355,14 @@ lease/claim 安全窗口和 mailbox/path/search 上限；MVP 行军仍不触发�
 
 第 13 周固定按“遗留项分类与发布阻塞判断 → 功能集成与全量 CT → 分布式故障恢复 → mailbox/
 慢任务与容量治理 → 性能压测 → 候选版本演练”的顺序执行。前一工作包未稳定时不得启动后一项，
-尤其不得在代码、配置或依赖仍变化时反复运行 30 分钟压测。第 1～11 周已记录的非阻塞后续项
+尤其不得在代码、配置或依赖仍变化时反复运行 30 分钟压测。第 1～12 周已记录的非阻塞后续项
 在此阶段按候选发布口径关闭或接受，不重新推翻其阶段功能完成状态。
 
-截至 2026-08-13，第 1～11 周切片已完成。第 11 周世界要塞已通过并发占用、命令/task 幂等、
-最终 lease/claim fencing、Redis task index 恢复、typed task 跨节点投递以及稳定态门禁；真实
-world handler 的 MySQL lease 接管双 peer 证据作为第 13 周分布式故障 CT 后续事项保留。
+截至 2026-08-13，第 1～12 周切片已完成。第 11 周世界要塞已通过并发占用、命令/task 幂等、
+最终 lease/claim fencing、Redis task index 恢复、typed task 跨节点投递以及稳定态门禁。第 12
+周已完成有界四向 A*、单/跨 Partition 行军、三阶段 lease/claim fencing、task/outbox 幂等与
+增量 migration 22～26 验证；真实 world handler 的双 peer 宕机接管和受监督 worker 中断证据
+作为第 13 周分布式故障 CT 后续事项保留。
 注册与玩家恢复见
 [`stage-5-registration-player.md`](stage-5-registration-player.md)，资源惰性结算见
 [`stage-6-resource-settlement.md`](stage-6-resource-settlement.md)；第 7 周从持久 deadline task、
@@ -369,7 +371,9 @@ Redis 到期索引与恢复扫描开始，不得在玩家进程内创建不可�
 投影见 [`stage-9-world-map.md`](stage-9-world-map.md)；第 10 周在此基础上实现 MySQL lease、
 epoch fencing 与权威写 owner，不得把现有只读 Partition 进程或 `pg` 成员资格当作写权限。
 第 11 周的实现、事务边界、事件交付边界和门禁见
-[`stage-11-world-fort.md`](stage-11-world-fort.md)。
+[`stage-11-world-fort.md`](stage-11-world-fort.md)；第 12 周行军状态机、增量 migration 与门禁见
+[`stage-12-marching.md`](stage-12-marching.md) 和
+[`stage-12-gate-ledger.md`](stage-12-gate-ledger.md)。
 
 ## 四、测试、验收与交付
 
@@ -408,8 +412,8 @@ Common Test 分布式：
 质量门禁使用 rebar3 官方命令体系，并按变更风险分层执行，避免每个小切片都重复承担完整发布成本：[rebar3 Commands](https://rebar3.org/docs/commands/)
 
 - **日常变更门禁**：执行 `rebar3 compile`、受影响应用的 EUnit/CT 和 `git diff --check`。
-- **阶段完成门禁**：在日常门禁基础上，待代码稳定后执行一次完整 `rebar3 eunit`、一次相关 Common Test 和一次 `rebar3 xref`。migration 或存储 adapter 变化使用隔离 schema 执行真实 MySQL/Redis 聚焦 CT；只有 release 组装、运行时配置、应用启动顺序或节点拓扑变化时，才额外构建对应 release 并执行 Compose 冒烟。
-- **第 13～14 周候选与正式发布门禁**：执行下列全量命令，并完成多节点故障、冷启动、滚动重启、migration、升级与回滚验证。任何未通过或未执行项都必须记录原因，不得以局部测试替代最终验收。
+- **阶段完成门禁**：在日常门禁基础上，待代码稳定后执行一次完整 `rebar3 eunit`、一次相关 Common Test 和一次 `rebar3 xref`。migration 或存储 adapter 变化使用从上一已验证版本克隆的隔离 schema，只执行新增 migration 的真实 MySQL/Redis 聚焦 CT；只有 release 组装、运行时配置、应用启动顺序或节点拓扑变化时，才额外构建对应 release 并执行 Compose 冒烟。
+- **第 13～14 周候选与正式发布门禁**：执行下列全量命令，并从空库执行 001～最新完整 migration 链，完成多节点故障、冷启动、滚动重启、升级与回滚验证。任何未通过或未执行项都必须记录原因，不得以阶段增量验证替代最终验收。
 
 为控制开发阶段的反馈时间和资源消耗，门禁按以下规则执行：
 
@@ -419,8 +423,9 @@ Common Test 分布式：
 - 每个阶段文档维护精简门禁账本和唯一复审后续事项，供代理交接和第 13 周集中治理；只记录命令、代码范围、环境、结果及复现入口，不复制完整日志。
 - “阶段代码稳定”要求范围冻结、唯一复审结束、复审 P0/P1 已修复、compile 与聚焦测试通过，并且没有代理继续写文件；不满足这些条件时禁止启动完整门禁。
 - 完整 EUnit、相关 CT suite 和 xref 在阶段代码稳定后各执行一次。完整门禁失败时先退出稳定态，用最小复现完成修复和聚焦验证；再次稳定后只重跑失败门禁及其依赖门禁。相同失败在输入和环境未变化时不得重跑。
-- migration 约束规范化、状态转换和组合边界优先由纯函数 EUnit 覆盖；MySQL CT 只证明 `information_schema`、DDL、事务、锁和约束执行等数据库特有语义，避免用大量真实数据库 case 穷举可由纯逻辑证明的组合。
-- 一个阶段复用同一 Compose 依赖栈和一个阶段专用隔离 schema/namespace，suite 结束统一清理。禁止为每个 case 重启容器、重复下载依赖或操作开发者已有数据库；未提交 migration 也不得先应用到开发者数据库再反复修改。
+- migration 约束规范化、状态转换和组合边界优先由纯函数 EUnit 覆盖；开发阶段 MySQL CT 只证明新增 migration 的 `information_schema`、DDL、事务、锁和约束执行等数据库特有语义，避免重新验证既有版本或用大量真实数据库 case 穷举纯逻辑组合。
+- 维护“已验证 migration 基线版本”。每阶段从该只读基线克隆一个专用隔离 schema/namespace，只应用本阶段新增版本，并在账本记录基线版本、新增范围和 checksum；阶段通过后才能推进基线。基线缺失或 checksum 不可信时先重建一次，禁止借用或修改开发者数据库。
+- 一个阶段复用同一 Compose 依赖栈、Linux `REBAR_BASE_DIR`/rebar3 下载缓存和一个隔离 schema，suite 结束统一清理。禁止为每个 case 重启容器、创建空构建目录、重复下载依赖或操作开发者已有数据库。
 - 生成的 Protobuf 文件通过 schema、生成命令和一致性检查验证；Review 默认检查 `.proto`、调用层和测试，不重复逐行审阅大段确定性生成代码，除非生成物与源 schema 不一致。
 - Windows 优先执行 compile、EUnit、xref 和不依赖 Linux/真实服务语义的纯 Erlang CT，并使用独立 `REBAR_BASE_DIR`。Docker 只承担真实 MySQL/Redis、Linux NIF、release、Compose 拓扑和必须的 Linux 多节点路径。每阶段只做一次环境预检；Docker daemon、Compose 服务、schema/GRANT、时区、具名节点与 cookie 未变化时直接复用结果。
 

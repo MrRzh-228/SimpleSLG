@@ -3,7 +3,7 @@
 %% @doc 世界领域公开 facade。调用方只携带稳定世界与坐标，不能依赖 Partition PID
 %% 或内部消息形状；lease 新接口同样只接受稳定 Partition ID、owner incarnation 与 epoch。
 
--export([health/0, get_map_view/4, start_world_build/2,
+-export([health/0, get_map_view/4, start_world_build/2, start_march/2,
     partition_ownership/1, validate_partition_write/3,
     partition_route/1]).
 
@@ -39,6 +39,31 @@ start_world_build(PlayerId, Command = #{world_id := WorldId, x := X, y := Y,
     end;
 start_world_build(_PlayerId, _Command) ->
     failure(validation, invalid_world_build_command, false).
+
+%% @doc StartMarch 先在源 owner 做有界寻路，再由 MySQL 事务重验 troop/target/fence。
+%% start 坐标来自请求但只用于一致性校验，客户端无法改写 troop 权威位置。
+-spec start_march(pos_integer(), map()) -> {ok, map()} | {error, map()}.
+start_march(PlayerId, Command = #{command_id := CommandId,
+        correlation_id := CorrelationId, troop_id := TroopId, world_id := WorldId,
+        start_x := SX, start_y := SY, target_x := TX, target_y := TY})
+        when is_integer(PlayerId), PlayerId > 0, is_binary(CommandId),
+        byte_size(CommandId) > 0, is_binary(CorrelationId), byte_size(CorrelationId) > 0,
+        is_integer(TroopId), TroopId > 0 ->
+    World = slg_world_config:world(),
+    case {slg_world_map:partition_id(WorldId, SX, SY, World),
+            slg_world_map:partition_id(WorldId, TX, TY, World)} of
+        {{ok, SourcePartition}, {ok, _TargetPartition}} ->
+            case partition_ownership(SourcePartition) of
+                {ok, #{ownership := write_owner, owner_id := OwnerId, epoch := Epoch}} ->
+                    %% terrain I/O 与 A* 也进入 command manager 配额，防止绕过 worker/mailbox 上限。
+                    slg_world_command_manager:submit({plan_start_march, PlayerId,
+                        OwnerId, Epoch, Command, slg_core_api:utc_seconds()});
+                _ -> failure(not_owner, partition_not_owner, true)
+            end;
+        {{error, Code}, _} -> failure(validation, Code, false);
+        {_, {error, Code}} -> failure(validation, Code, false)
+    end;
+start_march(_PlayerId, _Command) -> failure(validation, invalid_march_command, false).
 
 %% @doc 返回节点内可重建投影，不把 PID 暴露给调用方；MySQL/Redis 路由另走稳定 facade。
 -spec partition_ownership(slg_world_map:partition_id()) ->

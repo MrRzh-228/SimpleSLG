@@ -37,10 +37,10 @@ description: 按项目计划通过动态分级模型和子代理自动交付下�
 2. 开发和 Review 修复循环只运行 compile、受影响模块的 EUnit/CT 与 `git diff --check`。完整 EUnit、相关 CT suite 和 xref 只能在唯一复审及其 P0/P1 修复结束、代码进入稳定态后运行。
 3. 完整差异初审只执行一次，初审修复后只允许一次增量复审。复审只检查原 finding、修复增量及相邻调用路径，不得重新扫描未变化的完整 diff，也不得启动第三轮 Review。
 4. Review `.proto`、生成配置、调用层和协议测试；确定性生成的 `*_pb.erl` 只做来源/一致性检查，除非与 schema 不一致，否则不把全文送入模型语义审查。
-5. migration 先以纯函数/EUnit 验证 canonical 表达式和组合边界；真实 MySQL 只验证数据库特有语义。一个阶段只创建一次隔离 schema，复用已经运行的 Compose 服务，结束时统一清理；禁止对开发者现有数据库试跑未提交 migration。
-6. 不为单个 CT case 重启 Compose、重新构建镜像或重新下载依赖。相同命令失败时先分析失败层级；只有代码、测试、配置或外部状态变化后才重跑。
+5. migration 先以纯函数/EUnit 验证 canonical 表达式和组合边界；真实 MySQL 只验证数据库特有语义。开发阶段从“上一已验证 migration 版本”的只读基线 schema 克隆一个隔离 schema，只实际应用和验证本阶段新增 migration；禁止每阶段从空库重复执行 001～最新。第 13～14 周候选/发布门禁才从空库执行完整 migration 链、升级与中断恢复。基线版本、克隆方式、新增版本范围与 checksum 必须写入阶段账本；基线缺失或不可信时停止数据库验证并先建立一次基线，不能借用开发者数据库。
+6. 一个阶段只创建一次隔离 schema，复用已经运行的 Compose 服务和 Linux `REBAR_BASE_DIR`/rebar3 下载缓存，结束时统一清理。禁止对开发者现有数据库试跑未提交 migration；禁止为单个 CT case 重启 Compose、重新构建镜像、创建新的空构建目录或重新下载依赖。相同命令失败时先分析失败层级；只有代码、测试、配置或外部状态变化后才重跑。
 7. 代理只读取本职责需要的源文件、规则和 references；通过路径、基线和结构化摘要交接，不在代理消息中粘贴完整生成文件、完整测试日志或重复的仓库规则。
-8. 每个阶段只做一次环境预检，并把结果写入阶段账本：Windows `erl`/`rebar3`、Docker daemon、Compose MySQL/Redis 状态、隔离 schema 创建权限、具名节点/cookie。预检只读；真正需要真实依赖时才启动缺失的项目服务和创建 schema。环境未变化时，后续代理直接复用该结果。
+8. 每个阶段只做一次环境预检，并把结果写入阶段账本：Windows `erl`/`rebar3`、Docker daemon、Compose MySQL/Redis 状态、已验证 migration 基线版本、隔离 schema 克隆权限、Linux 构建/下载缓存、具名节点/cookie。预检只读；真正需要真实依赖时才启动缺失服务和克隆 schema。环境未变化时，后续代理直接复用该结果。
 9. 命令必须有时间预算。开发态单模块 EUnit/compile 默认 120 秒无结果即终止；60 秒无新输出先报告正在执行的命令。真实 CT 按 suite 预算设置上限。超时后先检查日志和残留进程，禁止原样重跑；只有输入或环境改变后才允许重跑失败项。
 10. 初始范围评估若预计修改超过 25 个手写文件、4 个 OTP application，或同时新增协议、migration、跨节点路由和任务恢复，先拆为有明确验收点的内部切片。仍保持一次阶段 Review 和一次最终提交，但每个切片完成后只做 compile/聚焦测试，不把所有风险留到 Review 后返工。生成的 `*_pb.erl` 不计入手写文件预算。
 
@@ -88,7 +88,7 @@ description: 按项目计划通过动态分级模型和子代理自动交付下�
 1. 先执行 `git diff --check` 和受影响范围的快速测试。
 2. Windows Erlang 环境可验证的项目优先在 Windows 运行。为避免与 Docker 产物或 NIF 混用，设置独立的 `REBAR_BASE_DIR`（例如 `_build/windows`）；若受控环境注入无效代理，只在当前命令进程清除代理变量。
 3. 只运行 `rebar3 compile`、受影响 EUnit/CT case 和生成物一致性检查；此时禁止运行完整 EUnit、完整 CT、xref、Dialyzer、release 或 Compose 全拓扑冒烟。
-4. 开发态仅在聚焦真实 MySQL/Redis、Linux NIF 或多节点故障 case 必须运行时使用 Docker；release 和 Compose 全拓扑统一延后到稳定态。`-a never` 不能绕过宿主平台或 Docker named pipe 的权限审批；需要审批时直接发起最小范围审批。
+4. 开发态仅在新增 migration 的 MySQL 特有语义、聚焦 Redis、Linux NIF 或多节点故障 case 必须运行时使用 Docker；不得在开发循环中重跑既有 migration。release、空库完整 migration 链和 Compose 全拓扑统一延后到候选/发布门禁。`-a never` 不能绕过宿主平台或 Docker named pipe 的权限审批；需要审批时直接发起最小范围审批。
 5. 记录每条实际执行的命令和结果；未运行项不得写成已通过。
 6. 不把多个 `--module` 参数的最后一个结果当作全部模块通过；若 rebar3 语义不能证明组合执行，逐模块运行并在账本分别记录。
 7. 命令超过预算或 60 秒无输出时立即报告命令名；达到终止线后停止并检查最小日志/残留进程。不得以“可能仍在运行”为由继续长时间等待。
@@ -117,9 +117,9 @@ description: 按项目计划通过动态分级模型和子代理自动交付下�
 - 阶段范围已经冻结，没有开发或修复代理继续写文件；
 - 初审 P0～P2 已修复，唯一复审已结束，复审 P0/P1 已修复；
 - compile、受影响 EUnit/CT 和 `git diff --check` 已通过；
-- migration、Protobuf schema 与生成物一致，测试依赖已就绪。
+- 本阶段新增 migration 已从上一已验证基线成功应用且 effect contract 一致；Protobuf schema 与生成物一致，测试依赖已就绪。
 
-进入稳定态后执行一次完整 `rebar3 eunit`、一次相关 Common Test suite 和一次 `rebar3 xref`。第 13～14 周或计划书明确要求时，再执行完整 CT、Dialyzer、目标 release 和 Compose 验证。
+进入稳定态后执行一次完整 `rebar3 eunit`、一次相关 Common Test suite 和一次 `rebar3 xref`。相关 CT 只在克隆的基线 schema 上应用本阶段新增 migration。第 13～14 周或计划书明确要求时，再执行空库完整 migration 链、完整 CT、Dialyzer、目标 release 和 Compose 验证。
 
 稳定态相关 CT 必须在最终生产输入上完整运行一次；修复循环中旧输入已通过的 case 不能与新输入单 case 拼接为最终 suite 证据。该完整运行只发生一次，并替代此前组合证据。
 

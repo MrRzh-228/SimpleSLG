@@ -27,6 +27,8 @@ init(ReplyTo, RequestId, Args) ->
 execute(Module, {get_map_view, Args}) -> apply(Module, get_map_view, Args);
 execute(Module, {start_world_build, [PlayerId, Command]}) ->
     Module:start_world_build(PlayerId, Command);
+execute(Module, {start_march, [PlayerId, Command]}) ->
+    Module:start_march(PlayerId, Command);
 %% 保留旧 list seam，避免测试/滚动升级中的本地调用与新 worker 不兼容。
 execute(Module, Args) when is_list(Args) -> apply(Module, get_map_view, Args).
 

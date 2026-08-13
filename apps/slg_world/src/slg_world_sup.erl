@@ -55,6 +55,14 @@ init([]) ->
             modules => [slg_world_build_task_handler]
         },
         #{
+            id => slg_world_march_task_handler,
+            start => {slg_world_march_task_handler, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [slg_world_march_task_handler]
+        },
+        #{
             id => slg_world_partition_sup,
             start => {slg_world_partition_sup, start_link, []},
             restart => permanent,

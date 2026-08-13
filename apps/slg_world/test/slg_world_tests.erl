@@ -39,6 +39,49 @@ terrain_generation_is_deterministic_test() ->
     ?assertEqual(1024, length(First)),
     ?assertEqual(ok, slg_world_map:validate_partition({1, 0, 0}, First, World)).
 
+astar_cost_unreachable_and_limits_test() ->
+    Terrain = #{{0, 0} => 1, {1, 0} => 2, {2, 0} => 1,
+        {0, 1} => 1, {2, 1} => 1},
+    Limits = #{max_search_nodes => 20, max_path_length => 10},
+    {ok, Result} = slg_world_pathfinding:find({0, 0}, {2, 0}, Terrain, Limits),
+    ?assertEqual([{0, 0}, {1, 0}, {2, 0}], maps:get(path, Result)),
+    ?assertEqual(3, maps:get(total_cost, Result)),
+    ?assertEqual(2, slg_world_pathfinding:duration_seconds(3, 2)),
+    ?assertEqual({error, unreachable},
+        slg_world_pathfinding:find({0, 0}, {2, 1}, maps:remove({1, 0}, Terrain), Limits)),
+    ?assertEqual({error, path_too_complex},
+        slg_world_pathfinding:find({0, 0}, {2, 0}, Terrain,
+            Limits#{max_search_nodes := 1})),
+    ?assertEqual({error, path_too_complex},
+        slg_world_pathfinding:find({0, 0}, {2, 0}, Terrain,
+            Limits#{max_path_length := 2})).
+
+terrain_window_is_bounded_by_search_and_path_budgets_test() ->
+    World = #{width => 1000, height => 1000},
+    Limits = #{max_search_nodes => 64, max_path_length => 32},
+    {ok, Window} = slg_world_pathfinding:terrain_window(
+        {100, 100}, {104, 100}, World, Limits),
+    ?assert(maps:get(max_tiles, Window) =< 64),
+    ?assertEqual(true, maps:get(truncated, Window)),
+    ?assertEqual({error, path_too_complex},
+        slg_world_pathfinding:terrain_window({0, 0}, {100, 0}, World, Limits)),
+    ?assertEqual({error, path_too_complex},
+        slg_world_pathfinding:terrain_window({0, 0}, {20, 20}, World,
+            Limits#{max_search_nodes := 16, max_path_length := 100})).
+
+march_ids_are_stable_and_domain_separated_test() ->
+    CommandId = <<"march-command-0001">>,
+    MarchId = slg_world_march:march_id(CommandId),
+    ?assertEqual(MarchId, slg_world_march:march_id(CommandId)),
+    ?assertEqual(slg_world_march:arrival_task_id(CommandId),
+        slg_world_march:arrival_task_id(CommandId)),
+    ?assertNotEqual(slg_world_march:arrival_task_id(CommandId),
+        slg_world_march:source_confirm_task_id(MarchId)),
+    Request = #{troop_id => 7, world_id => 1, start_x => 1, start_y => 2,
+        target_x => 3, target_y => 4},
+    ?assertNotEqual(slg_world_march:request_hash(Request),
+        slg_world_march:request_hash(Request#{target_y := 5})).
+
 spawn_territory_is_passable_plain_test() ->
     Tiles = slg_world_map:generate_partition({1, 0, 0}, world()),
     Protected = [Tile || Tile = #{x := X, y := Y} <- Tiles,

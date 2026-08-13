@@ -140,6 +140,33 @@ world_build_uses_supervised_async_route_test() ->
     after cleanup_dispatcher(ok)
     end.
 
+start_march_uses_supervised_async_route_test() ->
+    ok = setup_dispatcher(),
+    try
+        Request = #{troop_id => 8, world_id => 1, start_x => 31, start_y => 2,
+            target_x => 32, target_y => 2},
+        {ok, Payload} = slg_protocol_api:encode_payload(start_march_request, Request),
+        CommandId = <<"march-command-0001">>,
+        {ok, Envelope} = slg_protocol_api:encode_envelope(#{
+            message_type => slg_protocol_api:message_type(start_march_request),
+            correlation_id => <<"march-correlation">>, command_id => CommandId,
+            actor_id => 7, payload => Payload}),
+        State0 = #{authenticated => true, account_id => 3, player_id => 7,
+            auth_timer => undefined, metrics_counted => false, pending_world_views => #{}},
+        {[], State1} = slg_gateway_ws_handler:websocket_handle({binary, Envelope}, State0),
+        ResponseInfo = receive Message = {world_view_result, CommandId, _} -> Message
+        after 500 -> error(march_result_timeout)
+        end,
+        {[{binary, Frame}], State2} =
+            slg_gateway_ws_handler:websocket_info(ResponseInfo, State1),
+        ?assertEqual(#{}, maps:get(pending_world_views, State2)),
+        {ok, #{message_type := <<"world.march.start.response.v1">>,
+            payload := ResponsePayload}} = slg_protocol_api:decode_envelope(Frame),
+        ?assertMatch({ok, #{march := #{march_id := 42, troop_id := 8}}},
+            slg_protocol_api:decode_payload(start_march_response, ResponsePayload))
+    after cleanup_dispatcher(ok)
+    end.
+
 oversized_world_response_returns_stable_protocol_error_test() ->
     RequestId = <<"oversized-map-command">>,
     RequestEnvelope = #{correlation_id => <<"oversized-map-correlation">>,

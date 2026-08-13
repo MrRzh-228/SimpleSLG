@@ -7,7 +7,7 @@
     lease_renew_interval_ms/0, lease_retry_ms/0, lease_tick_ms/0,
     lease_max_in_flight/0, lease_max_pending/0, lease_now_ms/0,
     fort_rule/0, command_max_in_flight/0, command_max_pending/0,
-    command_timeout_ms/0, command_repository_module/0]).
+    command_timeout_ms/0, command_repository_module/0, march_rule/0]).
 
 -spec world() -> map().
 world() ->
@@ -67,6 +67,15 @@ lease_now_ms() ->
 %% @doc fort 成本和时长只从版本化配置读取，客户端 payload 与 callback 不参与平衡计算。
 -spec fort_rule() -> map().
 fort_rule() -> slg_core_config:get([<<"world_buildings">>, <<"fort">>]).
+
+%% @doc 行军速度、A* 搜索节点数与路径长度均来自版本化配置；节点不得各自猜默认值。
+-spec march_rule() -> map().
+march_rule() ->
+    Rule = slg_core_config:get([<<"marching">>]),
+    #{speed_units_per_second => maps:get(<<"speed_units_per_second">>, Rule),
+        max_search_nodes => maps:get(<<"max_search_nodes">>, Rule),
+        max_path_length => maps:get(<<"max_path_length">>, Rule),
+        config_version => slg_core_config:get([<<"game_version">>])}.
 
 -spec command_max_in_flight() -> pos_integer().
 command_max_in_flight() -> bounded(command_max_in_flight, 8, 1, 32).

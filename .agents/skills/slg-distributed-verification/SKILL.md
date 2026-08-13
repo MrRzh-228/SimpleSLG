@@ -18,14 +18,14 @@ description: 设计并执行 Erlang/OTP 29 MMO-SLG 的多节点 Common Test、�
 ## 执行成本控制
 
 - 从测试矩阵选择能证明不变量的最低层级：纯逻辑用 EUnit，数据库特有语义才进入真实 adapter CT，多节点行为才启动 peer/release。
-- migration 的约束表达式、规范化和组合边界用纯函数测试覆盖；每类 MySQL 特有行为保留一个代表性成功/失败 case，不在真实数据库中穷举 token 或表达式组合。
-- 一个交付阶段只启动一次 Compose 依赖栈并创建一个隔离 schema/namespace，所有聚焦 case 复用它，最后统一清理。禁止在每个 case 前后重启容器或创建新数据库。
+- migration 的约束表达式、规范化和组合边界用纯函数测试覆盖；开发阶段从上一已验证版本的只读基线 schema 克隆隔离库，只应用本阶段新增 migration，并为每类 MySQL 特有行为保留一个代表性成功/失败 case。空库 001～最新链只在第 13～14 周候选/发布门禁执行。
+- 一个交付阶段只启动一次 Compose 依赖栈并克隆一个隔离 schema/namespace，所有聚焦 case 复用它，最后统一清理。记录基线版本、新增 migration 范围和 checksum；禁止在每个 case 前后重启容器、创建新数据库或回退到开发者数据库。
 - 修复循环只运行指定 suite/case；范围冻结、唯一复审结束且 P0/P1 修复完成后，相关 suite 才完整运行一次。相同代码、配置和依赖下已经通过的命令直接复用结果。
-- 存储 migration case 不应隐式启动完整 world bootstrap、生成全量地图或其他无关应用；用最小 application 集合和 fixture 证明目标不变量。
+- 存储 migration case 不应隐式启动完整 world bootstrap、生成全量地图、重新执行既有 migration 或启动其他无关 application；用最小 application 集合和 fixture 证明新增 migration 不变量。
 - 单条聚焦门禁超出预期时间时先定位环境启动、重复 migration、数据量和真实等待，禁止不分析原因地反复运行同一命令。
 - 真实依赖 suite 启动前一次性完成服务状态、schema/GRANT、测试时区和 peer cookie 预检；suite 内不得再为每个 case 创建数据库、启动容器或修补节点连接。
 - 为每条聚焦命令设置上限；60 秒无输出先报告，达到预算即终止并读取最小日志。只有测试代码、生产代码、配置或外部状态变化后才重跑失败 case。
-- 修复最终 SQL、migration 或共享测试夹具后，稳定态必须在最终输入上完整运行相关 suite 一次；此前旧输入通过项只用于定位，不能拼成最终通过声明。
+- 修复最终 SQL、migration 或共享测试夹具后，稳定态必须在最终输入和同一基线版本上完整运行相关 suite 一次；此前旧输入通过项只用于定位，不能拼成最终通过声明。完整 suite 仍只应用本阶段新增 migration。
 
 ## 验证原则
 

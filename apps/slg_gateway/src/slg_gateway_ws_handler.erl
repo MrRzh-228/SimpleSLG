@@ -181,6 +181,22 @@ handle_authenticated(Binary, State = #{player_id := PlayerId}) ->
                 false -> protocol_error(invalid_command_id, Envelope, State);
                 {error, _} -> protocol_error(invalid_world_build_payload, Envelope, State)
             end;
+        {ok, Envelope = #{message_type := <<"world.march.start.request.v1">>,
+                command_id := CommandId, payload := Payload}} ->
+            case valid_command_id(CommandId) andalso
+                    slg_protocol_api:decode_payload(start_march_request, Payload) of
+                {ok, #{troop_id := TroopId, world_id := WorldId, start_x := SX,
+                        start_y := SY, target_x := TX, target_y := TY}}
+                        when TroopId > 0, WorldId > 0 ->
+                    Command = #{command_id => CommandId,
+                        correlation_id => maps:get(correlation_id, Envelope, <<>>),
+                        troop_id => TroopId, world_id => WorldId, start_x => SX, start_y => SY,
+                        target_x => TX, target_y => TY},
+                    enqueue_world_request(CommandId, start_march_response, Envelope,
+                        {start_march, [PlayerId, Command]}, State);
+                false -> protocol_error(invalid_command_id, Envelope, State);
+                {error, _} -> protocol_error(invalid_march_payload, Envelope, State)
+            end;
         {ok, Envelope} -> protocol_error(unknown_message_type, Envelope, State);
         {error, _} -> {[{close, ?CLOSE_POLICY, <<"invalid protobuf envelope">>}], State}
     end.
@@ -209,6 +225,9 @@ world_response(get_map_view_response, {ok, View}, Envelope, State = #{player_id 
 world_response(start_world_build_response, {ok, Result}, Envelope,
         State = #{player_id := PlayerId}) ->
     reply(start_world_build_response, Envelope, PlayerId, Result, State);
+world_response(start_march_response, {ok, March}, Envelope,
+        State = #{player_id := PlayerId}) ->
+    reply(start_march_response, Envelope, PlayerId, #{march => March}, State);
 world_response(_Type, {error, Error}, Envelope, State) when is_map(Error) ->
     protocol_error(maps:get(code, Error, map_view_failed),
         maps:get(retryable, Error, false), Envelope, State);

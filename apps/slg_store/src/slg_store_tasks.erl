@@ -8,7 +8,11 @@
 
 -export([validate/1, enqueue/2, claim/3, complete/3, retry/3,
     recover_expired/1, due_from_mysql/1, active_for_index/2, state/1,
-    backoff_seconds/2]).
+    backoff_seconds/2, retry_policy/2]).
+
+-ifdef(TEST).
+-export([expired_recovery_attempts/3]).
+-endif.
 
 -type task() :: map().
 
@@ -91,7 +95,7 @@ retry(TaskId, OwnerId, Reason) ->
         true ->
             ErrorText = error_text(Reason),
             case slg_store_api:transaction(fun(Tx) ->
-                retry_tx(Tx, TaskId, OwnerId, ErrorText)
+                retry_tx(Tx, TaskId, OwnerId, Reason, ErrorText)
             end) of
                 {ok, Reply} -> {ok, Reply};
                 {error, Error} when is_map(Error) -> {error, Error};
@@ -248,29 +252,25 @@ complete_tx(Tx, TaskId, OwnerId, Payload) ->
         {error, Error} -> {error, Error}
     end.
 
--spec retry_tx(slg_store_api:tx(), binary(), binary(), binary()) ->
+-spec retry_tx(slg_store_api:tx(), binary(), binary(), term(), binary()) ->
     {ok, pending | failed} | {error, map()}.
-retry_tx(Tx, TaskId, OwnerId, ErrorText) ->
+retry_tx(Tx, TaskId, OwnerId, Reason, ErrorText) ->
     case load_claim(Tx, TaskId) of
         {ok, #{status := running, claim_owner := OwnerId, claim_valid := true,
-                attempts := Attempts, max_attempts := MaxAttempts}} when Attempts >= MaxAttempts ->
-            case mark_failed_claimed(Tx, TaskId, OwnerId, ErrorText) of
-                ok -> {ok, failed};
-                stale -> {error, task_error(not_owner, task_claim_expired, true)};
-                {error, Reason} -> {error, Reason}
-            end;
-        {ok, #{status := running, claim_owner := OwnerId, claim_valid := true,
-                attempts := Attempts}} ->
-            Delay = backoff_seconds(Attempts, 300),
-            Sql = <<"UPDATE tasks SET status = 'pending', deadline = "
-                "TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP(6)), claim_owner = NULL, "
-                "claim_until = NULL, last_error = ?, updated_at = UTC_TIMESTAMP(6) "
-                "WHERE task_id = ? AND status = 'running' AND claim_owner = ? "
-                "AND claim_until > UTC_TIMESTAMP(6)">>,
-            case fenced_update(Tx, Sql, [Delay, ErrorText, TaskId, OwnerId]) of
-                ok -> {ok, pending};
-                stale -> {error, task_error(not_owner, task_claim_expired, true)};
-                {error, Reason} -> {error, Reason}
+                task_type := TaskType, attempts := Attempts, max_attempts := MaxAttempts}} ->
+            case {Attempts >= MaxAttempts, retry_policy(TaskType, Reason)} of
+                {true, recoverable} ->
+                    %% 行军交接是 MySQL 权威恢复任务；普通 owner/claim/基础设施瞬态故障
+                    %% 到达轮转上限时重开计数周期，仍使用原 task_id 与当前 claim final fence。
+                    requeue_claimed(Tx, TaskId, OwnerId, ErrorText, Attempts, true);
+                {true, permanent} ->
+                    case mark_failed_claimed(Tx, TaskId, OwnerId, ErrorText) of
+                        ok -> {ok, failed};
+                        stale -> {error, task_error(not_owner, task_claim_expired, true)};
+                        {error, FailureReason} -> {error, FailureReason}
+                    end;
+                {false, _Policy} ->
+                    requeue_claimed(Tx, TaskId, OwnerId, ErrorText, Attempts, false)
             end;
         {ok, #{status := running, claim_valid := false}} ->
             {error, task_error(not_owner, task_claim_expired, true)};
@@ -281,15 +281,51 @@ retry_tx(Tx, TaskId, OwnerId, ErrorText) ->
         {error, Error} -> {error, Error}
     end.
 
+%% @doc 只有行军两段交接的明确瞬态错误可以跨 max_attempts 周期恢复；格式/领域冲突
+%% 仍按有限次数进入 failed，避免坏 payload 无限热循环。
+-spec retry_policy(binary(), term()) -> recoverable | permanent.
+retry_policy(TaskType, Reason) when TaskType =:= <<"world.march.arrive.v1">>;
+        TaskType =:= <<"world.march.source_confirm.v1">> ->
+    case recoverable_reason(Reason) of true -> recoverable; false -> permanent end;
+retry_policy(_TaskType, _Reason) -> permanent.
+
+-spec recoverable_reason(term()) -> boolean().
+recoverable_reason(#{retryable := true}) -> true;
+recoverable_reason(cycle_deadline) -> true;
+recoverable_reason({task_not_accepted, Reason}) -> recoverable_reason(Reason);
+recoverable_reason(Reason) -> lists:member(Reason,
+    [not_owner, backpressure, worker_unavailable, no_subscribers, not_accepted,
+        timeout, unavailable, handler_capacity_exceeded]).
+
+-spec requeue_claimed(slg_store_api:tx(), binary(), binary(), binary(), non_neg_integer(),
+    boolean()) -> {ok, pending} | {error, map()}.
+requeue_claimed(Tx, TaskId, OwnerId, ErrorText, Attempts, ResetAttempts) ->
+    Delay = backoff_seconds(Attempts, 300),
+    AttemptsSql = case ResetAttempts of true -> <<", attempts = 0">>; false -> <<>> end,
+    Sql = <<"UPDATE tasks SET status = 'pending', deadline = "
+        "TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP(6)), claim_owner = NULL, "
+        "claim_until = NULL, last_error = ?, updated_at = UTC_TIMESTAMP(6)",
+        AttemptsSql/binary, " WHERE task_id = ? AND status = 'running' AND claim_owner = ? "
+        "AND claim_until > UTC_TIMESTAMP(6)">>,
+    case fenced_update(Tx, Sql, [Delay, ErrorText, TaskId, OwnerId]) of
+        ok -> {ok, pending};
+        stale -> {error, task_error(not_owner, task_claim_expired, true)};
+        {error, Reason} -> {error, Reason}
+    end.
+
 -spec recover_expired_tx(slg_store_api:tx(), pos_integer()) -> {ok, [binary()]} | {error, term()}.
 recover_expired_tx(Tx, Limit) ->
-    Select = <<"SELECT task_id FROM tasks WHERE status = 'running' "
+    Select = <<"SELECT task_id, task_type, attempts, max_attempts FROM tasks "
+        "WHERE status = 'running' "
         "AND claim_until IS NOT NULL AND claim_until <= UTC_TIMESTAMP(6) "
         "ORDER BY claim_until, task_id LIMIT ? FOR UPDATE SKIP LOCKED">>,
     case slg_store_api:query(Tx, Select, [Limit]) of
         {ok, _Columns, Rows} ->
-            Ids = [to_binary(TaskId) || [TaskId] <- Rows],
-            case reset_expired(Tx, Ids) of
+            Expired = [{to_binary(TaskId), to_binary(TaskType), to_integer(Attempts),
+                to_integer(MaxAttempts)}
+                || [TaskId, TaskType, Attempts, MaxAttempts] <- Rows],
+            Ids = [TaskId || {TaskId, _TaskType, _Attempts, _MaxAttempts} <- Expired],
+            case reset_expired(Tx, Expired) of
                 ok -> {ok, Ids};
                 {error, Reason} -> {error, Reason}
             end;
@@ -297,16 +333,31 @@ recover_expired_tx(Tx, Limit) ->
         _ -> {error, task_error(internal, task_recovery_scan_failed, true)}
     end.
 
--spec reset_expired(slg_store_api:tx(), [binary()]) -> ok | {error, term()}.
+-spec reset_expired(slg_store_api:tx(),
+    [{binary(), binary(), non_neg_integer(), pos_integer()}]) -> ok | {error, term()}.
 reset_expired(_Tx, []) -> ok;
-reset_expired(Tx, [TaskId | Rest]) ->
-    Sql = <<"UPDATE tasks SET status = 'pending', deadline = UTC_TIMESTAMP(6), "
+reset_expired(Tx, [{TaskId, TaskType, Attempts, MaxAttempts} | Rest]) ->
+    RecoveryAttempts = expired_recovery_attempts(TaskType, Attempts, MaxAttempts),
+    %% SELECT FOR UPDATE 与本条实时过期条件共同 fencing；只有两类 MySQL 权威行军任务
+    %% 在 worker 连续中断耗尽 attempts 后重开周期，其他 task 保留原耗尽语义。
+    Sql = <<"UPDATE tasks SET status = 'pending', deadline = UTC_TIMESTAMP(6), attempts = ?, "
         "claim_owner = NULL, claim_until = NULL, updated_at = UTC_TIMESTAMP(6) "
-        "WHERE task_id = ? AND status = 'running'">>,
-    case slg_store_api:query(Tx, Sql, [TaskId]) of
+        "WHERE task_id = ? AND status = 'running' AND claim_until IS NOT NULL "
+        "AND claim_until <= UTC_TIMESTAMP(6)">>,
+    case fenced_update(Tx, Sql, [RecoveryAttempts, TaskId]) of
         ok -> reset_expired(Tx, Rest);
+        stale -> {error, task_error(not_owner, task_claim_recovery_stale, true)};
         {error, Reason} -> {error, Reason}
     end.
+
+-spec expired_recovery_attempts(binary(), non_neg_integer(), pos_integer()) ->
+    non_neg_integer().
+expired_recovery_attempts(TaskType, Attempts, MaxAttempts)
+        when (TaskType =:= <<"world.march.arrive.v1">> orelse
+            TaskType =:= <<"world.march.source_confirm.v1">>) andalso
+            Attempts >= MaxAttempts ->
+    0;
+expired_recovery_attempts(_TaskType, Attempts, _MaxAttempts) -> Attempts.
 
 -spec load_claimable(slg_store_api:tx(), binary()) -> {ok, task()} | {error, map()}.
 load_claimable(Tx, TaskId) ->
@@ -326,11 +377,12 @@ load_claimable(Tx, TaskId) ->
 
 -spec load_claim(slg_store_api:tx(), binary()) -> {ok, map()} | {error, map()}.
 load_claim(Tx, TaskId) ->
-    Sql = <<"SELECT status, claim_owner, claim_until > UTC_TIMESTAMP(6), attempts, "
+    Sql = <<"SELECT task_type, status, claim_owner, claim_until > UTC_TIMESTAMP(6), attempts, "
         "max_attempts FROM tasks WHERE task_id = ? FOR UPDATE">>,
     case slg_store_api:query(Tx, Sql, [TaskId]) of
-        {ok, _Columns, [[Status, Owner, ClaimValid, Attempts, MaxAttempts]]} ->
-            {ok, #{status => status_atom(Status), claim_owner => nullable_binary(Owner),
+        {ok, _Columns, [[TaskType, Status, Owner, ClaimValid, Attempts, MaxAttempts]]} ->
+            {ok, #{task_type => to_binary(TaskType), status => status_atom(Status),
+                claim_owner => nullable_binary(Owner),
                 claim_valid => ClaimValid =:= 1, attempts => to_integer(Attempts),
                 max_attempts => to_integer(MaxAttempts)}};
         {ok, _Columns, []} -> {error, task_error(conflict, task_not_found, false)};

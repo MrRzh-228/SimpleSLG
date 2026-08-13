@@ -3,7 +3,8 @@
 %% @doc Gateway 到世界 facade 的分布式适配器。
 %% 当前按稳定 Partition 键排列 world 节点；第 10 周 not_owner 路由仍复用同一外部请求。
 
--export([get_map_view/4, start_world_build/2, health/0, world_nodes/0, route_node/2, probe_nodes/2,
+-export([get_map_view/4, start_world_build/2, start_march/2,
+    health/0, world_nodes/0, route_node/2, probe_nodes/2,
     probe_nodes/3]).
 
 -spec get_map_view(pos_integer(), non_neg_integer(), non_neg_integer(), non_neg_integer()) ->
@@ -24,6 +25,17 @@ start_world_build(PlayerId, Command = #{world_id := WorldId, x := X, y := Y}) ->
     Nodes = ordered_nodes(Key, world_nodes()),
     Timeout = max(1, slg_gateway_config:world_call_timeout_ms() div max(1, length(Nodes))),
     try_build_nodes(Nodes, PlayerId, Command, Timeout).
+
+-spec start_march(pos_integer(), map()) -> {ok, map()} | {error, map()}.
+start_march(PlayerId, Command = #{world_id := WorldId, start_x := X, start_y := Y}) ->
+    PartitionWidth = slg_core_config:get([<<"world">>, <<"partition_width">>]),
+    PartitionHeight = slg_core_config:get([<<"world">>, <<"partition_height">>]),
+    Key = {WorldId, X div PartitionWidth, Y div PartitionHeight},
+    Nodes = ordered_nodes(Key, world_nodes()),
+    %% 所有候选共享一次 monotonic 总 deadline；节点数增加不会线性放大客户端等待。
+    Deadline = erlang:monotonic_time(millisecond) +
+        slg_gateway_config:world_call_timeout_ms(),
+    try_march_nodes(Nodes, PlayerId, Command, Deadline).
 
 %% @doc readiness 只通过 slg_world_api 稳定 facade 探测。节点数是服务发现视图，
 %% world_ready 则要求至少一个节点在严格总 deadline 内报告完成 bootstrap。
@@ -103,6 +115,26 @@ try_build_nodes([Node | Rest], PlayerId, Command, Timeout) ->
         {error, Error = #{class := _, code := _, retryable := _}} -> {error, Error};
         _ -> try_build_nodes(Rest, PlayerId, Command, Timeout)
     catch _:_ -> try_build_nodes(Rest, PlayerId, Command, Timeout)
+    end.
+
+-spec try_march_nodes([node()], pos_integer(), map(), integer()) ->
+    {ok, map()} | {error, map()}.
+try_march_nodes([], _PlayerId, _Command, _Deadline) -> unavailable();
+try_march_nodes([Node | Rest], PlayerId, Command, Deadline) ->
+    Remaining = Deadline - erlang:monotonic_time(millisecond),
+    case Remaining > 0 of
+        false -> unavailable();
+        true ->
+            try erpc:call(Node, slg_world_api, start_march, [PlayerId, Command], Remaining) of
+                {ok, Result} when is_map(Result) -> {ok, Result};
+                {error, #{class := not_owner}} when Rest =/= [] ->
+                    try_march_nodes(Rest, PlayerId, Command, Deadline);
+                {error, #{retryable := true}} when Rest =/= [] ->
+                    try_march_nodes(Rest, PlayerId, Command, Deadline);
+                {error, Error = #{class := _, code := _, retryable := _}} -> {error, Error};
+                _ -> try_march_nodes(Rest, PlayerId, Command, Deadline)
+            catch _:_ -> try_march_nodes(Rest, PlayerId, Command, Deadline)
+            end
     end.
 
 -spec readiness_probe(node(), pos_integer()) -> boolean().

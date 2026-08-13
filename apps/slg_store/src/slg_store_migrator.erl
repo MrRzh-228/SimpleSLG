@@ -5,6 +5,11 @@
 
 -export([run/0, migrations/1, schema_status/0, schema_state/2]).
 
+-ifdef(TEST).
+-export([canonical_columns/1, canonical_foreign_key_rules/2,
+    validate_baseline_versions/2]).
+-endif.
+
 -type migration() :: #{version := non_neg_integer(), name := binary(), path := file:filename_all()}.
 
 -spec run() -> {ok, [non_neg_integer()]} | {error, term()}.
@@ -55,6 +60,20 @@ schema_state(Expected, Applied) when is_map(Expected), is_map(Applied) ->
                     end
             end
     end.
+
+-ifdef(TEST).
+%% @doc 阶段 migration CT 必须从连续且精确的上一基线开始；空库、缺口或混入本阶段版本
+%% 都应在执行任何 DDL 前失败。checksum 信任由 schema_status/0 另行与当前脚本核对。
+-spec validate_baseline_versions([pos_integer()], pos_integer()) -> ok | {error, term()}.
+validate_baseline_versions(Versions, BaselineVersion)
+        when is_list(Versions), is_integer(BaselineVersion), BaselineVersion > 0 ->
+    case Versions =:= lists:seq(1, BaselineVersion) of
+        true -> ok;
+        false -> {error, {invalid_migration_baseline, BaselineVersion, Versions}}
+    end;
+validate_baseline_versions(Versions, BaselineVersion) ->
+    {error, {invalid_migration_baseline, BaselineVersion, Versions}}.
+-endif.
 
 -spec migrations(file:filename_all()) -> {ok, [migration()]} | {error, term()}.
 migrations(Directory) ->
@@ -183,7 +202,8 @@ apply_one(Connection, Migration, Sql, Checksum) ->
 %% 对声明了完整 effect contract 的 migration，成功和 duplicate 恢复路径都必须先验证。
 -spec record_when_effect_valid(pid(), migration(), binary()) -> ok | {error, term()}.
 record_when_effect_valid(Connection, Migration = #{version := Version}, Checksum)
-        when Version =:= 19; Version =:= 20; Version =:= 21 ->
+        when Version =:= 19; Version =:= 20; Version =:= 21; Version =:= 22;
+            Version =:= 23; Version =:= 25; Version =:= 26 ->
     case migration_effect_present(Connection, Version) of
         true -> record_applied(Connection, Migration, Checksum);
         false -> {error, migration_effect_mismatch}
@@ -322,7 +342,185 @@ migration_effect_present(Connection, 21) ->
                 failed_contracts => Failed}),
             false
     end;
+migration_effect_present(Connection, 22) ->
+    Checks = [
+        {columns, table_columns_match(Connection, <<"marches">>, canonical_columns(22))},
+        {primary_key, primary_key_matches(Connection, <<"marches">>, <<"id">>)},
+        {command_unique, unique_index_matches(Connection, <<"marches">>,
+            <<"uk_marches_command">>, <<"command_id">>)},
+        {arrival_unique, unique_index_matches(Connection, <<"marches">>,
+            <<"uk_marches_arrival_task">>, <<"arrival_task_id">>)},
+        {confirm_unique, unique_index_matches(Connection, <<"marches">>,
+            <<"uk_marches_source_confirm_task">>, <<"source_confirm_task_id">>)},
+        {troop_state_index, index_matches(Connection, <<"marches">>,
+            <<"idx_marches_troop_state">>, <<"troop_id,state,id">>)},
+        {target_partition_index, index_matches(Connection, <<"marches">>,
+            <<"idx_marches_target_partition">>,
+            <<"world_id,target_partition_x,target_partition_y,state">>)},
+        {player_foreign_key, foreign_key_matches(Connection, <<"marches">>,
+            <<"fk_marches_player">>, <<"player_id">>, <<"players">>, <<"id">>,
+            <<"RESTRICT">>, <<"RESTRICT">>)},
+        {state_check, check_constraint_matches(Connection, <<"marches">>,
+            <<"chk_marches_state">>)},
+        {troop_foreign_key, foreign_key_matches(Connection, <<"marches">>,
+            <<"fk_marches_troop">>, <<"troop_id">>, <<"troops">>, <<"id">>,
+            <<"RESTRICT">>, <<"RESTRICT">>)},
+        {world_foreign_key, foreign_key_matches(Connection, <<"marches">>,
+            <<"fk_marches_world">>, <<"world_id">>, <<"worlds">>, <<"id">>,
+            <<"RESTRICT">>, <<"RESTRICT">>)},
+        {time_check, check_constraint_matches(Connection, <<"marches">>,
+            <<"chk_marches_time">>)},
+        {source_epoch_check, check_constraint_matches(Connection, <<"marches">>,
+            <<"chk_marches_source_epoch">>)},
+        {version_check, check_constraint_matches(Connection, <<"marches">>,
+            <<"chk_marches_version">>)}
+    ],
+    migration_checks(22, Checks);
+migration_effect_present(Connection, 23) ->
+    Checks = [
+        {columns, table_columns_match(Connection, <<"troops">>, canonical_columns(23))},
+        {primary_key, primary_key_matches(Connection, <<"troops">>, <<"id">>)},
+        {player_no_unique, unique_index_matches(Connection, <<"troops">>,
+            <<"uk_troops_player_no">>, <<"player_id,troop_no">>)},
+        {partition_index, index_matches(Connection, <<"troops">>,
+            <<"idx_troops_partition">>, <<"world_id,partition_x,partition_y,id">>)},
+        {active_unique, unique_index_matches(Connection, <<"troops">>,
+            <<"uk_troops_active_march">>, <<"active_march_id">>)},
+        {player_foreign_key, canonical_foreign_key_matches(Connection, <<"troops">>, 23,
+            <<"fk_troops_player">>, <<"player_id">>, <<"players">>, <<"id">>)},
+        {city_foreign_key, canonical_foreign_key_matches(Connection, <<"troops">>, 23,
+            <<"fk_troops_city">>, <<"city_id">>, <<"cities">>, <<"id">>)},
+        {world_foreign_key, canonical_foreign_key_matches(Connection, <<"troops">>, 23,
+            <<"fk_troops_world">>, <<"world_id">>, <<"worlds">>, <<"id">>)},
+        {state_check, check_constraint_matches(Connection, <<"troops">>,
+            <<"chk_troops_state">>)}
+    ],
+    migration_checks(23, Checks);
+migration_effect_present(Connection, 25) ->
+    Checks = [
+        {columns, table_columns_match(Connection, <<"troops">>, canonical_columns(25))},
+        {primary_key, primary_key_matches(Connection, <<"troops">>, <<"id">>)},
+        {player_no_unique, unique_index_matches(Connection, <<"troops">>,
+            <<"uk_troops_player_no">>, <<"player_id,troop_no">>)},
+        {partition_index, index_matches(Connection, <<"troops">>,
+            <<"idx_troops_partition">>, <<"world_id,partition_x,partition_y,id">>)},
+        {active_unique, unique_index_matches(Connection, <<"troops">>,
+            <<"uk_troops_active_march">>, <<"active_march_id">>)},
+        {player_foreign_key, canonical_foreign_key_matches(Connection, <<"troops">>, 25,
+            <<"fk_troops_player">>, <<"player_id">>, <<"players">>, <<"id">>)},
+        {city_foreign_key, canonical_foreign_key_matches(Connection, <<"troops">>, 25,
+            <<"fk_troops_city">>, <<"city_id">>, <<"cities">>, <<"id">>)},
+        {world_foreign_key_absent, foreign_key_absent(Connection, <<"troops">>,
+            <<"fk_troops_world">>)},
+        {active_foreign_key_absent, foreign_key_absent(Connection, <<"troops">>,
+            <<"fk_troops_active_march">>)},
+        {state_check, check_constraint_matches(Connection, <<"troops">>,
+            <<"chk_troops_state">>)}
+    ],
+    migration_checks(25, Checks);
+migration_effect_present(Connection, 26) ->
+    Checks = [
+        {columns, table_columns_match(Connection, <<"troops">>, canonical_columns(26))},
+        {primary_key, primary_key_matches(Connection, <<"troops">>, <<"id">>)},
+        {player_no_unique, unique_index_matches(Connection, <<"troops">>,
+            <<"uk_troops_player_no">>, <<"player_id,troop_no">>)},
+        {partition_index, index_matches(Connection, <<"troops">>,
+            <<"idx_troops_partition">>, <<"world_id,partition_x,partition_y,id">>)},
+        {active_unique, unique_index_matches(Connection, <<"troops">>,
+            <<"uk_troops_active_march">>, <<"active_march_id">>)},
+        {player_foreign_key, canonical_foreign_key_matches(Connection, <<"troops">>, 26,
+            <<"fk_troops_player">>, <<"player_id">>, <<"players">>, <<"id">>)},
+        {city_foreign_key, canonical_foreign_key_matches(Connection, <<"troops">>, 26,
+            <<"fk_troops_city">>, <<"city_id">>, <<"cities">>, <<"id">>)},
+        {world_foreign_key, canonical_foreign_key_matches(Connection, <<"troops">>, 26,
+            <<"fk_troops_world">>, <<"world_id">>, <<"worlds">>, <<"id">>)},
+        {active_foreign_key, canonical_foreign_key_matches(Connection, <<"troops">>, 26,
+            <<"fk_troops_active_march">>, <<"active_march_id">>, <<"marches">>, <<"id">>)},
+        {state_check, check_constraint_matches(Connection, <<"troops">>,
+            <<"chk_troops_state">>)}
+    ],
+    migration_checks(26, Checks);
 migration_effect_present(_Connection, _Version) -> false.
+
+-spec migration_checks(non_neg_integer(), [{atom(), boolean()}]) -> boolean().
+migration_checks(Version, Checks) ->
+    case [Name || {Name, false} <- Checks] of
+        [] -> true;
+        Failed -> logger:error(#{event => migration_effect_mismatch, version => Version,
+            failed_contracts => Failed}), false
+    end.
+
+%% 022/023/025/026 的 effect contract 比“列存在”更严格：顺序、unsigned、nullable、默认值与
+%% generated 属性共同决定运行时 SQL 和中断补账本是否安全。
+-spec canonical_columns(22 | 23 | 25 | 26) -> [[term()]].
+canonical_columns(22) -> [
+    [<<"id">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+    [<<"command_id">>, <<"varchar(64)">>, <<"NO">>, null, <<>>],
+    [<<"correlation_id">>, <<"varchar(64)">>, <<"NO">>, null, <<>>],
+    [<<"player_id">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+    [<<"troop_id">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+    [<<"world_id">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+    [<<"source_x">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+    [<<"source_y">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+    [<<"target_x">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+    [<<"target_y">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+    [<<"source_partition_x">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+    [<<"source_partition_y">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+    [<<"target_partition_x">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+    [<<"target_partition_y">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+    [<<"path">>, <<"json">>, <<"NO">>, null, <<>>],
+    [<<"path_cost">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+    [<<"searched_nodes">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+    [<<"config_version">>, <<"varchar(64)">>, <<"NO">>, null, <<>>],
+    [<<"state">>, <<"varchar(32)">>, <<"NO">>, null, <<>>],
+    [<<"arrival_task_id">>, <<"varchar(64)">>, <<"NO">>, null, <<>>],
+    [<<"source_confirm_task_id">>, <<"varchar(64)">>, <<"YES">>, null, <<>>],
+    [<<"source_owner_epoch">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+    [<<"target_owner_epoch">>, <<"bigint unsigned">>, <<"YES">>, null, <<>>],
+    [<<"started_at">>, <<"datetime(6)">>, <<"NO">>, null, <<>>],
+    [<<"arrive_at">>, <<"datetime(6)">>, <<"NO">>, null, <<>>],
+    [<<"arrived_at">>, <<"datetime(6)">>, <<"YES">>, null, <<>>],
+    [<<"completed_at">>, <<"datetime(6)">>, <<"YES">>, null, <<>>],
+    [<<"version">>, <<"bigint unsigned">>, <<"NO">>, <<"1">>, <<>>],
+    [<<"created_at">>, <<"datetime(6)">>, <<"NO">>, <<"current_timestamp(6)">>,
+        <<"default_generated">>],
+    [<<"updated_at">>, <<"datetime(6)">>, <<"NO">>, <<"current_timestamp(6)">>,
+        <<"default_generated on update current_timestamp(6)">>]
+];
+canonical_columns(23) -> troop_columns(<<"YES">>);
+canonical_columns(25) -> troop_columns(<<"YES">>);
+canonical_columns(26) -> troop_columns(<<"NO">>).
+
+-spec troop_columns(binary()) -> [[term()]].
+troop_columns(PositionNullable) -> [
+    [<<"id">>, <<"bigint unsigned">>, <<"NO">>, null, <<"auto_increment">>],
+    [<<"player_id">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+    [<<"city_id">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+    [<<"world_id">>, <<"bigint unsigned">>, PositionNullable, null, <<>>],
+    [<<"x">>, <<"int unsigned">>, PositionNullable, null, <<>>],
+    [<<"y">>, <<"int unsigned">>, PositionNullable, null, <<>>],
+    [<<"partition_x">>, <<"int unsigned">>, PositionNullable, null, <<>>],
+    [<<"partition_y">>, <<"int unsigned">>, PositionNullable, null, <<>>],
+    [<<"active_march_id">>, <<"bigint unsigned">>, <<"YES">>, null, <<>>],
+    [<<"troop_no">>, <<"smallint unsigned">>, <<"NO">>, <<"1">>, <<>>],
+    [<<"state">>, <<"varchar(16)">>, <<"NO">>, <<"idle">>, <<>>],
+    [<<"unit_count">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+    [<<"version">>, <<"bigint unsigned">>, <<"NO">>, <<"1">>, <<>>],
+    [<<"created_at">>, <<"datetime(6)">>, <<"NO">>, <<"current_timestamp(6)">>,
+        <<"default_generated">>],
+    [<<"updated_at">>, <<"datetime(6)">>, <<"NO">>, <<"current_timestamp(6)">>,
+        <<"default_generated on update current_timestamp(6)">>]
+].
+
+-spec table_columns_match(pid(), binary(), [[term()]]) -> boolean().
+table_columns_match(Connection, Table, Expected) ->
+    Sql = <<"SELECT column_name, LOWER(column_type), is_nullable, column_default, LOWER(extra) "
+        "FROM information_schema.columns WHERE table_schema = DATABASE() "
+        "AND table_name = ? ORDER BY ordinal_position">>,
+    case mysql:query(Connection, Sql, [Table]) of
+        {ok, _Columns, Rows} -> normalize_column_rows(Rows) =:= Expected;
+        _ -> false
+    end.
 
 -spec world_building_columns_match(pid()) -> boolean().
 world_building_columns_match(Connection) ->
@@ -425,6 +623,38 @@ primary_key_matches(Connection, Table, ExpectedColumns) ->
         "AND table_name = ? AND index_name = 'PRIMARY' GROUP BY non_unique">>,
     case mysql:query(Connection, Sql, [Table]) of
         {ok, _Columns, [[0, Columns0]]} -> to_binary(Columns0) =:= ExpectedColumns;
+        _ -> false
+    end.
+
+-spec canonical_foreign_key_matches(pid(), binary(), 23 | 25 | 26, binary(), binary(),
+    binary(), binary()) -> boolean().
+canonical_foreign_key_matches(Connection, Table, Version, Constraint, Columns,
+        ReferencedTable, ReferencedColumns) ->
+    {DeleteRule, UpdateRule} = canonical_foreign_key_rules(Version, Constraint),
+    foreign_key_matches(Connection, Table, Constraint, Columns, ReferencedTable,
+        ReferencedColumns, DeleteRule, UpdateRule).
+
+%% 013 中两个旧 FK 没有显式动作；MySQL information_schema 对省略动作报告
+%% NO ACTION。023/026 新增的 FK 显式声明 RESTRICT，不能把两种 canonical 元数据混同。
+-spec canonical_foreign_key_rules(23 | 25 | 26, binary()) -> {binary(), binary()}.
+canonical_foreign_key_rules(Version, Constraint)
+        when (Version =:= 23 orelse Version =:= 25 orelse Version =:= 26) andalso
+            (Constraint =:= <<"fk_troops_player">> orelse
+                Constraint =:= <<"fk_troops_city">>) ->
+    {<<"NO ACTION">>, <<"NO ACTION">>};
+canonical_foreign_key_rules(Version, <<"fk_troops_world">>)
+        when Version =:= 23 orelse Version =:= 26 ->
+    {<<"RESTRICT">>, <<"RESTRICT">>};
+canonical_foreign_key_rules(26, <<"fk_troops_active_march">>) ->
+    {<<"RESTRICT">>, <<"RESTRICT">>}.
+
+-spec foreign_key_absent(pid(), binary(), binary()) -> boolean().
+foreign_key_absent(Connection, Table, Constraint) ->
+    Sql = <<"SELECT COUNT(*) FROM information_schema.key_column_usage "
+        "WHERE constraint_schema = DATABASE() AND table_name = ? "
+        "AND constraint_name = ? AND referenced_table_name IS NOT NULL">>,
+    case mysql:query(Connection, Sql, [Table, Constraint]) of
+        {ok, _Columns, [[0]]} -> true;
         _ -> false
     end.
 
@@ -535,6 +765,17 @@ check_constraint_matches(Connection, Table, Constraint) ->
             check_clause_semantically_equal(Clause0, <<"version > 0">>);
         {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_world_buildings_time">> ->
             check_clause_semantically_equal(Clause0, <<"finish_at >= started_at">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_marches_state">> ->
+            check_clause_semantically_equal(Clause0,
+                <<"state IN ('marching', 'awaiting_source_confirm', 'completed')">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_marches_time">> ->
+            check_clause_semantically_equal(Clause0, <<"arrive_at >= started_at">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_marches_source_epoch">> ->
+            check_clause_semantically_equal(Clause0, <<"source_owner_epoch > 0">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_marches_version">> ->
+            check_clause_semantically_equal(Clause0, <<"version > 0">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_troops_state">> ->
+            check_clause_semantically_equal(Clause0, <<"state IN ('idle', 'marching')">>);
         _ -> false
     end.
 

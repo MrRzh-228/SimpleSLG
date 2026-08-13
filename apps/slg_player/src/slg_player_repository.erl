@@ -676,7 +676,7 @@ initialize_children(Tx, RegistrationId, PlayerId, AccountId, CityId, WorldId,
     Steps = [
         fun() -> insert_resources(Tx, PlayerId, slg_player_config:initial_resources()) end,
         fun() -> insert_buildings(Tx, CityId, slg_player_config:initial_buildings()) end,
-        fun() -> insert_troop(Tx, PlayerId, CityId) end,
+        fun() -> insert_troop(Tx, PlayerId, CityId, WorldId, X, Y) end,
         fun() -> finish_registration(Tx, RegistrationId, PlayerId, AccountId,
             WorldId, PlayerName, X, Y, CorrelationId) end
     ],
@@ -710,11 +710,16 @@ insert_buildings(Tx, CityId, [Building | Rest]) ->
         {error, Reason} -> {error, Reason}
     end.
 
--spec insert_troop(slg_store_api:tx(), pos_integer(), pos_integer()) -> ok | {error, term()}.
-insert_troop(Tx, PlayerId, CityId) ->
-    Sql = <<"INSERT INTO troops (player_id, city_id, unit_count) VALUES (?, ?, ?)">>,
+-spec insert_troop(slg_store_api:tx(), pos_integer(), pos_integer(), pos_integer(),
+    non_neg_integer(), non_neg_integer()) -> ok | {error, term()}.
+insert_troop(Tx, PlayerId, CityId, WorldId, X, Y) ->
+    PX = X div slg_core_config:get([<<"world">>, <<"partition_width">>]),
+    PY = Y div slg_core_config:get([<<"world">>, <<"partition_height">>]),
+    Sql = <<"INSERT INTO troops (player_id, city_id, world_id, x, y, partition_x, "
+        "partition_y, unit_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?)">>,
     case slg_store_api:query(Tx, Sql,
-            [PlayerId, CityId, slg_player_config:initial_troop_units()]) of
+            [PlayerId, CityId, WorldId, X, Y, PX, PY,
+                slg_player_config:initial_troop_units()]) of
         ok -> ok;
         {error, Reason} -> {error, Reason}
     end.

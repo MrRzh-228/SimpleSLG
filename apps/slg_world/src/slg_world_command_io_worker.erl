@@ -47,6 +47,42 @@ execute({complete_fort, TaskId, SchedulerOwnerId, OwnerId, Epoch, BuildingId}) -
             _ = slg_store_api:retry_task(TaskId, SchedulerOwnerId,
                 maps:get(code, Error, world_build_completion_failed)),
             {error, Error}
+    end;
+execute({start_march, PlayerId, OwnerId, Epoch, Command, Now, Plan}) ->
+    slg_world_march_repository:start_march(PlayerId, OwnerId, Epoch, Command, Now, Plan);
+execute({plan_start_march, PlayerId, OwnerId, Epoch,
+        Command = #{world_id := WorldId, start_x := SX, start_y := SY,
+            target_x := TX, target_y := TY}, Now}) ->
+    Rule = slg_world_config:march_rule(),
+    case slg_world_march_repository:load_terrain(WorldId, {SX, SY}, {TX, TY}, Rule) of
+        {ok, TerrainSnapshot} ->
+            case slg_world_march:plan({SX, SY}, {TX, TY}, TerrainSnapshot, Rule) of
+                {ok, Plan} -> slg_world_march_repository:start_march(
+                    PlayerId, OwnerId, Epoch, Command, Now, Plan);
+                {error, Code} -> {error, slg_world_error:new(validation, Code)}
+            end;
+        {error, Error} -> {error, Error}
+    end;
+execute({arrive_march, TaskId, SchedulerOwnerId, OwnerId, Epoch, MarchId}) ->
+    task_operation(TaskId, SchedulerOwnerId, fun() ->
+        slg_world_march_repository:arrive_march(TaskId, SchedulerOwnerId,
+            OwnerId, Epoch, MarchId)
+    end);
+execute({confirm_march_source, TaskId, SchedulerOwnerId, OwnerId, Epoch, MarchId}) ->
+    task_operation(TaskId, SchedulerOwnerId, fun() ->
+        slg_world_march_repository:confirm_source(TaskId, SchedulerOwnerId,
+            OwnerId, Epoch, MarchId)
+    end).
+
+-spec task_operation(binary(), binary(), fun(() -> {ok, map()} | {error, map()})) ->
+    {ok, map()} | {error, map()}.
+task_operation(TaskId, SchedulerOwnerId, Fun) ->
+    case Fun() of
+        {ok, _} = Success -> Success;
+        {error, Error} ->
+            _ = slg_store_api:retry_task(TaskId, SchedulerOwnerId,
+                Error),
+            {error, Error}
     end.
 
 -spec repository() -> module().

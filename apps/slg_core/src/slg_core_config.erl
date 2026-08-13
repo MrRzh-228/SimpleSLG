@@ -62,7 +62,8 @@ validate(Config) when is_map(Config) ->
             [<<"registration">>, <<"initial_troop_units">>]),
         initial_buildings(CompatibleConfig),
         building_upgrades(CompatibleConfig),
-        world_buildings(CompatibleConfig)
+        world_buildings(CompatibleConfig),
+        marching(CompatibleConfig)
     ]),
     case Errors of
         [] -> validate_partitioning(CompatibleConfig);
@@ -101,11 +102,14 @@ compatible_config(Config = #{<<"schema_version">> := 1, <<"world">> := World})
             <<"water">> => #{<<"passable">> => false, <<"move_cost">> => 0}}},
     Fort = #{<<"duration_seconds">> => 120,
         <<"cost">> => #{<<"wood">> => 200, <<"stone">> => 200}},
+    Marching = #{<<"speed_units_per_second">> => 1,
+        <<"max_search_nodes">> => 4096, <<"max_path_length">> => 512},
     Config#{<<"world">> := World#{
         <<"max_view_radius">> => maps:get(<<"max_view_radius">>, World, 16),
         <<"terrain">> => maps:get(<<"terrain">>, World, Terrain)},
         <<"world_buildings">> => maps:get(<<"world_buildings">>, Config,
-            #{<<"fort">> => Fort})};
+            #{<<"fort">> => Fort}),
+        <<"marching">> => maps:get(<<"marching">>, Config, Marching)};
 compatible_config(Config) -> Config.
 
 -spec exact_integer(map(), [binary()], integer()) -> [validation_error()].
@@ -251,6 +255,18 @@ world_buildings(Config) ->
                 false -> [validation_error(Path, invalid_world_buildings)]
             end;
         _ -> [validation_error(Path, invalid_world_buildings)]
+    end.
+
+%% A* 上限是拒绝复杂路径与保护 worker/mailbox 容量的安全边界，不是客户端提示值。
+-spec marching(map()) -> [validation_error()].
+marching(Config) ->
+    Path = [<<"marching">>],
+    case value_at(Config, Path) of
+        #{<<"speed_units_per_second">> := Speed, <<"max_search_nodes">> := Search,
+                <<"max_path_length">> := Length} when is_integer(Speed), Speed > 0,
+                Speed =< 1000, is_integer(Search), Search >= 64, Search =< 65536,
+                is_integer(Length), Length >= 2, Length =< 4096 -> [];
+        _ -> [validation_error(Path, invalid_marching)]
     end.
 
 %% 地形分布与移动规则属于版本化数值；这里只校验完整性和不变量，不在地图进程中
