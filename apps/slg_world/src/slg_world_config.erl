@@ -5,7 +5,9 @@
 
 -export([world/0, bootstrap_mode/0, bootstrap_retry_ms/0, lease_duration_seconds/0,
     lease_renew_interval_ms/0, lease_retry_ms/0, lease_tick_ms/0,
-    lease_max_in_flight/0, lease_max_pending/0, lease_now_ms/0]).
+    lease_max_in_flight/0, lease_max_pending/0, lease_now_ms/0,
+    fort_rule/0, command_max_in_flight/0, command_max_pending/0,
+    command_timeout_ms/0, command_repository_module/0]).
 
 -spec world() -> map().
 world() ->
@@ -60,6 +62,26 @@ lease_now_ms() ->
     case application:get_env(slg_world, lease_clock_module, undefined) of
         undefined -> erlang:monotonic_time(millisecond);
         Module when is_atom(Module) -> Module:monotonic_ms()
+    end.
+
+%% @doc fort 成本和时长只从版本化配置读取，客户端 payload 与 callback 不参与平衡计算。
+-spec fort_rule() -> map().
+fort_rule() -> slg_core_config:get([<<"world_buildings">>, <<"fort">>]).
+
+-spec command_max_in_flight() -> pos_integer().
+command_max_in_flight() -> bounded(command_max_in_flight, 8, 1, 32).
+-spec command_max_pending() -> pos_integer().
+command_max_pending() -> bounded(command_max_pending, 128, 1, 1024).
+-spec command_timeout_ms() -> pos_integer().
+command_timeout_ms() -> bounded(command_timeout_ms, 10000, 1000, 60000).
+
+%% 测试 seam 仍经过真实 coordinator/supervisor/worker 生命周期，只替换最底层 repository。
+-spec command_repository_module() -> module().
+command_repository_module() ->
+    case application:get_env(slg_world, command_repository_module,
+            slg_world_build_repository) of
+        Module when is_atom(Module) -> Module;
+        Value -> error({invalid_world_config, command_repository_module, Value})
     end.
 
 -spec bounded(atom(), pos_integer(), pos_integer(), pos_integer()) -> pos_integer().

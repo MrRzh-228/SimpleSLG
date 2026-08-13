@@ -11,7 +11,7 @@ start_link(ReplyTo, RequestId, Args) ->
 -spec init(pid(), binary(), [term()]) -> no_return().
 init(ReplyTo, RequestId, Args) ->
     proc_lib:init_ack({ok, self()}),
-    Result = try apply(client_module(), get_map_view, Args) of
+    Result = try execute(client_module(), Args) of
         Value -> Value
     catch
         _:_ -> {error, #{class => retryable, code => world_service_unavailable,
@@ -22,6 +22,13 @@ init(ReplyTo, RequestId, Args) ->
         false -> ok
     end,
     exit(normal).
+
+-spec execute(module(), term()) -> term().
+execute(Module, {get_map_view, Args}) -> apply(Module, get_map_view, Args);
+execute(Module, {start_world_build, [PlayerId, Command]}) ->
+    Module:start_world_build(PlayerId, Command);
+%% 保留旧 list seam，避免测试/滚动升级中的本地调用与新 worker 不兼容。
+execute(Module, Args) when is_list(Args) -> apply(Module, get_map_view, Args).
 
 -spec client_module() -> module().
 client_module() ->

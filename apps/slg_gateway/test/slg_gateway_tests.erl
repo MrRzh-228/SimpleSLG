@@ -105,6 +105,41 @@ slow_world_query_does_not_block_websocket_control_test() ->
     after cleanup_dispatcher(ok)
     end.
 
+world_build_uses_supervised_async_route_test() ->
+    ok = setup_dispatcher(),
+    try
+        {ok, Payload} = slg_protocol_api:encode_payload(start_world_build_request,
+            #{world_id => 1, x => 3, y => 2, building_type => <<"fort">>}),
+        CommandId = <<"world-build-command-0001">>,
+        {ok, Envelope} = slg_protocol_api:encode_envelope(#{
+            message_type => slg_protocol_api:message_type(start_world_build_request),
+            correlation_id => <<"world-build-correlation">>, command_id => CommandId,
+            actor_id => 7, payload => Payload}),
+        State0 = #{authenticated => true, account_id => 3, player_id => 7,
+            auth_timer => undefined, metrics_counted => false, pending_world_views => #{}},
+        {[], State1} = slg_gateway_ws_handler:websocket_handle({binary, Envelope}, State0),
+        Worker = receive {world_test_started, Pid} -> Pid
+        after 500 -> error(world_build_worker_not_started)
+        end,
+        Result = #{building => #{building_id => 11, world_id => 1, player_id => 7,
+            x => 3, y => 2, building_type => <<"fort">>, state => <<"constructing">>,
+            task_id => <<"world-task-0001">>, started_at => 100, finish_at => 220,
+            version => 1}, resources => []},
+        Worker ! {release_world_test, {ok, Result}},
+        ResponseInfo = receive
+            Message = {world_view_result, CommandId, _} -> Message
+        after 500 -> error(world_build_result_timeout)
+        end,
+        {[{binary, Frame}], State2} =
+            slg_gateway_ws_handler:websocket_info(ResponseInfo, State1),
+        ?assertEqual(#{}, maps:get(pending_world_views, State2)),
+        {ok, #{message_type := <<"world.build.start.response.v1">>, payload := ResponsePayload}} =
+            slg_protocol_api:decode_envelope(Frame),
+        ?assertMatch({ok, #{building := #{building_id := 11}}},
+            slg_protocol_api:decode_payload(start_world_build_response, ResponsePayload))
+    after cleanup_dispatcher(ok)
+    end.
+
 oversized_world_response_returns_stable_protocol_error_test() ->
     RequestId = <<"oversized-map-command">>,
     RequestEnvelope = #{correlation_id => <<"oversized-map-correlation">>,

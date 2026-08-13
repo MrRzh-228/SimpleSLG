@@ -14,25 +14,24 @@ start_link() -> gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 -spec init([]) -> {ok, map()}.
 init([]) ->
     %% pg 成员资格是瞬态投递提示；进程重启后重新订阅，MySQL running claim 到期会恢复漏投任务。
-    ok = slg_scheduler_api:subscribe_tasks(self()),
+    ok = slg_core_task_bus:subscribe(<<"city.building.complete.v1">>, self()),
     {ok, #{in_flight => #{}}}.
 
+handle_call({slg_task_delivery, Task}, _From, State = #{in_flight := InFlight})
+        when map_size(InFlight) < ?MAX_IN_FLIGHT ->
+    case completion_operation(Task) of
+        {ok, Operation} ->
+            case start_completion_worker(Operation, State) of
+                {noreply, State1} when State1 =/= State -> {reply, accepted, State1};
+                {noreply, State} -> {reply, {retry, worker_unavailable}, State}
+            end;
+        {error, Reason} -> {reply, {retry, Reason}, State}
+    end;
+handle_call({slg_task_delivery, _Task}, _From, State) ->
+    {reply, {retry, backpressure}, State};
 handle_call(_Request, _From, State) -> {reply, {error, unsupported}, State}.
 handle_cast(_Request, State) -> {noreply, State}.
 
-handle_info({slg_task, Task}, State = #{in_flight := InFlight}) when is_map(Task) ->
-    case maps:size(InFlight) < ?MAX_IN_FLIGHT of
-        true ->
-            case completion_operation(Task) of
-                {ok, Operation} -> start_completion_worker(Operation, State);
-                {error, unsupported_task} -> {noreply, State}
-            end;
-        false ->
-            %% 不主动确认超载任务；其 claim 到期后由 scheduler 重新投递，避免把未执行任务伪装成成功。
-            logger:warning(#{event => player_building_task_backpressure,
-                task_id => maps:get(task_id, Task, <<>>)}),
-            {noreply, State}
-    end;
 handle_info({slg_player_io_result, Ref, {ok, Completion}}, State = #{in_flight := InFlight}) ->
     case maps:take(Ref, InFlight) of
         {#{player_id := PlayerId}, Remaining} ->
@@ -47,7 +46,7 @@ handle_info({'DOWN', Monitor, process, _Pid, _Reason}, State = #{in_flight := In
 handle_info(_Info, State) -> {noreply, State}.
 
 terminate(_Reason, _State) ->
-    _ = slg_scheduler_api:unsubscribe_tasks(self()),
+    _ = slg_core_task_bus:unsubscribe(<<"city.building.complete.v1">>, self()),
     ok.
 
 -spec completion_operation(map()) -> {ok, tuple()} | {error, unsupported_task}.

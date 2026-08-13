@@ -3,6 +3,8 @@
     {vsn, "0.1.0"},
     {registered, [slg_world_sup, slg_world_partition_sup,
         slg_world_lease_io_sup, slg_world_lease_manager,
+        slg_world_command_io_sup, slg_world_command_manager,
+        slg_world_build_task_handler,
         slg_world_bootstrap_sup, slg_world_bootstrap]},
     {mod, {slg_world_app, []}},
     {applications, [kernel, stdlib, crypto, slg_core, slg_store]},
@@ -14,6 +16,9 @@
         {lease_retry_ms, 1000},
         {lease_tick_ms, 250},
         {lease_max_in_flight, 4},
-        {lease_max_pending, 128}
+        {lease_max_pending, 128},
+        {command_max_in_flight, 8},
+        {command_max_pending, 128},
+        {command_timeout_ms, 10000}
     ]}
 ]}.

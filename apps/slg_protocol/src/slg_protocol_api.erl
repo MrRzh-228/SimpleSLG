@@ -78,6 +78,10 @@ message_type(upgrade_city_building_request) -> <<"city.building.upgrade.request.
 message_type(upgrade_city_building_response) -> <<"city.building.upgrade.response.v1">>;
 message_type(get_map_view_request) -> <<"map.view.request.v1">>;
 message_type(get_map_view_response) -> <<"map.view.response.v1">>;
+message_type(start_world_build_request) -> <<"world.build.start.request.v1">>;
+message_type(start_world_build_response) -> <<"world.build.start.response.v1">>;
+message_type(tile_changed) -> <<"tile.changed.v1">>;
+message_type(task_changed) -> <<"task.changed.v1">>;
 message_type(session_replaced) -> <<"session.replaced.v1">>;
 message_type(error_response) -> <<"error.response.v1">>.
 
@@ -92,6 +96,10 @@ with_message(upgrade_city_building_request, Fun) -> Fun('UpgradeCityBuildingRequ
 with_message(upgrade_city_building_response, Fun) -> Fun('UpgradeCityBuildingResponse');
 with_message(get_map_view_request, Fun) -> Fun('GetMapViewRequest');
 with_message(get_map_view_response, Fun) -> Fun('GetMapViewResponse');
+with_message(start_world_build_request, Fun) -> Fun('StartWorldBuildRequest');
+with_message(start_world_build_response, Fun) -> Fun('StartWorldBuildResponse');
+with_message(tile_changed, Fun) -> Fun('TileChanged');
+with_message(task_changed, Fun) -> Fun('TaskChanged');
 with_message(session_replaced, Fun) -> Fun('SessionReplaced');
 with_message(error_response, Fun) -> Fun('ErrorResponse');
 with_message(_Type, _Fun) -> failure(unknown_message_type).

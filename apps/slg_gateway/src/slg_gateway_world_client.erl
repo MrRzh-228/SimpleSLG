@@ -3,7 +3,7 @@
 %% @doc Gateway 到世界 facade 的分布式适配器。
 %% 当前按稳定 Partition 键排列 world 节点；第 10 周 not_owner 路由仍复用同一外部请求。
 
--export([get_map_view/4, health/0, world_nodes/0, route_node/2, probe_nodes/2,
+-export([get_map_view/4, start_world_build/2, health/0, world_nodes/0, route_node/2, probe_nodes/2,
     probe_nodes/3]).
 
 -spec get_map_view(pos_integer(), non_neg_integer(), non_neg_integer(), non_neg_integer()) ->
@@ -15,6 +15,15 @@ get_map_view(WorldId, X, Y, Radius) ->
     Nodes = ordered_nodes(Key, world_nodes()),
     Timeout = max(1, slg_gateway_config:world_call_timeout_ms() div max(1, length(Nodes))),
     try_nodes(Nodes, [WorldId, X, Y, Radius], Timeout).
+
+-spec start_world_build(pos_integer(), map()) -> {ok, map()} | {error, map()}.
+start_world_build(PlayerId, Command = #{world_id := WorldId, x := X, y := Y}) ->
+    PartitionWidth = slg_core_config:get([<<"world">>, <<"partition_width">>]),
+    PartitionHeight = slg_core_config:get([<<"world">>, <<"partition_height">>]),
+    Key = {WorldId, X div PartitionWidth, Y div PartitionHeight},
+    Nodes = ordered_nodes(Key, world_nodes()),
+    Timeout = max(1, slg_gateway_config:world_call_timeout_ms() div max(1, length(Nodes))),
+    try_build_nodes(Nodes, PlayerId, Command, Timeout).
 
 %% @doc readiness 只通过 slg_world_api 稳定 facade 探测。节点数是服务发现视图，
 %% world_ready 则要求至少一个节点在严格总 deadline 内报告完成 bootstrap。
@@ -78,6 +87,22 @@ try_nodes([Node | Rest], Args, Timeout) ->
         _ -> try_nodes(Rest, Args, Timeout)
     catch
         _:_ -> try_nodes(Rest, Args, Timeout)
+    end.
+
+-spec try_build_nodes([node()], pos_integer(), map(), pos_integer()) ->
+    {ok, map()} | {error, map()}.
+try_build_nodes([], _PlayerId, _Command, _Timeout) -> unavailable();
+try_build_nodes([Node | Rest], PlayerId, Command, Timeout) ->
+    %% failover 保留原 command_id；commit 结果未知时下一节点/重试从 processed_commands 恢复。
+    try erpc:call(Node, slg_world_api, start_world_build, [PlayerId, Command], Timeout) of
+        {ok, Result} when is_map(Result) -> {ok, Result};
+        {error, #{class := not_owner}} when Rest =/= [] ->
+            try_build_nodes(Rest, PlayerId, Command, Timeout);
+        {error, #{retryable := true}} when Rest =/= [] ->
+            try_build_nodes(Rest, PlayerId, Command, Timeout);
+        {error, Error = #{class := _, code := _, retryable := _}} -> {error, Error};
+        _ -> try_build_nodes(Rest, PlayerId, Command, Timeout)
+    catch _:_ -> try_build_nodes(Rest, PlayerId, Command, Timeout)
     end.
 
 -spec readiness_probe(node(), pos_integer()) -> boolean().

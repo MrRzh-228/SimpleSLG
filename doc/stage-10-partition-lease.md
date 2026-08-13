@@ -102,10 +102,12 @@ world 内部和公开 API 只引用 `slg_world_map:partition_id()` 或 store fac
 
 ## 后续事项
 
-- 唯一增量复审的三个 P2 均不阻塞第 10 阶段，本轮按规则未修复：补充 manager 对有效 current job
-  陈旧结果的独立测试覆盖；Redis TTL 进一步计入连接池 checkout 等待；拆分稳定公开 route 与节点内
-  `observed_at_ms` lease result 类型。这些事项不得被解释为当前 MySQL lease 权威或 epoch fencing 缺失。
-- 唯一增量复审已经执行；其中重复 aging 的 P1 已按规则修复并加入聚焦回归，以上 P2 仅记录、
+- 增量复审曾记录的“manager 对有效 current job 陈旧结果缺少独立覆盖”描述已经过时；
+  `lease_manager_rebased_route_and_stale_current_job_test` 已覆盖该路径，因此不再列为未覆盖事项。
+- 仍保留两个不阻塞第 10 阶段的 P2：Redis TTL 进一步计入连接池 checkout 等待；拆分稳定公开
+  route 与节点内 `observed_at_ms` lease result 类型。本轮不修复，也不得把它们解释为当前
+  MySQL lease 权威或 epoch fencing 缺失。
+- 唯一增量复审已经执行；其中重复 aging 的 P1 已按规则修复并加入聚焦回归，以上两个 P2 仅记录、
   不阻塞本阶段，也不在本轮继续扩展。
 - 第 11 周领域写必须把 fence 合并进最终 mutation SQL，并覆盖事务等待期间 lease 到期。
 - 第 13 周再统一验证 Redis 中断/清空后的全量 route 重建可观测性与容量指标。

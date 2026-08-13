@@ -1,0 +1,35 @@
+-- world_buildings 同时承担地块占用事实；同坐标唯一键在 MySQL 中裁决并发建造。
+CREATE TABLE IF NOT EXISTS world_buildings (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    world_id BIGINT UNSIGNED NOT NULL,
+    player_id BIGINT UNSIGNED NOT NULL,
+    x INT UNSIGNED NOT NULL,
+    y INT UNSIGNED NOT NULL,
+    partition_x INT UNSIGNED NOT NULL,
+    partition_y INT UNSIGNED NOT NULL,
+    building_type VARCHAR(16) NOT NULL,
+    state VARCHAR(16) NOT NULL,
+    task_id VARCHAR(64) NOT NULL,
+    completed_task_id VARCHAR(64) NULL,
+    owner_epoch BIGINT UNSIGNED NOT NULL,
+    started_at DATETIME(6) NOT NULL,
+    finish_at DATETIME(6) NOT NULL,
+    completed_at DATETIME(6) NULL,
+    version BIGINT UNSIGNED NOT NULL DEFAULT 1,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    UNIQUE KEY uk_world_buildings_position (world_id, x, y),
+    UNIQUE KEY uk_world_buildings_task (task_id),
+    UNIQUE KEY uk_world_buildings_completed_task (completed_task_id),
+    KEY idx_world_buildings_player_queue (player_id, state, id),
+    KEY idx_world_buildings_partition (world_id, partition_x, partition_y, y, x),
+    CONSTRAINT fk_world_buildings_world FOREIGN KEY (world_id) REFERENCES worlds(id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_world_buildings_player FOREIGN KEY (player_id) REFERENCES players(id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT chk_world_buildings_type CHECK (building_type = 'fort'),
+    CONSTRAINT chk_world_buildings_state CHECK (state IN ('constructing', 'completed')),
+    CONSTRAINT chk_world_buildings_owner_epoch CHECK (owner_epoch > 0),
+    CONSTRAINT chk_world_buildings_version CHECK (version > 0),
+    CONSTRAINT chk_world_buildings_time CHECK (finish_at >= started_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci

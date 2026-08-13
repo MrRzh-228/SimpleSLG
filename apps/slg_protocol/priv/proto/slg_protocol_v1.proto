@@ -97,6 +97,49 @@ message GetMapViewResponse {
   repeated TileSnapshot tiles = 8;
 }
 
+message StartWorldBuildRequest {
+  uint64 world_id = 1;
+  uint32 x = 2;
+  uint32 y = 3;
+  string building_type = 4;
+}
+
+message WorldBuildingSnapshot {
+  uint64 building_id = 1;
+  uint64 world_id = 2;
+  uint64 player_id = 3;
+  uint32 x = 4;
+  uint32 y = 5;
+  string building_type = 6;
+  string state = 7;
+  string task_id = 8;
+  uint64 started_at = 9;
+  uint64 finish_at = 10;
+  uint64 version = 11;
+}
+
+message StartWorldBuildResponse {
+  WorldBuildingSnapshot building = 1;
+  repeated ResourceSnapshot resources = 2;
+}
+
+// 首版可靠事件先写 transactional outbox；live WebSocket relay 尚未形成 durable ACK 链路。
+message TileChanged {
+  uint64 world_id = 1;
+  uint32 x = 2;
+  uint32 y = 3;
+  uint64 building_id = 4;
+  string building_state = 5;
+  string task_id = 6;
+}
+
+message TaskChanged {
+  string task_id = 1;
+  string task_type = 2;
+  string status = 3;
+  uint64 aggregate_id = 4;
+}
+
 message TroopSnapshot {
   uint64 troop_id = 1;
   uint32 troop_no = 2;

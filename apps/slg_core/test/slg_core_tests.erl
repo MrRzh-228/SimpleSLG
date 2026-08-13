@@ -15,7 +15,9 @@ legacy_v1_config_fixture_test() ->
     World = maps:get(<<"world">>, Config),
     ?assertEqual(16, maps:get(<<"max_view_radius">>, World)),
     ?assertMatch(#{<<"seed">> := 0, <<"rules">> := _},
-        maps:get(<<"terrain">>, World)).
+        maps:get(<<"terrain">>, World)),
+    ?assertMatch(#{<<"fort">> := #{<<"duration_seconds">> := 120}},
+        maps:get(<<"world_buildings">>, Config)).
 
 invalid_partition_config_test() ->
     Config0 = valid_config(),
@@ -30,6 +32,19 @@ invalid_registration_config_test() ->
     ?assertMatch({error, [#{reason := overlaps_initial_territory}]},
         slg_core_config:validate(Config)).
 
+world_building_config_rejects_non_3x3_territory_and_unknown_cost_test() ->
+    Config0 = valid_config(),
+    World0 = maps:get(<<"world">>, Config0),
+    ?assertMatch({error, [#{path := [<<"world">>, <<"territory_radius">>]}]},
+        slg_core_config:validate(Config0#{<<"world">> :=
+            World0#{<<"territory_radius">> := 2}})),
+    Buildings0 = maps:get(<<"world_buildings">>, Config0),
+    Fort0 = maps:get(<<"fort">>, Buildings0),
+    Config = Config0#{<<"world_buildings">> := Buildings0#{<<"fort">> :=
+        Fort0#{<<"cost">> := #{<<"gold">> => 1}}}},
+    ?assertMatch({error, [#{path := [<<"world_buildings">>],
+            reason := invalid_world_buildings}]}, slg_core_config:validate(Config)).
+
 invalid_terrain_config_test() ->
     Config0 = valid_config(),
     World0 = maps:get(<<"world">>, Config0),
@@ -39,6 +54,43 @@ invalid_terrain_config_test() ->
     Config = Config0#{<<"world">> := World0#{<<"terrain">> := Terrain}},
     ?assertMatch({error, [#{reason := invalid_terrain}]},
         slg_core_config:validate(Config)).
+
+task_bus_uses_one_total_deadline_test() ->
+    Pg = ensure_test_pg(), TaskType = <<"test.total.deadline.v1">>,
+    Handlers = [spawn(fun stuck_task_handler/0) || _ <- lists:seq(1, 32)],
+    try
+        lists:foreach(fun(Pid) -> ok = slg_core_task_bus:subscribe(TaskType, Pid) end,
+            Handlers),
+        Started = erlang:monotonic_time(millisecond),
+        {error, timeout} = slg_core_task_bus:dispatch(
+            #{task_id => <<"deadline-task">>, task_type => TaskType, attempts => 1}, 96),
+        Elapsed = erlang:monotonic_time(millisecond) - Started,
+        ?assert(Elapsed < 500)
+    after
+        lists:foreach(fun(Pid) -> exit(Pid, kill) end, Handlers), stop_test_pg(Pg)
+    end.
+
+task_bus_rotates_window_by_attempt_test() ->
+    Pg = ensure_test_pg(), TaskType = <<"test.rotating.window.v1">>, Parent = self(),
+    Handlers = [spawn(fun() -> rotating_task_handler(Parent, {retry, not_owner}) end)
+        || _ <- lists:seq(1, 64)],
+    TaskId = <<"rotating-task">>,
+    try
+        lists:foreach(fun(Pid) -> ok = slg_core_task_bus:subscribe(TaskType, Pid) end,
+            Handlers),
+        #{max_supported_members := 320, healthy := true} = slg_core_task_bus:health(),
+        Members = slg_core_task_bus:members(TaskType),
+        Base = erlang:phash2(TaskId, length(Members)),
+        Rotated = lists:nthtail(Base, Members) ++ lists:sublist(Members, Base),
+        Owner = lists:nth(33, Rotated),
+        Owner ! {set_response, accepted},
+        {error, not_owner} = slg_core_task_bus:dispatch(
+            #{task_id => TaskId, task_type => TaskType, attempts => 1}, 500),
+        {ok, Owner} = slg_core_task_bus:dispatch(
+            #{task_id => TaskId, task_type => TaskType, attempts => 2}, 500)
+    after
+        lists:foreach(fun(Pid) -> exit(Pid, kill) end, Handlers), stop_test_pg(Pg)
+    end.
 
 max_view_radius_protocol_boundary_test() ->
     Config0 = valid_config(),
@@ -136,6 +188,30 @@ find_workspace_root(Directory) ->
         false -> find_workspace_root(filename:dirname(Directory))
     end.
 
+ensure_test_pg() ->
+    case whereis(slg_core_pg) of
+        undefined ->
+            {ok, Pid} = pg:start_link(slg_core_pg), unlink(Pid), {owned, Pid};
+        Pid -> {shared, Pid}
+    end.
+
+stop_test_pg({owned, Pid}) -> exit(Pid, shutdown);
+stop_test_pg({shared, _Pid}) -> ok.
+
+stuck_task_handler() ->
+    receive
+        {'$gen_call', _From, {slg_task_delivery, _Task}} -> stuck_task_handler()
+    end.
+
+rotating_task_handler(Parent, Response) ->
+    receive
+        {set_response, NewResponse} -> rotating_task_handler(Parent, NewResponse);
+        {'$gen_call', From, {slg_task_delivery, Task}} ->
+            Parent ! {task_delivery, self(), Task},
+            gen_server:reply(From, Response),
+            rotating_task_handler(Parent, Response)
+    end.
+
 -spec restore_env(atom(), atom(), undefined | {ok, term()}) -> ok.
 restore_env(Application, Key, undefined) -> application:unset_env(Application, Key);
 restore_env(Application, Key, {ok, Value}) -> application:set_env(Application, Key, Value).
@@ -171,5 +247,7 @@ valid_config() -> #{
     <<"building_upgrades">> => #{<<"max_level">> => 20,
         <<"rules">> => #{<<"warehouse">> => #{<<"duration_seconds">> => 60,
             <<"cost">> => #{<<"wood">> => 1}, <<"rate_delta">> => #{},
-            <<"capacity_delta">> => #{<<"wood">> => 1}}}}
+            <<"capacity_delta">> => #{<<"wood">> => 1}}}},
+    <<"world_buildings">> => #{<<"fort">> => #{<<"duration_seconds">> => 120,
+        <<"cost">> => #{<<"wood">> => 2, <<"stone">> => 2}}}
 }.

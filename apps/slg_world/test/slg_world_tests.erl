@@ -72,6 +72,39 @@ version_drift_is_rejected_test() ->
     ?assertEqual({error, projection_drift},
         slg_world_map:validate_partition({1, 0, 0}, Drifted, World)).
 
+fort_target_and_resource_rules_test() ->
+    slg_core_config:put((core_config())#{<<"world_buildings">> => #{<<"fort">> =>
+        #{<<"duration_seconds">> => 120,
+            <<"cost">> => #{<<"wood">> => 20, <<"stone">> => 10}}}}),
+    try
+        ?assertEqual({ok, #{duration_seconds => 120,
+            cost => #{<<"wood">> => 20, <<"stone">> => 10}}},
+            slg_world_fort:plan(<<"fort">>)),
+        ?assertEqual(ok, slg_world_fort:validate_target(3, 2, 2, 2)),
+        ?assertEqual({error, tile_occupied_by_city},
+            slg_world_fort:validate_target(2, 2, 2, 2)),
+        ?assertEqual({error, tile_not_owned},
+            slg_world_fort:validate_target(4, 2, 2, 2)),
+        Resources = [#{resource_type => <<"wood">>, amount => 10, capacity => 100,
+                rate_per_second => 2, settled_at => 90, version => 1},
+            #{resource_type => <<"stone">>, amount => 20, capacity => 100,
+                rate_per_second => 0, settled_at => 90, version => 1}],
+        {ok, [Wood, Stone]} = slg_world_fort:settle_and_consume(Resources,
+            #{<<"wood">> => 20, <<"stone">> => 10}, 100),
+        ?assertEqual(10, maps:get(amount, Wood)),
+        ?assertEqual(10, maps:get(amount, Stone)),
+        ?assertEqual({error, insufficient_resources},
+            slg_world_fort:settle_and_consume(Resources, #{<<"wood">> => 999}, 100))
+    after slg_core_config:erase()
+    end.
+
+fort_resource_clock_rollback_preserves_settlement_watermark_test() ->
+    Resource = #{resource_type => <<"wood">>, amount => 100, capacity => 1000,
+        rate_per_second => 2, settled_at => 100, version => 1},
+    {ok, [Settled]} = slg_world_fort:settle_and_consume([Resource], #{}, 90),
+    ?assertEqual(100, maps:get(amount, Settled)),
+    ?assertEqual(100, maps:get(settled_at, Settled)).
+
 partition_write_owner_and_stale_epoch_test() ->
     PartitionId = {1, 0, 0},
     {ok, Pid} = slg_world_partition:start_link(PartitionId, []),

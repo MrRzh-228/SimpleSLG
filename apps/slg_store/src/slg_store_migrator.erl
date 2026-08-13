@@ -183,7 +183,7 @@ apply_one(Connection, Migration, Sql, Checksum) ->
 %% 对声明了完整 effect contract 的 migration，成功和 duplicate 恢复路径都必须先验证。
 -spec record_when_effect_valid(pid(), migration(), binary()) -> ok | {error, term()}.
 record_when_effect_valid(Connection, Migration = #{version := Version}, Checksum)
-        when Version =:= 19; Version =:= 20 ->
+        when Version =:= 19; Version =:= 20; Version =:= 21 ->
     case migration_effect_present(Connection, Version) of
         true -> record_applied(Connection, Migration, Checksum);
         false -> {error, migration_effect_mismatch}
@@ -283,7 +283,79 @@ migration_effect_present(Connection, 20) ->
                 failed_contracts => Failed}),
             false
     end;
+migration_effect_present(Connection, 21) ->
+    Checks = [
+        {columns, world_building_columns_match(Connection)},
+        {primary_key, primary_key_matches(Connection, <<"world_buildings">>, <<"id">>)},
+        {position_unique, unique_index_matches(Connection, <<"world_buildings">>,
+            <<"uk_world_buildings_position">>, <<"world_id,x,y">>)},
+        {task_unique, unique_index_matches(Connection, <<"world_buildings">>,
+            <<"uk_world_buildings_task">>, <<"task_id">>)},
+        {completed_task_unique, unique_index_matches(Connection, <<"world_buildings">>,
+            <<"uk_world_buildings_completed_task">>, <<"completed_task_id">>)},
+        {player_queue_index, index_matches(Connection, <<"world_buildings">>,
+            <<"idx_world_buildings_player_queue">>, <<"player_id,state,id">>)},
+        {partition_index, index_matches(Connection, <<"world_buildings">>,
+            <<"idx_world_buildings_partition">>,
+            <<"world_id,partition_x,partition_y,y,x">>)},
+        {world_foreign_key, foreign_key_matches(Connection, <<"world_buildings">>,
+            <<"fk_world_buildings_world">>, <<"world_id">>, <<"worlds">>, <<"id">>,
+            <<"RESTRICT">>, <<"RESTRICT">>)},
+        {player_foreign_key, foreign_key_matches(Connection, <<"world_buildings">>,
+            <<"fk_world_buildings_player">>, <<"player_id">>, <<"players">>, <<"id">>,
+            <<"RESTRICT">>, <<"RESTRICT">>)},
+        {type_check, check_constraint_matches(Connection, <<"world_buildings">>,
+            <<"chk_world_buildings_type">>)},
+        {state_check, check_constraint_matches(Connection, <<"world_buildings">>,
+            <<"chk_world_buildings_state">>)},
+        {epoch_check, check_constraint_matches(Connection, <<"world_buildings">>,
+            <<"chk_world_buildings_owner_epoch">>)},
+        {version_check, check_constraint_matches(Connection, <<"world_buildings">>,
+            <<"chk_world_buildings_version">>)},
+        {time_check, check_constraint_matches(Connection, <<"world_buildings">>,
+            <<"chk_world_buildings_time">>)}
+    ],
+    case [Name || {Name, false} <- Checks] of
+        [] -> true;
+        Failed ->
+            logger:error(#{event => migration_effect_mismatch, version => 21,
+                failed_contracts => Failed}),
+            false
+    end;
 migration_effect_present(_Connection, _Version) -> false.
+
+-spec world_building_columns_match(pid()) -> boolean().
+world_building_columns_match(Connection) ->
+    Sql = <<"SELECT column_name, LOWER(column_type), is_nullable, column_default, LOWER(extra) "
+        "FROM information_schema.columns WHERE table_schema = DATABASE() "
+        "AND table_name = 'world_buildings' ORDER BY ordinal_position">>,
+    case mysql:query(Connection, Sql) of
+        {ok, _Columns, Rows} ->
+            normalize_column_rows(Rows) =:= [
+                [<<"id">>, <<"bigint unsigned">>, <<"NO">>, null, <<"auto_increment">>],
+                [<<"world_id">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+                [<<"player_id">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+                [<<"x">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+                [<<"y">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+                [<<"partition_x">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+                [<<"partition_y">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+                [<<"building_type">>, <<"varchar(16)">>, <<"NO">>, null, <<>>],
+                [<<"state">>, <<"varchar(16)">>, <<"NO">>, null, <<>>],
+                [<<"task_id">>, <<"varchar(64)">>, <<"NO">>, null, <<>>],
+                [<<"completed_task_id">>, <<"varchar(64)">>, <<"YES">>, null, <<>>],
+                [<<"owner_epoch">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+                [<<"started_at">>, <<"datetime(6)">>, <<"NO">>, null, <<>>],
+                [<<"finish_at">>, <<"datetime(6)">>, <<"NO">>, null, <<>>],
+                [<<"completed_at">>, <<"datetime(6)">>, <<"YES">>, null, <<>>],
+                [<<"version">>, <<"bigint unsigned">>, <<"NO">>, <<"1">>, <<>>],
+                [<<"created_at">>, <<"datetime(6)">>, <<"NO">>,
+                    <<"current_timestamp(6)">>, <<"default_generated">>],
+                [<<"updated_at">>, <<"datetime(6)">>, <<"NO">>,
+                    <<"current_timestamp(6)">>,
+                    <<"default_generated on update current_timestamp(6)">>]
+            ];
+        _ -> false
+    end.
 
 -spec partition_lease_columns_match(pid()) -> boolean().
 partition_lease_columns_match(Connection) ->
@@ -405,6 +477,16 @@ index_matches(Connection, Table, Index, ExpectedColumns) ->
         _ -> false
     end.
 
+-spec unique_index_matches(pid(), binary(), binary(), binary()) -> boolean().
+unique_index_matches(Connection, Table, Index, ExpectedColumns) ->
+    Sql = <<"SELECT non_unique, GROUP_CONCAT(column_name ORDER BY seq_in_index SEPARATOR ',') "
+        "FROM information_schema.statistics WHERE table_schema = DATABASE() "
+        "AND table_name = ? AND index_name = ? GROUP BY non_unique">>,
+    case mysql:query(Connection, Sql, [Table, Index]) of
+        {ok, _Columns, [[0, Columns0]]} -> to_binary(Columns0) =:= ExpectedColumns;
+        _ -> false
+    end.
+
 -spec check_constraint_matches(pid(), binary(), binary()) -> boolean().
 check_constraint_matches(Connection, Table, Constraint) ->
     Sql = <<"SELECT cc.check_clause FROM information_schema.check_constraints cc "
@@ -442,6 +524,17 @@ check_constraint_matches(Connection, Table, Constraint) ->
                 <<"LENGTH(owner_instance_id) BETWEEN 1 AND 128">>);
         {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_partition_leases_version">> ->
             check_clause_semantically_equal(Clause0, <<"version > 0">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_world_buildings_type">> ->
+            check_clause_semantically_equal(Clause0, <<"building_type = 'fort'">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_world_buildings_state">> ->
+            check_clause_semantically_equal(Clause0,
+                <<"state IN ('constructing', 'completed')">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_world_buildings_owner_epoch">> ->
+            check_clause_semantically_equal(Clause0, <<"owner_epoch > 0">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_world_buildings_version">> ->
+            check_clause_semantically_equal(Clause0, <<"version > 0">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_world_buildings_time">> ->
+            check_clause_semantically_equal(Clause0, <<"finish_at >= started_at">>);
         _ -> false
     end.
 

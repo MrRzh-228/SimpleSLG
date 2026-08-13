@@ -3,7 +3,8 @@
 %% @doc 世界领域公开 facade。调用方只携带稳定世界与坐标，不能依赖 Partition PID
 %% 或内部消息形状；lease 新接口同样只接受稳定 Partition ID、owner incarnation 与 epoch。
 
--export([health/0, get_map_view/4, partition_ownership/1, validate_partition_write/3,
+-export([health/0, get_map_view/4, start_world_build/2,
+    partition_ownership/1, validate_partition_write/3,
     partition_route/1]).
 
 -spec health() -> map().
@@ -15,7 +16,29 @@ health() ->
     Lease = slg_world_lease_manager:status(),
     (slg_core_api:health())#{application => slg_world, ready => Ready,
         bootstrap => Bootstrap,
-        partition_count => safe_partition_count(), partition_leases => Lease}.
+        partition_count => safe_partition_count(), partition_leases => Lease,
+        world_commands => slg_world_command_manager:health()}.
+
+%% @doc 认证后的 StartWorldBuild 入口。actor_id 是稳定 player_id；本地 Partition 投影
+%% 仅用于 fail-fast，真正授权由 repository 最后一条 INSERT 的 MySQL lease 谓词决定。
+-spec start_world_build(pos_integer(), map()) -> {ok, map()} | {error, map()}.
+start_world_build(PlayerId, Command = #{world_id := WorldId, x := X, y := Y,
+        building_type := BuildingType}) when is_integer(PlayerId), PlayerId > 0 ->
+    World = slg_world_config:world(),
+    case {slg_world_map:partition_id(WorldId, X, Y, World), slg_world_fort:plan(BuildingType)} of
+        {{error, Code}, _} -> failure(validation, Code, false);
+        {_, {error, Code}} -> failure(validation, Code, false);
+        {{ok, PartitionId}, {ok, Plan}} ->
+            case partition_ownership(PartitionId) of
+                {ok, #{ownership := write_owner, owner_id := OwnerId, epoch := Epoch}} ->
+                    Operation = {start_fort, PlayerId, OwnerId, Epoch, Command,
+                        slg_core_api:utc_seconds(), Plan},
+                    slg_world_command_manager:submit(Operation);
+                _ -> failure(not_owner, partition_not_owner, true)
+            end
+    end;
+start_world_build(_PlayerId, _Command) ->
+    failure(validation, invalid_world_build_command, false).
 
 %% @doc 返回节点内可重建投影，不把 PID 暴露给调用方；MySQL/Redis 路由另走稳定 facade。
 -spec partition_ownership(slg_world_map:partition_id()) ->

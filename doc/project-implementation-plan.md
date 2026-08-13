@@ -329,13 +329,18 @@ pending -> running -> succeeded
 | 第 14 周 | 版本冻结、生产 relx releases、生产 Docker 镜像、配置与 Secret 清单、migration 发布顺序、升级/回滚演练、运维手册、接口文档、验收报告 | 全量质量门禁通过；完整 Compose 冷启动和冒烟通过；升级、回滚及滚动重启可复现 |
 | 第 15–16 周 | 依赖、NIF、性能或分布式缺陷缓冲 | 不扩大 MVP 范围 |
 
-截至 2026-08-12，代码已完成第 1～9 周切片。注册与玩家恢复见
+截至 2026-08-13，第 1～11 周切片已完成。第 11 周世界要塞已通过并发占用、命令/task 幂等、
+最终 lease/claim fencing、Redis task index 恢复、typed task 跨节点投递以及稳定态门禁；真实
+world handler 的 MySQL lease 接管双 peer 证据作为第 13 周分布式故障 CT 后续事项保留。
+注册与玩家恢复见
 [`stage-5-registration-player.md`](stage-5-registration-player.md)，资源惰性结算见
 [`stage-6-resource-settlement.md`](stage-6-resource-settlement.md)；第 7 周从持久 deadline task、
 Redis 到期索引与恢复扫描开始，不得在玩家进程内创建不可恢复 timer。具体实现见
 [`stage-7-scheduler-task-outbox.md`](stage-7-scheduler-task-outbox.md)。第 9 周地图与只读 Partition
 投影见 [`stage-9-world-map.md`](stage-9-world-map.md)；第 10 周在此基础上实现 MySQL lease、
 epoch fencing 与权威写 owner，不得把现有只读 Partition 进程或 `pg` 成员资格当作写权限。
+第 11 周的实现、事务边界、事件交付边界和门禁见
+[`stage-11-world-fort.md`](stage-11-world-fort.md)。
 
 ## 四、测试、验收与交付
 

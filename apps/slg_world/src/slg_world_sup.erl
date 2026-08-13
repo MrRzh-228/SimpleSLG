@@ -31,6 +31,30 @@ init([]) ->
             modules => [slg_world_lease_manager]
         },
         #{
+            id => slg_world_command_io_sup,
+            start => {slg_world_command_io_sup, start_link, []},
+            restart => permanent,
+            shutdown => infinity,
+            type => supervisor,
+            modules => [slg_world_command_io_sup]
+        },
+        #{
+            id => slg_world_command_manager,
+            start => {slg_world_command_manager, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [slg_world_command_manager]
+        },
+        #{
+            id => slg_world_build_task_handler,
+            start => {slg_world_build_task_handler, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [slg_world_build_task_handler]
+        },
+        #{
             id => slg_world_partition_sup,
             start => {slg_world_partition_sup, start_link, []},
             restart => permanent,

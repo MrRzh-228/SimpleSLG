@@ -9,6 +9,8 @@
         {poll_interval_ms, 1000},
         {batch_size, 32},
         {task_lease_seconds, 30},
+        {task_dispatch_timeout_ms, 1000},
+        {task_cycle_timeout_ms, 5000},
         {outbox_lease_seconds, 30},
         {max_backoff_seconds, 300}
     ]}

@@ -80,6 +80,29 @@ map_view_round_trip_test() ->
     ?assertEqual({ok, Response},
         slg_protocol_api:decode_payload(get_map_view_response, ResponseBinary)).
 
+world_build_round_trip_test() ->
+    Request = #{world_id => 1, x => 3, y => 2, building_type => <<"fort">>},
+    {ok, RequestBinary} = slg_protocol_api:encode_payload(start_world_build_request, Request),
+    ?assertEqual({ok, Request},
+        slg_protocol_api:decode_payload(start_world_build_request, RequestBinary)),
+    Building = #{building_id => 7, world_id => 1, player_id => 9, x => 3, y => 2,
+        building_type => <<"fort">>, state => <<"constructing">>,
+        task_id => <<"task-world-0001">>, started_at => 100, finish_at => 220, version => 1},
+    Response = #{building => Building, resources => []},
+    {ok, ResponseBinary} = slg_protocol_api:encode_payload(start_world_build_response, Response),
+    ?assertEqual({ok, Response},
+        slg_protocol_api:decode_payload(start_world_build_response, ResponseBinary)),
+    {ok, TileEvent} = slg_protocol_api:encode_payload(tile_changed,
+        #{world_id => 1, x => 3, y => 2, building_id => 7,
+            building_state => <<"constructing">>, task_id => <<"task-world-0001">>}),
+    ?assertMatch({ok, #{building_id := 7}},
+        slg_protocol_api:decode_payload(tile_changed, TileEvent)),
+    {ok, TaskEvent} = slg_protocol_api:encode_payload(task_changed,
+        #{task_id => <<"task-world-0001">>, task_type => <<"world.fort.complete.v1">>,
+            status => <<"pending">>, aggregate_id => 7}),
+    ?assertMatch({ok, #{status := <<"pending">>}},
+        slg_protocol_api:decode_payload(task_changed, TaskEvent)).
+
 max_configured_map_view_fits_envelope_test() ->
     WorstTile = #{x => 16#FFFFFFFF, y => 16#FFFFFFFF,
         terrain_type => <<"0123456789abcdef">>, passable => true,

@@ -8,7 +8,8 @@
     status := up,
     node := node(),
     connected_nodes := [node()],
-    otp_release := string()
+    otp_release := string(),
+    task_bus := map()
 }.
 
 -export_type([health/0]).
@@ -19,7 +20,8 @@ health() ->
         status => up,
         node => node(),
         connected_nodes => nodes(),
-        otp_release => erlang:system_info(otp_release)
+        otp_release => erlang:system_info(otp_release),
+        task_bus => slg_core_task_bus:health()
     }.
 
 %% @doc 返回可替换 clock 提供的 UTC Unix 秒；领域代码不得直接依赖客户端时间。

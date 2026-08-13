@@ -263,7 +263,12 @@ add_task_index_entries([{TaskId, Deadline} | Rest]) ->
     end.
 
 -spec task_index_key() -> binary().
-task_index_key() -> <<"slg:tasks:deadline:v1">>.
+task_index_key() ->
+    %% 测试可为单一隔离 schema 派生 namespace；production 默认键保持线性兼容。
+    case application:get_env(slg_store, task_index_key, <<"slg:tasks:deadline:v1">>) of
+        Key when is_binary(Key), byte_size(Key) > 0 -> Key;
+        Key when is_list(Key), Key =/= [] -> unicode:characters_to_binary(Key)
+    end.
 
 -spec to_binary(term()) -> binary().
 to_binary(Value) when is_binary(Value) -> Value;

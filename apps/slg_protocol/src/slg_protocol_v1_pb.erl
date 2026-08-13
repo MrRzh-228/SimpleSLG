@@ -147,6 +147,48 @@
         tiles                   => ['TileSnapshot'()] % = 8, repeated
        }.
 
+-type 'StartWorldBuildRequest'() ::
+      #{world_id                => non_neg_integer(), % = 1, optional, 64 bits
+        x                       => non_neg_integer(), % = 2, optional, 32 bits
+        y                       => non_neg_integer(), % = 3, optional, 32 bits
+        building_type           => unicode:chardata() % = 4, optional
+       }.
+
+-type 'WorldBuildingSnapshot'() ::
+      #{building_id             => non_neg_integer(), % = 1, optional, 64 bits
+        world_id                => non_neg_integer(), % = 2, optional, 64 bits
+        player_id               => non_neg_integer(), % = 3, optional, 64 bits
+        x                       => non_neg_integer(), % = 4, optional, 32 bits
+        y                       => non_neg_integer(), % = 5, optional, 32 bits
+        building_type           => unicode:chardata(), % = 6, optional
+        state                   => unicode:chardata(), % = 7, optional
+        task_id                 => unicode:chardata(), % = 8, optional
+        started_at              => non_neg_integer(), % = 9, optional, 64 bits
+        finish_at               => non_neg_integer(), % = 10, optional, 64 bits
+        version                 => non_neg_integer() % = 11, optional, 64 bits
+       }.
+
+-type 'StartWorldBuildResponse'() ::
+      #{building                => 'WorldBuildingSnapshot'(), % = 1, optional
+        resources               => ['ResourceSnapshot'()] % = 2, repeated
+       }.
+
+-type 'TileChanged'() ::
+      #{world_id                => non_neg_integer(), % = 1, optional, 64 bits
+        x                       => non_neg_integer(), % = 2, optional, 32 bits
+        y                       => non_neg_integer(), % = 3, optional, 32 bits
+        building_id             => non_neg_integer(), % = 4, optional, 64 bits
+        building_state          => unicode:chardata(), % = 5, optional
+        task_id                 => unicode:chardata() % = 6, optional
+       }.
+
+-type 'TaskChanged'() ::
+      #{task_id                 => unicode:chardata(), % = 1, optional
+        task_type               => unicode:chardata(), % = 2, optional
+        status                  => unicode:chardata(), % = 3, optional
+        aggregate_id            => non_neg_integer() % = 4, optional, 64 bits
+       }.
+
 -type 'TroopSnapshot'() ::
       #{troop_id                => non_neg_integer(), % = 1, optional, 64 bits
         troop_no                => non_neg_integer(), % = 2, optional, 32 bits
@@ -175,9 +217,9 @@
       #{player_id               => non_neg_integer() % = 1, optional, 64 bits
        }.
 
--export_type(['Envelope'/0, 'WsAuthRequest'/0, 'WsAuthResponse'/0, 'PingRequest'/0, 'PongResponse'/0, 'ErrorResponse'/0, 'GetPlayerSnapshotRequest'/0, 'ResourceSnapshot'/0, 'BuildingSnapshot'/0, 'UpgradeCityBuildingRequest'/0, 'UpgradeCityBuildingResponse'/0, 'GetMapViewRequest'/0, 'TileSnapshot'/0, 'GetMapViewResponse'/0, 'TroopSnapshot'/0, 'PlayerSnapshotResponse'/0, 'SessionReplaced'/0]).
--type '$msg_name'() :: 'Envelope' | 'WsAuthRequest' | 'WsAuthResponse' | 'PingRequest' | 'PongResponse' | 'ErrorResponse' | 'GetPlayerSnapshotRequest' | 'ResourceSnapshot' | 'BuildingSnapshot' | 'UpgradeCityBuildingRequest' | 'UpgradeCityBuildingResponse' | 'GetMapViewRequest' | 'TileSnapshot' | 'GetMapViewResponse' | 'TroopSnapshot' | 'PlayerSnapshotResponse' | 'SessionReplaced'.
--type '$msg'() :: 'Envelope'() | 'WsAuthRequest'() | 'WsAuthResponse'() | 'PingRequest'() | 'PongResponse'() | 'ErrorResponse'() | 'GetPlayerSnapshotRequest'() | 'ResourceSnapshot'() | 'BuildingSnapshot'() | 'UpgradeCityBuildingRequest'() | 'UpgradeCityBuildingResponse'() | 'GetMapViewRequest'() | 'TileSnapshot'() | 'GetMapViewResponse'() | 'TroopSnapshot'() | 'PlayerSnapshotResponse'() | 'SessionReplaced'().
+-export_type(['Envelope'/0, 'WsAuthRequest'/0, 'WsAuthResponse'/0, 'PingRequest'/0, 'PongResponse'/0, 'ErrorResponse'/0, 'GetPlayerSnapshotRequest'/0, 'ResourceSnapshot'/0, 'BuildingSnapshot'/0, 'UpgradeCityBuildingRequest'/0, 'UpgradeCityBuildingResponse'/0, 'GetMapViewRequest'/0, 'TileSnapshot'/0, 'GetMapViewResponse'/0, 'StartWorldBuildRequest'/0, 'WorldBuildingSnapshot'/0, 'StartWorldBuildResponse'/0, 'TileChanged'/0, 'TaskChanged'/0, 'TroopSnapshot'/0, 'PlayerSnapshotResponse'/0, 'SessionReplaced'/0]).
+-type '$msg_name'() :: 'Envelope' | 'WsAuthRequest' | 'WsAuthResponse' | 'PingRequest' | 'PongResponse' | 'ErrorResponse' | 'GetPlayerSnapshotRequest' | 'ResourceSnapshot' | 'BuildingSnapshot' | 'UpgradeCityBuildingRequest' | 'UpgradeCityBuildingResponse' | 'GetMapViewRequest' | 'TileSnapshot' | 'GetMapViewResponse' | 'StartWorldBuildRequest' | 'WorldBuildingSnapshot' | 'StartWorldBuildResponse' | 'TileChanged' | 'TaskChanged' | 'TroopSnapshot' | 'PlayerSnapshotResponse' | 'SessionReplaced'.
+-type '$msg'() :: 'Envelope'() | 'WsAuthRequest'() | 'WsAuthResponse'() | 'PingRequest'() | 'PongResponse'() | 'ErrorResponse'() | 'GetPlayerSnapshotRequest'() | 'ResourceSnapshot'() | 'BuildingSnapshot'() | 'UpgradeCityBuildingRequest'() | 'UpgradeCityBuildingResponse'() | 'GetMapViewRequest'() | 'TileSnapshot'() | 'GetMapViewResponse'() | 'StartWorldBuildRequest'() | 'WorldBuildingSnapshot'() | 'StartWorldBuildResponse'() | 'TileChanged'() | 'TaskChanged'() | 'TroopSnapshot'() | 'PlayerSnapshotResponse'() | 'SessionReplaced'().
 -export_type(['$msg_name'/0, '$msg'/0]).
 
 -if(?OTP_RELEASE >= 24).
@@ -208,6 +250,11 @@ encode_msg(Msg, MsgName, Opts) ->
         'GetMapViewRequest' -> encode_msg_GetMapViewRequest(id(Msg, TrUserData), TrUserData);
         'TileSnapshot' -> encode_msg_TileSnapshot(id(Msg, TrUserData), TrUserData);
         'GetMapViewResponse' -> encode_msg_GetMapViewResponse(id(Msg, TrUserData), TrUserData);
+        'StartWorldBuildRequest' -> encode_msg_StartWorldBuildRequest(id(Msg, TrUserData), TrUserData);
+        'WorldBuildingSnapshot' -> encode_msg_WorldBuildingSnapshot(id(Msg, TrUserData), TrUserData);
+        'StartWorldBuildResponse' -> encode_msg_StartWorldBuildResponse(id(Msg, TrUserData), TrUserData);
+        'TileChanged' -> encode_msg_TileChanged(id(Msg, TrUserData), TrUserData);
+        'TaskChanged' -> encode_msg_TaskChanged(id(Msg, TrUserData), TrUserData);
         'TroopSnapshot' -> encode_msg_TroopSnapshot(id(Msg, TrUserData), TrUserData);
         'PlayerSnapshotResponse' -> encode_msg_PlayerSnapshotResponse(id(Msg, TrUserData), TrUserData);
         'SessionReplaced' -> encode_msg_SessionReplaced(id(Msg, TrUserData), TrUserData)
@@ -809,6 +856,308 @@ encode_msg_GetMapViewResponse(#{} = M, Bin, TrUserData) ->
         _ -> B7
     end.
 
+encode_msg_StartWorldBuildRequest(Msg, TrUserData) -> encode_msg_StartWorldBuildRequest(Msg, <<>>, TrUserData).
+
+
+encode_msg_StartWorldBuildRequest(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{world_id := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     if TrF1 =:= 0 -> Bin;
+                        true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    B2 = case M of
+             #{x := F2} ->
+                 begin
+                     TrF2 = id(F2, TrUserData),
+                     if TrF2 =:= 0 -> B1;
+                        true -> e_varint(TrF2, <<B1/binary, 16>>, TrUserData)
+                     end
+                 end;
+             _ -> B1
+         end,
+    B3 = case M of
+             #{y := F3} ->
+                 begin
+                     TrF3 = id(F3, TrUserData),
+                     if TrF3 =:= 0 -> B2;
+                        true -> e_varint(TrF3, <<B2/binary, 24>>, TrUserData)
+                     end
+                 end;
+             _ -> B2
+         end,
+    case M of
+        #{building_type := F4} ->
+            begin
+                TrF4 = id(F4, TrUserData),
+                case is_empty_string(TrF4) of
+                    true -> B3;
+                    false -> e_type_string(TrF4, <<B3/binary, 34>>, TrUserData)
+                end
+            end;
+        _ -> B3
+    end.
+
+encode_msg_WorldBuildingSnapshot(Msg, TrUserData) -> encode_msg_WorldBuildingSnapshot(Msg, <<>>, TrUserData).
+
+
+encode_msg_WorldBuildingSnapshot(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{building_id := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     if TrF1 =:= 0 -> Bin;
+                        true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    B2 = case M of
+             #{world_id := F2} ->
+                 begin
+                     TrF2 = id(F2, TrUserData),
+                     if TrF2 =:= 0 -> B1;
+                        true -> e_varint(TrF2, <<B1/binary, 16>>, TrUserData)
+                     end
+                 end;
+             _ -> B1
+         end,
+    B3 = case M of
+             #{player_id := F3} ->
+                 begin
+                     TrF3 = id(F3, TrUserData),
+                     if TrF3 =:= 0 -> B2;
+                        true -> e_varint(TrF3, <<B2/binary, 24>>, TrUserData)
+                     end
+                 end;
+             _ -> B2
+         end,
+    B4 = case M of
+             #{x := F4} ->
+                 begin
+                     TrF4 = id(F4, TrUserData),
+                     if TrF4 =:= 0 -> B3;
+                        true -> e_varint(TrF4, <<B3/binary, 32>>, TrUserData)
+                     end
+                 end;
+             _ -> B3
+         end,
+    B5 = case M of
+             #{y := F5} ->
+                 begin
+                     TrF5 = id(F5, TrUserData),
+                     if TrF5 =:= 0 -> B4;
+                        true -> e_varint(TrF5, <<B4/binary, 40>>, TrUserData)
+                     end
+                 end;
+             _ -> B4
+         end,
+    B6 = case M of
+             #{building_type := F6} ->
+                 begin
+                     TrF6 = id(F6, TrUserData),
+                     case is_empty_string(TrF6) of
+                         true -> B5;
+                         false -> e_type_string(TrF6, <<B5/binary, 50>>, TrUserData)
+                     end
+                 end;
+             _ -> B5
+         end,
+    B7 = case M of
+             #{state := F7} ->
+                 begin
+                     TrF7 = id(F7, TrUserData),
+                     case is_empty_string(TrF7) of
+                         true -> B6;
+                         false -> e_type_string(TrF7, <<B6/binary, 58>>, TrUserData)
+                     end
+                 end;
+             _ -> B6
+         end,
+    B8 = case M of
+             #{task_id := F8} ->
+                 begin
+                     TrF8 = id(F8, TrUserData),
+                     case is_empty_string(TrF8) of
+                         true -> B7;
+                         false -> e_type_string(TrF8, <<B7/binary, 66>>, TrUserData)
+                     end
+                 end;
+             _ -> B7
+         end,
+    B9 = case M of
+             #{started_at := F9} ->
+                 begin
+                     TrF9 = id(F9, TrUserData),
+                     if TrF9 =:= 0 -> B8;
+                        true -> e_varint(TrF9, <<B8/binary, 72>>, TrUserData)
+                     end
+                 end;
+             _ -> B8
+         end,
+    B10 = case M of
+              #{finish_at := F10} ->
+                  begin
+                      TrF10 = id(F10, TrUserData),
+                      if TrF10 =:= 0 -> B9;
+                         true -> e_varint(TrF10, <<B9/binary, 80>>, TrUserData)
+                      end
+                  end;
+              _ -> B9
+          end,
+    case M of
+        #{version := F11} ->
+            begin
+                TrF11 = id(F11, TrUserData),
+                if TrF11 =:= 0 -> B10;
+                   true -> e_varint(TrF11, <<B10/binary, 88>>, TrUserData)
+                end
+            end;
+        _ -> B10
+    end.
+
+encode_msg_StartWorldBuildResponse(Msg, TrUserData) -> encode_msg_StartWorldBuildResponse(Msg, <<>>, TrUserData).
+
+
+encode_msg_StartWorldBuildResponse(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{building := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     if TrF1 =:= undefined -> Bin;
+                        true -> e_mfield_StartWorldBuildResponse_building(TrF1, <<Bin/binary, 10>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    case M of
+        #{resources := F2} ->
+            TrF2 = id(F2, TrUserData),
+            if TrF2 == [] -> B1;
+               true -> e_field_StartWorldBuildResponse_resources(TrF2, B1, TrUserData)
+            end;
+        _ -> B1
+    end.
+
+encode_msg_TileChanged(Msg, TrUserData) -> encode_msg_TileChanged(Msg, <<>>, TrUserData).
+
+
+encode_msg_TileChanged(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{world_id := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     if TrF1 =:= 0 -> Bin;
+                        true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    B2 = case M of
+             #{x := F2} ->
+                 begin
+                     TrF2 = id(F2, TrUserData),
+                     if TrF2 =:= 0 -> B1;
+                        true -> e_varint(TrF2, <<B1/binary, 16>>, TrUserData)
+                     end
+                 end;
+             _ -> B1
+         end,
+    B3 = case M of
+             #{y := F3} ->
+                 begin
+                     TrF3 = id(F3, TrUserData),
+                     if TrF3 =:= 0 -> B2;
+                        true -> e_varint(TrF3, <<B2/binary, 24>>, TrUserData)
+                     end
+                 end;
+             _ -> B2
+         end,
+    B4 = case M of
+             #{building_id := F4} ->
+                 begin
+                     TrF4 = id(F4, TrUserData),
+                     if TrF4 =:= 0 -> B3;
+                        true -> e_varint(TrF4, <<B3/binary, 32>>, TrUserData)
+                     end
+                 end;
+             _ -> B3
+         end,
+    B5 = case M of
+             #{building_state := F5} ->
+                 begin
+                     TrF5 = id(F5, TrUserData),
+                     case is_empty_string(TrF5) of
+                         true -> B4;
+                         false -> e_type_string(TrF5, <<B4/binary, 42>>, TrUserData)
+                     end
+                 end;
+             _ -> B4
+         end,
+    case M of
+        #{task_id := F6} ->
+            begin
+                TrF6 = id(F6, TrUserData),
+                case is_empty_string(TrF6) of
+                    true -> B5;
+                    false -> e_type_string(TrF6, <<B5/binary, 50>>, TrUserData)
+                end
+            end;
+        _ -> B5
+    end.
+
+encode_msg_TaskChanged(Msg, TrUserData) -> encode_msg_TaskChanged(Msg, <<>>, TrUserData).
+
+
+encode_msg_TaskChanged(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{task_id := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     case is_empty_string(TrF1) of
+                         true -> Bin;
+                         false -> e_type_string(TrF1, <<Bin/binary, 10>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    B2 = case M of
+             #{task_type := F2} ->
+                 begin
+                     TrF2 = id(F2, TrUserData),
+                     case is_empty_string(TrF2) of
+                         true -> B1;
+                         false -> e_type_string(TrF2, <<B1/binary, 18>>, TrUserData)
+                     end
+                 end;
+             _ -> B1
+         end,
+    B3 = case M of
+             #{status := F3} ->
+                 begin
+                     TrF3 = id(F3, TrUserData),
+                     case is_empty_string(TrF3) of
+                         true -> B2;
+                         false -> e_type_string(TrF3, <<B2/binary, 26>>, TrUserData)
+                     end
+                 end;
+             _ -> B2
+         end,
+    case M of
+        #{aggregate_id := F4} ->
+            begin
+                TrF4 = id(F4, TrUserData),
+                if TrF4 =:= 0 -> B3;
+                   true -> e_varint(TrF4, <<B3/binary, 32>>, TrUserData)
+                end
+            end;
+        _ -> B3
+    end.
+
 encode_msg_TroopSnapshot(Msg, TrUserData) -> encode_msg_TroopSnapshot(Msg, <<>>, TrUserData).
 
 
@@ -1038,6 +1387,22 @@ e_field_GetMapViewResponse_tiles([Elem | Rest], Bin, TrUserData) ->
     e_field_GetMapViewResponse_tiles(Rest, Bin3, TrUserData);
 e_field_GetMapViewResponse_tiles([], Bin, _TrUserData) -> Bin.
 
+e_mfield_StartWorldBuildResponse_building(Msg, Bin, TrUserData) ->
+    SubBin = encode_msg_WorldBuildingSnapshot(Msg, <<>>, TrUserData),
+    Bin2 = e_varint(byte_size(SubBin), Bin),
+    <<Bin2/binary, SubBin/binary>>.
+
+e_mfield_StartWorldBuildResponse_resources(Msg, Bin, TrUserData) ->
+    SubBin = encode_msg_ResourceSnapshot(Msg, <<>>, TrUserData),
+    Bin2 = e_varint(byte_size(SubBin), Bin),
+    <<Bin2/binary, SubBin/binary>>.
+
+e_field_StartWorldBuildResponse_resources([Elem | Rest], Bin, TrUserData) ->
+    Bin2 = <<Bin/binary, 18>>,
+    Bin3 = e_mfield_StartWorldBuildResponse_resources(id(Elem, TrUserData), Bin2, TrUserData),
+    e_field_StartWorldBuildResponse_resources(Rest, Bin3, TrUserData);
+e_field_StartWorldBuildResponse_resources([], Bin, _TrUserData) -> Bin.
+
 e_mfield_PlayerSnapshotResponse_resources(Msg, Bin, TrUserData) ->
     SubBin = encode_msg_ResourceSnapshot(Msg, <<>>, TrUserData),
     Bin2 = e_varint(byte_size(SubBin), Bin),
@@ -1214,6 +1579,11 @@ decode_msg_2_doit('UpgradeCityBuildingResponse', Bin, TrUserData) -> id(decode_m
 decode_msg_2_doit('GetMapViewRequest', Bin, TrUserData) -> id(decode_msg_GetMapViewRequest(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('TileSnapshot', Bin, TrUserData) -> id(decode_msg_TileSnapshot(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('GetMapViewResponse', Bin, TrUserData) -> id(decode_msg_GetMapViewResponse(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('StartWorldBuildRequest', Bin, TrUserData) -> id(decode_msg_StartWorldBuildRequest(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('WorldBuildingSnapshot', Bin, TrUserData) -> id(decode_msg_WorldBuildingSnapshot(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('StartWorldBuildResponse', Bin, TrUserData) -> id(decode_msg_StartWorldBuildResponse(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('TileChanged', Bin, TrUserData) -> id(decode_msg_TileChanged(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('TaskChanged', Bin, TrUserData) -> id(decode_msg_TaskChanged(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('TroopSnapshot', Bin, TrUserData) -> id(decode_msg_TroopSnapshot(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('PlayerSnapshotResponse', Bin, TrUserData) -> id(decode_msg_PlayerSnapshotResponse(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('SessionReplaced', Bin, TrUserData) -> id(decode_msg_SessionReplaced(Bin, TrUserData), TrUserData).
@@ -2156,6 +2526,449 @@ skip_32_GetMapViewResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F
 
 skip_64_GetMapViewResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> dfp_read_field_def_GetMapViewResponse(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
+decode_msg_StartWorldBuildRequest(Bin, TrUserData) -> dfp_read_field_def_StartWorldBuildRequest(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), TrUserData).
+
+dfp_read_field_def_StartWorldBuildRequest(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_StartWorldBuildRequest_world_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dfp_read_field_def_StartWorldBuildRequest(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_StartWorldBuildRequest_x(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dfp_read_field_def_StartWorldBuildRequest(<<24, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_StartWorldBuildRequest_y(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dfp_read_field_def_StartWorldBuildRequest(<<34, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_StartWorldBuildRequest_building_type(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dfp_read_field_def_StartWorldBuildRequest(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, _) -> #{world_id => F@_1, x => F@_2, y => F@_3, building_type => F@_4};
+dfp_read_field_def_StartWorldBuildRequest(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dg_read_field_def_StartWorldBuildRequest(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+dg_read_field_def_StartWorldBuildRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 32 - 7 -> dg_read_field_def_StartWorldBuildRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dg_read_field_def_StartWorldBuildRequest(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_StartWorldBuildRequest_world_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
+        16 -> d_field_StartWorldBuildRequest_x(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
+        24 -> d_field_StartWorldBuildRequest_y(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
+        34 -> d_field_StartWorldBuildRequest_building_type(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_StartWorldBuildRequest(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
+                1 -> skip_64_StartWorldBuildRequest(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
+                2 -> skip_length_delimited_StartWorldBuildRequest(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
+                3 -> skip_group_StartWorldBuildRequest(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
+                5 -> skip_32_StartWorldBuildRequest(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData)
+            end
+    end;
+dg_read_field_def_StartWorldBuildRequest(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, _) -> #{world_id => F@_1, x => F@_2, y => F@_3, building_type => F@_4}.
+
+d_field_StartWorldBuildRequest_world_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_StartWorldBuildRequest_world_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+d_field_StartWorldBuildRequest_world_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_StartWorldBuildRequest(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, TrUserData).
+
+d_field_StartWorldBuildRequest_x(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_StartWorldBuildRequest_x(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+d_field_StartWorldBuildRequest_x(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_StartWorldBuildRequest(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, TrUserData).
+
+d_field_StartWorldBuildRequest_y(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_StartWorldBuildRequest_y(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+d_field_StartWorldBuildRequest_y(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_StartWorldBuildRequest(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, TrUserData).
+
+d_field_StartWorldBuildRequest_building_type(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_StartWorldBuildRequest_building_type(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+d_field_StartWorldBuildRequest_building_type(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_StartWorldBuildRequest(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, TrUserData).
+
+skip_varint_StartWorldBuildRequest(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> skip_varint_StartWorldBuildRequest(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+skip_varint_StartWorldBuildRequest(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dfp_read_field_def_StartWorldBuildRequest(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+skip_length_delimited_StartWorldBuildRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> skip_length_delimited_StartWorldBuildRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+skip_length_delimited_StartWorldBuildRequest(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_StartWorldBuildRequest(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+skip_group_StartWorldBuildRequest(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_StartWorldBuildRequest(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+skip_32_StartWorldBuildRequest(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dfp_read_field_def_StartWorldBuildRequest(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+skip_64_StartWorldBuildRequest(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dfp_read_field_def_StartWorldBuildRequest(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+decode_msg_WorldBuildingSnapshot(Bin, TrUserData) ->
+    dfp_read_field_def_WorldBuildingSnapshot(Bin,
+                                             0,
+                                             0,
+                                             0,
+                                             id(0, TrUserData),
+                                             id(0, TrUserData),
+                                             id(0, TrUserData),
+                                             id(0, TrUserData),
+                                             id(0, TrUserData),
+                                             id(<<>>, TrUserData),
+                                             id(<<>>, TrUserData),
+                                             id(<<>>, TrUserData),
+                                             id(0, TrUserData),
+                                             id(0, TrUserData),
+                                             id(0, TrUserData),
+                                             TrUserData).
+
+dfp_read_field_def_WorldBuildingSnapshot(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    d_field_WorldBuildingSnapshot_building_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+dfp_read_field_def_WorldBuildingSnapshot(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    d_field_WorldBuildingSnapshot_world_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+dfp_read_field_def_WorldBuildingSnapshot(<<24, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    d_field_WorldBuildingSnapshot_player_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+dfp_read_field_def_WorldBuildingSnapshot(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    d_field_WorldBuildingSnapshot_x(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+dfp_read_field_def_WorldBuildingSnapshot(<<40, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    d_field_WorldBuildingSnapshot_y(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+dfp_read_field_def_WorldBuildingSnapshot(<<50, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    d_field_WorldBuildingSnapshot_building_type(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+dfp_read_field_def_WorldBuildingSnapshot(<<58, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    d_field_WorldBuildingSnapshot_state(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+dfp_read_field_def_WorldBuildingSnapshot(<<66, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    d_field_WorldBuildingSnapshot_task_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+dfp_read_field_def_WorldBuildingSnapshot(<<72, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    d_field_WorldBuildingSnapshot_started_at(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+dfp_read_field_def_WorldBuildingSnapshot(<<80, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    d_field_WorldBuildingSnapshot_finish_at(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+dfp_read_field_def_WorldBuildingSnapshot(<<88, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    d_field_WorldBuildingSnapshot_version(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+dfp_read_field_def_WorldBuildingSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, _) ->
+    #{building_id => F@_1, world_id => F@_2, player_id => F@_3, x => F@_4, y => F@_5, building_type => F@_6, state => F@_7, task_id => F@_8, started_at => F@_9, finish_at => F@_10, version => F@_11};
+dfp_read_field_def_WorldBuildingSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    dg_read_field_def_WorldBuildingSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData).
+
+dg_read_field_def_WorldBuildingSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) when N < 32 - 7 ->
+    dg_read_field_def_WorldBuildingSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+dg_read_field_def_WorldBuildingSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_WorldBuildingSnapshot_building_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+        16 -> d_field_WorldBuildingSnapshot_world_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+        24 -> d_field_WorldBuildingSnapshot_player_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+        32 -> d_field_WorldBuildingSnapshot_x(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+        40 -> d_field_WorldBuildingSnapshot_y(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+        50 -> d_field_WorldBuildingSnapshot_building_type(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+        58 -> d_field_WorldBuildingSnapshot_state(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+        66 -> d_field_WorldBuildingSnapshot_task_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+        72 -> d_field_WorldBuildingSnapshot_started_at(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+        80 -> d_field_WorldBuildingSnapshot_finish_at(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+        88 -> d_field_WorldBuildingSnapshot_version(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_WorldBuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+                1 -> skip_64_WorldBuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+                2 -> skip_length_delimited_WorldBuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+                3 -> skip_group_WorldBuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+                5 -> skip_32_WorldBuildingSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData)
+            end
+    end;
+dg_read_field_def_WorldBuildingSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, _) ->
+    #{building_id => F@_1, world_id => F@_2, player_id => F@_3, x => F@_4, y => F@_5, building_type => F@_6, state => F@_7, task_id => F@_8, started_at => F@_9, finish_at => F@_10, version => F@_11}.
+
+d_field_WorldBuildingSnapshot_building_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) when N < 57 ->
+    d_field_WorldBuildingSnapshot_building_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+d_field_WorldBuildingSnapshot_building_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_WorldBuildingSnapshot(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData).
+
+d_field_WorldBuildingSnapshot_world_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) when N < 57 ->
+    d_field_WorldBuildingSnapshot_world_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+d_field_WorldBuildingSnapshot_world_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_WorldBuildingSnapshot(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData).
+
+d_field_WorldBuildingSnapshot_player_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) when N < 57 ->
+    d_field_WorldBuildingSnapshot_player_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+d_field_WorldBuildingSnapshot_player_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_WorldBuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData).
+
+d_field_WorldBuildingSnapshot_x(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) when N < 57 ->
+    d_field_WorldBuildingSnapshot_x(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+d_field_WorldBuildingSnapshot_x(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_WorldBuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData).
+
+d_field_WorldBuildingSnapshot_y(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) when N < 57 ->
+    d_field_WorldBuildingSnapshot_y(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+d_field_WorldBuildingSnapshot_y(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_WorldBuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData).
+
+d_field_WorldBuildingSnapshot_building_type(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) when N < 57 ->
+    d_field_WorldBuildingSnapshot_building_type(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+d_field_WorldBuildingSnapshot_building_type(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, _, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_WorldBuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, NewFValue, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData).
+
+d_field_WorldBuildingSnapshot_state(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) when N < 57 ->
+    d_field_WorldBuildingSnapshot_state(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+d_field_WorldBuildingSnapshot_state(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_WorldBuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, NewFValue, F@_8, F@_9, F@_10, F@_11, TrUserData).
+
+d_field_WorldBuildingSnapshot_task_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) when N < 57 ->
+    d_field_WorldBuildingSnapshot_task_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+d_field_WorldBuildingSnapshot_task_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, _, F@_9, F@_10, F@_11, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_WorldBuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, NewFValue, F@_9, F@_10, F@_11, TrUserData).
+
+d_field_WorldBuildingSnapshot_started_at(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) when N < 57 ->
+    d_field_WorldBuildingSnapshot_started_at(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+d_field_WorldBuildingSnapshot_started_at(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, _, F@_10, F@_11, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_WorldBuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, NewFValue, F@_10, F@_11, TrUserData).
+
+d_field_WorldBuildingSnapshot_finish_at(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) when N < 57 ->
+    d_field_WorldBuildingSnapshot_finish_at(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+d_field_WorldBuildingSnapshot_finish_at(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, _, F@_11, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_WorldBuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, NewFValue, F@_11, TrUserData).
+
+d_field_WorldBuildingSnapshot_version(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) when N < 57 ->
+    d_field_WorldBuildingSnapshot_version(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+d_field_WorldBuildingSnapshot_version(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_WorldBuildingSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, NewFValue, TrUserData).
+
+skip_varint_WorldBuildingSnapshot(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    skip_varint_WorldBuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+skip_varint_WorldBuildingSnapshot(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    dfp_read_field_def_WorldBuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData).
+
+skip_length_delimited_WorldBuildingSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) when N < 57 ->
+    skip_length_delimited_WorldBuildingSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData);
+skip_length_delimited_WorldBuildingSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_WorldBuildingSnapshot(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData).
+
+skip_group_WorldBuildingSnapshot(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_WorldBuildingSnapshot(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData).
+
+skip_32_WorldBuildingSnapshot(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    dfp_read_field_def_WorldBuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData).
+
+skip_64_WorldBuildingSnapshot(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData) ->
+    dfp_read_field_def_WorldBuildingSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, F@_10, F@_11, TrUserData).
+
+decode_msg_StartWorldBuildResponse(Bin, TrUserData) -> dfp_read_field_def_StartWorldBuildResponse(Bin, 0, 0, 0, id('$undef', TrUserData), id([], TrUserData), TrUserData).
+
+dfp_read_field_def_StartWorldBuildResponse(<<10, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> d_field_StartWorldBuildResponse_building(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData);
+dfp_read_field_def_StartWorldBuildResponse(<<18, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> d_field_StartWorldBuildResponse_resources(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData);
+dfp_read_field_def_StartWorldBuildResponse(<<>>, 0, 0, _, F@_1, R1, TrUserData) ->
+    S1 = #{},
+    S2 = if F@_1 == '$undef' -> S1;
+            true -> S1#{building => F@_1}
+         end,
+    if R1 == '$undef' -> S2;
+       true -> S2#{resources => lists_reverse(R1, TrUserData)}
+    end;
+dfp_read_field_def_StartWorldBuildResponse(Other, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dg_read_field_def_StartWorldBuildResponse(Other, Z1, Z2, F, F@_1, F@_2, TrUserData).
+
+dg_read_field_def_StartWorldBuildResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) when N < 32 - 7 -> dg_read_field_def_StartWorldBuildResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, TrUserData);
+dg_read_field_def_StartWorldBuildResponse(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        10 -> d_field_StartWorldBuildResponse_building(Rest, 0, 0, 0, F@_1, F@_2, TrUserData);
+        18 -> d_field_StartWorldBuildResponse_resources(Rest, 0, 0, 0, F@_1, F@_2, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_StartWorldBuildResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData);
+                1 -> skip_64_StartWorldBuildResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData);
+                2 -> skip_length_delimited_StartWorldBuildResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData);
+                3 -> skip_group_StartWorldBuildResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData);
+                5 -> skip_32_StartWorldBuildResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData)
+            end
+    end;
+dg_read_field_def_StartWorldBuildResponse(<<>>, 0, 0, _, F@_1, R1, TrUserData) ->
+    S1 = #{},
+    S2 = if F@_1 == '$undef' -> S1;
+            true -> S1#{building => F@_1}
+         end,
+    if R1 == '$undef' -> S2;
+       true -> S2#{resources => lists_reverse(R1, TrUserData)}
+    end.
+
+d_field_StartWorldBuildResponse_building(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) when N < 57 -> d_field_StartWorldBuildResponse_building(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, TrUserData);
+d_field_StartWorldBuildResponse_building(<<0:1, X:7, Rest/binary>>, N, Acc, F, Prev, F@_2, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bs:Len/binary, Rest2/binary>> = Rest, {id(decode_msg_WorldBuildingSnapshot(Bs, TrUserData), TrUserData), Rest2} end,
+    dfp_read_field_def_StartWorldBuildResponse(RestF,
+                                               0,
+                                               0,
+                                               F,
+                                               if Prev == '$undef' -> NewFValue;
+                                                  true -> merge_msg_WorldBuildingSnapshot(Prev, NewFValue, TrUserData)
+                                               end,
+                                               F@_2,
+                                               TrUserData).
+
+d_field_StartWorldBuildResponse_resources(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) when N < 57 -> d_field_StartWorldBuildResponse_resources(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, TrUserData);
+d_field_StartWorldBuildResponse_resources(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, Prev, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bs:Len/binary, Rest2/binary>> = Rest, {id(decode_msg_ResourceSnapshot(Bs, TrUserData), TrUserData), Rest2} end,
+    dfp_read_field_def_StartWorldBuildResponse(RestF, 0, 0, F, F@_1, cons(NewFValue, Prev, TrUserData), TrUserData).
+
+skip_varint_StartWorldBuildResponse(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> skip_varint_StartWorldBuildResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData);
+skip_varint_StartWorldBuildResponse(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dfp_read_field_def_StartWorldBuildResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData).
+
+skip_length_delimited_StartWorldBuildResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) when N < 57 -> skip_length_delimited_StartWorldBuildResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, TrUserData);
+skip_length_delimited_StartWorldBuildResponse(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_StartWorldBuildResponse(Rest2, 0, 0, F, F@_1, F@_2, TrUserData).
+
+skip_group_StartWorldBuildResponse(Bin, _, Z2, FNum, F@_1, F@_2, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_StartWorldBuildResponse(Rest, 0, Z2, FNum, F@_1, F@_2, TrUserData).
+
+skip_32_StartWorldBuildResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dfp_read_field_def_StartWorldBuildResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData).
+
+skip_64_StartWorldBuildResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dfp_read_field_def_StartWorldBuildResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData).
+
+decode_msg_TileChanged(Bin, TrUserData) -> dfp_read_field_def_TileChanged(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(<<>>, TrUserData), TrUserData).
+
+dfp_read_field_def_TileChanged(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_TileChanged_world_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_TileChanged(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_TileChanged_x(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_TileChanged(<<24, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_TileChanged_y(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_TileChanged(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_TileChanged_building_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_TileChanged(<<42, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_TileChanged_building_state(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_TileChanged(<<50, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_TileChanged_task_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dfp_read_field_def_TileChanged(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _) -> #{world_id => F@_1, x => F@_2, y => F@_3, building_id => F@_4, building_state => F@_5, task_id => F@_6};
+dfp_read_field_def_TileChanged(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dg_read_field_def_TileChanged(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+dg_read_field_def_TileChanged(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 32 - 7 -> dg_read_field_def_TileChanged(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+dg_read_field_def_TileChanged(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_TileChanged_world_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        16 -> d_field_TileChanged_x(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        24 -> d_field_TileChanged_y(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        32 -> d_field_TileChanged_building_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        42 -> d_field_TileChanged_building_state(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        50 -> d_field_TileChanged_task_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_TileChanged(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+                1 -> skip_64_TileChanged(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+                2 -> skip_length_delimited_TileChanged(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+                3 -> skip_group_TileChanged(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+                5 -> skip_32_TileChanged(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData)
+            end
+    end;
+dg_read_field_def_TileChanged(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _) -> #{world_id => F@_1, x => F@_2, y => F@_3, building_id => F@_4, building_state => F@_5, task_id => F@_6}.
+
+d_field_TileChanged_world_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_TileChanged_world_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_TileChanged_world_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_TileChanged(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+d_field_TileChanged_x(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_TileChanged_x(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_TileChanged_x(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_TileChanged(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+d_field_TileChanged_y(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_TileChanged_y(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_TileChanged_y(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, F@_6, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_TileChanged(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, F@_6, TrUserData).
+
+d_field_TileChanged_building_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_TileChanged_building_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_TileChanged_building_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, F@_6, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_TileChanged(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, F@_6, TrUserData).
+
+d_field_TileChanged_building_state(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_TileChanged_building_state(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_TileChanged_building_state(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, F@_6, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_TileChanged(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, F@_6, TrUserData).
+
+d_field_TileChanged_task_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> d_field_TileChanged_task_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+d_field_TileChanged_task_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, _, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_TileChanged(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, NewFValue, TrUserData).
+
+skip_varint_TileChanged(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> skip_varint_TileChanged(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+skip_varint_TileChanged(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dfp_read_field_def_TileChanged(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+skip_length_delimited_TileChanged(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) when N < 57 -> skip_length_delimited_TileChanged(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
+skip_length_delimited_TileChanged(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_TileChanged(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+skip_group_TileChanged(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_TileChanged(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+skip_32_TileChanged(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dfp_read_field_def_TileChanged(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+skip_64_TileChanged(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> dfp_read_field_def_TileChanged(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData).
+
+decode_msg_TaskChanged(Bin, TrUserData) -> dfp_read_field_def_TaskChanged(Bin, 0, 0, 0, id(<<>>, TrUserData), id(<<>>, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), TrUserData).
+
+dfp_read_field_def_TaskChanged(<<10, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_TaskChanged_task_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dfp_read_field_def_TaskChanged(<<18, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_TaskChanged_task_type(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dfp_read_field_def_TaskChanged(<<26, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_TaskChanged_status(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dfp_read_field_def_TaskChanged(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> d_field_TaskChanged_aggregate_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dfp_read_field_def_TaskChanged(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, _) -> #{task_id => F@_1, task_type => F@_2, status => F@_3, aggregate_id => F@_4};
+dfp_read_field_def_TaskChanged(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dg_read_field_def_TaskChanged(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+dg_read_field_def_TaskChanged(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 32 - 7 -> dg_read_field_def_TaskChanged(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+dg_read_field_def_TaskChanged(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        10 -> d_field_TaskChanged_task_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
+        18 -> d_field_TaskChanged_task_type(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
+        26 -> d_field_TaskChanged_status(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
+        32 -> d_field_TaskChanged_aggregate_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_TaskChanged(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
+                1 -> skip_64_TaskChanged(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
+                2 -> skip_length_delimited_TaskChanged(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
+                3 -> skip_group_TaskChanged(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData);
+                5 -> skip_32_TaskChanged(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, TrUserData)
+            end
+    end;
+dg_read_field_def_TaskChanged(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, _) -> #{task_id => F@_1, task_type => F@_2, status => F@_3, aggregate_id => F@_4}.
+
+d_field_TaskChanged_task_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_TaskChanged_task_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+d_field_TaskChanged_task_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_TaskChanged(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, TrUserData).
+
+d_field_TaskChanged_task_type(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_TaskChanged_task_type(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+d_field_TaskChanged_task_type(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_TaskChanged(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, TrUserData).
+
+d_field_TaskChanged_status(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_TaskChanged_status(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+d_field_TaskChanged_status(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_TaskChanged(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, TrUserData).
+
+d_field_TaskChanged_aggregate_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> d_field_TaskChanged_aggregate_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+d_field_TaskChanged_aggregate_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_TaskChanged(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, TrUserData).
+
+skip_varint_TaskChanged(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> skip_varint_TaskChanged(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+skip_varint_TaskChanged(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dfp_read_field_def_TaskChanged(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+skip_length_delimited_TaskChanged(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) when N < 57 -> skip_length_delimited_TaskChanged(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData);
+skip_length_delimited_TaskChanged(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_TaskChanged(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+skip_group_TaskChanged(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_TaskChanged(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+skip_32_TaskChanged(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dfp_read_field_def_TaskChanged(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
+skip_64_TaskChanged(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dfp_read_field_def_TaskChanged(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
+
 decode_msg_TroopSnapshot(Bin, TrUserData) -> dfp_read_field_def_TroopSnapshot(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(0, TrUserData), TrUserData).
 
 dfp_read_field_def_TroopSnapshot(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_TroopSnapshot_troop_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
@@ -2548,6 +3361,11 @@ merge_msgs(Prev, New, MsgName, Opts) ->
         'GetMapViewRequest' -> merge_msg_GetMapViewRequest(Prev, New, TrUserData);
         'TileSnapshot' -> merge_msg_TileSnapshot(Prev, New, TrUserData);
         'GetMapViewResponse' -> merge_msg_GetMapViewResponse(Prev, New, TrUserData);
+        'StartWorldBuildRequest' -> merge_msg_StartWorldBuildRequest(Prev, New, TrUserData);
+        'WorldBuildingSnapshot' -> merge_msg_WorldBuildingSnapshot(Prev, New, TrUserData);
+        'StartWorldBuildResponse' -> merge_msg_StartWorldBuildResponse(Prev, New, TrUserData);
+        'TileChanged' -> merge_msg_TileChanged(Prev, New, TrUserData);
+        'TaskChanged' -> merge_msg_TaskChanged(Prev, New, TrUserData);
         'TroopSnapshot' -> merge_msg_TroopSnapshot(Prev, New, TrUserData);
         'PlayerSnapshotResponse' -> merge_msg_PlayerSnapshotResponse(Prev, New, TrUserData);
         'SessionReplaced' -> merge_msg_SessionReplaced(Prev, New, TrUserData)
@@ -2871,6 +3689,163 @@ merge_msg_GetMapViewResponse(PMsg, NMsg, TrUserData) ->
         {_, _} -> S8
     end.
 
+-compile({nowarn_unused_function,merge_msg_StartWorldBuildRequest/3}).
+merge_msg_StartWorldBuildRequest(PMsg, NMsg, _) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{world_id := NFworld_id}} -> S1#{world_id => NFworld_id};
+             {#{world_id := PFworld_id}, _} -> S1#{world_id => PFworld_id};
+             _ -> S1
+         end,
+    S3 = case {PMsg, NMsg} of
+             {_, #{x := NFx}} -> S2#{x => NFx};
+             {#{x := PFx}, _} -> S2#{x => PFx};
+             _ -> S2
+         end,
+    S4 = case {PMsg, NMsg} of
+             {_, #{y := NFy}} -> S3#{y => NFy};
+             {#{y := PFy}, _} -> S3#{y => PFy};
+             _ -> S3
+         end,
+    case {PMsg, NMsg} of
+        {_, #{building_type := NFbuilding_type}} -> S4#{building_type => NFbuilding_type};
+        {#{building_type := PFbuilding_type}, _} -> S4#{building_type => PFbuilding_type};
+        _ -> S4
+    end.
+
+-compile({nowarn_unused_function,merge_msg_WorldBuildingSnapshot/3}).
+merge_msg_WorldBuildingSnapshot(PMsg, NMsg, _) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{building_id := NFbuilding_id}} -> S1#{building_id => NFbuilding_id};
+             {#{building_id := PFbuilding_id}, _} -> S1#{building_id => PFbuilding_id};
+             _ -> S1
+         end,
+    S3 = case {PMsg, NMsg} of
+             {_, #{world_id := NFworld_id}} -> S2#{world_id => NFworld_id};
+             {#{world_id := PFworld_id}, _} -> S2#{world_id => PFworld_id};
+             _ -> S2
+         end,
+    S4 = case {PMsg, NMsg} of
+             {_, #{player_id := NFplayer_id}} -> S3#{player_id => NFplayer_id};
+             {#{player_id := PFplayer_id}, _} -> S3#{player_id => PFplayer_id};
+             _ -> S3
+         end,
+    S5 = case {PMsg, NMsg} of
+             {_, #{x := NFx}} -> S4#{x => NFx};
+             {#{x := PFx}, _} -> S4#{x => PFx};
+             _ -> S4
+         end,
+    S6 = case {PMsg, NMsg} of
+             {_, #{y := NFy}} -> S5#{y => NFy};
+             {#{y := PFy}, _} -> S5#{y => PFy};
+             _ -> S5
+         end,
+    S7 = case {PMsg, NMsg} of
+             {_, #{building_type := NFbuilding_type}} -> S6#{building_type => NFbuilding_type};
+             {#{building_type := PFbuilding_type}, _} -> S6#{building_type => PFbuilding_type};
+             _ -> S6
+         end,
+    S8 = case {PMsg, NMsg} of
+             {_, #{state := NFstate}} -> S7#{state => NFstate};
+             {#{state := PFstate}, _} -> S7#{state => PFstate};
+             _ -> S7
+         end,
+    S9 = case {PMsg, NMsg} of
+             {_, #{task_id := NFtask_id}} -> S8#{task_id => NFtask_id};
+             {#{task_id := PFtask_id}, _} -> S8#{task_id => PFtask_id};
+             _ -> S8
+         end,
+    S10 = case {PMsg, NMsg} of
+              {_, #{started_at := NFstarted_at}} -> S9#{started_at => NFstarted_at};
+              {#{started_at := PFstarted_at}, _} -> S9#{started_at => PFstarted_at};
+              _ -> S9
+          end,
+    S11 = case {PMsg, NMsg} of
+              {_, #{finish_at := NFfinish_at}} -> S10#{finish_at => NFfinish_at};
+              {#{finish_at := PFfinish_at}, _} -> S10#{finish_at => PFfinish_at};
+              _ -> S10
+          end,
+    case {PMsg, NMsg} of
+        {_, #{version := NFversion}} -> S11#{version => NFversion};
+        {#{version := PFversion}, _} -> S11#{version => PFversion};
+        _ -> S11
+    end.
+
+-compile({nowarn_unused_function,merge_msg_StartWorldBuildResponse/3}).
+merge_msg_StartWorldBuildResponse(PMsg, NMsg, TrUserData) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {#{building := PFbuilding}, #{building := NFbuilding}} -> S1#{building => merge_msg_WorldBuildingSnapshot(PFbuilding, NFbuilding, TrUserData)};
+             {_, #{building := NFbuilding}} -> S1#{building => NFbuilding};
+             {#{building := PFbuilding}, _} -> S1#{building => PFbuilding};
+             {_, _} -> S1
+         end,
+    case {PMsg, NMsg} of
+        {#{resources := PFresources}, #{resources := NFresources}} -> S2#{resources => 'erlang_++'(PFresources, NFresources, TrUserData)};
+        {_, #{resources := NFresources}} -> S2#{resources => NFresources};
+        {#{resources := PFresources}, _} -> S2#{resources => PFresources};
+        {_, _} -> S2
+    end.
+
+-compile({nowarn_unused_function,merge_msg_TileChanged/3}).
+merge_msg_TileChanged(PMsg, NMsg, _) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{world_id := NFworld_id}} -> S1#{world_id => NFworld_id};
+             {#{world_id := PFworld_id}, _} -> S1#{world_id => PFworld_id};
+             _ -> S1
+         end,
+    S3 = case {PMsg, NMsg} of
+             {_, #{x := NFx}} -> S2#{x => NFx};
+             {#{x := PFx}, _} -> S2#{x => PFx};
+             _ -> S2
+         end,
+    S4 = case {PMsg, NMsg} of
+             {_, #{y := NFy}} -> S3#{y => NFy};
+             {#{y := PFy}, _} -> S3#{y => PFy};
+             _ -> S3
+         end,
+    S5 = case {PMsg, NMsg} of
+             {_, #{building_id := NFbuilding_id}} -> S4#{building_id => NFbuilding_id};
+             {#{building_id := PFbuilding_id}, _} -> S4#{building_id => PFbuilding_id};
+             _ -> S4
+         end,
+    S6 = case {PMsg, NMsg} of
+             {_, #{building_state := NFbuilding_state}} -> S5#{building_state => NFbuilding_state};
+             {#{building_state := PFbuilding_state}, _} -> S5#{building_state => PFbuilding_state};
+             _ -> S5
+         end,
+    case {PMsg, NMsg} of
+        {_, #{task_id := NFtask_id}} -> S6#{task_id => NFtask_id};
+        {#{task_id := PFtask_id}, _} -> S6#{task_id => PFtask_id};
+        _ -> S6
+    end.
+
+-compile({nowarn_unused_function,merge_msg_TaskChanged/3}).
+merge_msg_TaskChanged(PMsg, NMsg, _) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{task_id := NFtask_id}} -> S1#{task_id => NFtask_id};
+             {#{task_id := PFtask_id}, _} -> S1#{task_id => PFtask_id};
+             _ -> S1
+         end,
+    S3 = case {PMsg, NMsg} of
+             {_, #{task_type := NFtask_type}} -> S2#{task_type => NFtask_type};
+             {#{task_type := PFtask_type}, _} -> S2#{task_type => PFtask_type};
+             _ -> S2
+         end,
+    S4 = case {PMsg, NMsg} of
+             {_, #{status := NFstatus}} -> S3#{status => NFstatus};
+             {#{status := PFstatus}, _} -> S3#{status => PFstatus};
+             _ -> S3
+         end,
+    case {PMsg, NMsg} of
+        {_, #{aggregate_id := NFaggregate_id}} -> S4#{aggregate_id => NFaggregate_id};
+        {#{aggregate_id := PFaggregate_id}, _} -> S4#{aggregate_id => PFaggregate_id};
+        _ -> S4
+    end.
+
 -compile({nowarn_unused_function,merge_msg_TroopSnapshot/3}).
 merge_msg_TroopSnapshot(PMsg, NMsg, _) ->
     S1 = #{},
@@ -3001,6 +3976,11 @@ verify_msg(Msg, MsgName, Opts) ->
         'GetMapViewRequest' -> v_msg_GetMapViewRequest(Msg, [MsgName], TrUserData);
         'TileSnapshot' -> v_msg_TileSnapshot(Msg, [MsgName], TrUserData);
         'GetMapViewResponse' -> v_msg_GetMapViewResponse(Msg, [MsgName], TrUserData);
+        'StartWorldBuildRequest' -> v_msg_StartWorldBuildRequest(Msg, [MsgName], TrUserData);
+        'WorldBuildingSnapshot' -> v_msg_WorldBuildingSnapshot(Msg, [MsgName], TrUserData);
+        'StartWorldBuildResponse' -> v_msg_StartWorldBuildResponse(Msg, [MsgName], TrUserData);
+        'TileChanged' -> v_msg_TileChanged(Msg, [MsgName], TrUserData);
+        'TaskChanged' -> v_msg_TaskChanged(Msg, [MsgName], TrUserData);
         'TroopSnapshot' -> v_msg_TroopSnapshot(Msg, [MsgName], TrUserData);
         'PlayerSnapshotResponse' -> v_msg_PlayerSnapshotResponse(Msg, [MsgName], TrUserData);
         'SessionReplaced' -> v_msg_SessionReplaced(Msg, [MsgName], TrUserData);
@@ -3428,6 +4408,200 @@ v_msg_GetMapViewResponse(#{} = M, Path, TrUserData) ->
 v_msg_GetMapViewResponse(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'GetMapViewResponse'}, M, Path);
 v_msg_GetMapViewResponse(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'GetMapViewResponse'}, X, Path).
 
+-compile({nowarn_unused_function,v_msg_StartWorldBuildRequest/3}).
+-dialyzer({nowarn_function,v_msg_StartWorldBuildRequest/3}).
+v_msg_StartWorldBuildRequest(#{} = M, Path, TrUserData) ->
+    case M of
+        #{world_id := F1} -> v_type_uint64(F1, [world_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{x := F2} -> v_type_uint32(F2, [x | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{y := F3} -> v_type_uint32(F3, [y | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{building_type := F4} -> v_type_string(F4, [building_type | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (world_id) -> ok;
+                      (x) -> ok;
+                      (y) -> ok;
+                      (building_type) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_StartWorldBuildRequest(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'StartWorldBuildRequest'}, M, Path);
+v_msg_StartWorldBuildRequest(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'StartWorldBuildRequest'}, X, Path).
+
+-compile({nowarn_unused_function,v_submsg_WorldBuildingSnapshot/3}).
+-dialyzer({nowarn_function,v_submsg_WorldBuildingSnapshot/3}).
+v_submsg_WorldBuildingSnapshot(Msg, Path, TrUserData) -> v_msg_WorldBuildingSnapshot(Msg, Path, TrUserData).
+
+-compile({nowarn_unused_function,v_msg_WorldBuildingSnapshot/3}).
+-dialyzer({nowarn_function,v_msg_WorldBuildingSnapshot/3}).
+v_msg_WorldBuildingSnapshot(#{} = M, Path, TrUserData) ->
+    case M of
+        #{building_id := F1} -> v_type_uint64(F1, [building_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{world_id := F2} -> v_type_uint64(F2, [world_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{player_id := F3} -> v_type_uint64(F3, [player_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{x := F4} -> v_type_uint32(F4, [x | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{y := F5} -> v_type_uint32(F5, [y | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{building_type := F6} -> v_type_string(F6, [building_type | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{state := F7} -> v_type_string(F7, [state | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{task_id := F8} -> v_type_string(F8, [task_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{started_at := F9} -> v_type_uint64(F9, [started_at | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{finish_at := F10} -> v_type_uint64(F10, [finish_at | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{version := F11} -> v_type_uint64(F11, [version | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (building_id) -> ok;
+                      (world_id) -> ok;
+                      (player_id) -> ok;
+                      (x) -> ok;
+                      (y) -> ok;
+                      (building_type) -> ok;
+                      (state) -> ok;
+                      (task_id) -> ok;
+                      (started_at) -> ok;
+                      (finish_at) -> ok;
+                      (version) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_WorldBuildingSnapshot(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'WorldBuildingSnapshot'}, M, Path);
+v_msg_WorldBuildingSnapshot(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'WorldBuildingSnapshot'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_StartWorldBuildResponse/3}).
+-dialyzer({nowarn_function,v_msg_StartWorldBuildResponse/3}).
+v_msg_StartWorldBuildResponse(#{} = M, Path, TrUserData) ->
+    case M of
+        #{building := F1} -> v_submsg_WorldBuildingSnapshot(F1, [building | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{resources := F2} ->
+            if is_list(F2) ->
+                   _ = [v_submsg_ResourceSnapshot(Elem, [resources | Path], TrUserData) || Elem <- F2],
+                   ok;
+               true -> mk_type_error({invalid_list_of, {msg, 'ResourceSnapshot'}}, F2, [resources | Path])
+            end;
+        _ -> ok
+    end,
+    lists:foreach(fun (building) -> ok;
+                      (resources) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_StartWorldBuildResponse(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'StartWorldBuildResponse'}, M, Path);
+v_msg_StartWorldBuildResponse(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'StartWorldBuildResponse'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_TileChanged/3}).
+-dialyzer({nowarn_function,v_msg_TileChanged/3}).
+v_msg_TileChanged(#{} = M, Path, TrUserData) ->
+    case M of
+        #{world_id := F1} -> v_type_uint64(F1, [world_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{x := F2} -> v_type_uint32(F2, [x | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{y := F3} -> v_type_uint32(F3, [y | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{building_id := F4} -> v_type_uint64(F4, [building_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{building_state := F5} -> v_type_string(F5, [building_state | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{task_id := F6} -> v_type_string(F6, [task_id | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (world_id) -> ok;
+                      (x) -> ok;
+                      (y) -> ok;
+                      (building_id) -> ok;
+                      (building_state) -> ok;
+                      (task_id) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_TileChanged(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'TileChanged'}, M, Path);
+v_msg_TileChanged(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'TileChanged'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_TaskChanged/3}).
+-dialyzer({nowarn_function,v_msg_TaskChanged/3}).
+v_msg_TaskChanged(#{} = M, Path, TrUserData) ->
+    case M of
+        #{task_id := F1} -> v_type_string(F1, [task_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{task_type := F2} -> v_type_string(F2, [task_type | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{status := F3} -> v_type_string(F3, [status | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{aggregate_id := F4} -> v_type_uint64(F4, [aggregate_id | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (task_id) -> ok;
+                      (task_type) -> ok;
+                      (status) -> ok;
+                      (aggregate_id) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_TaskChanged(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'TaskChanged'}, M, Path);
+v_msg_TaskChanged(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'TaskChanged'}, X, Path).
+
 -compile({nowarn_unused_function,v_submsg_TroopSnapshot/3}).
 -dialyzer({nowarn_function,v_submsg_TroopSnapshot/3}).
 v_submsg_TroopSnapshot(Msg, Path, TrUserData) -> v_msg_TroopSnapshot(Msg, Path, TrUserData).
@@ -3705,6 +4879,37 @@ get_msg_defs() ->
        #{name => max_x, fnum => 6, rnum => 7, type => uint32, occurrence => optional, opts => []},
        #{name => max_y, fnum => 7, rnum => 8, type => uint32, occurrence => optional, opts => []},
        #{name => tiles, fnum => 8, rnum => 9, type => {msg, 'TileSnapshot'}, occurrence => repeated, opts => []}]},
+     {{msg, 'StartWorldBuildRequest'},
+      [#{name => world_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+       #{name => x, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+       #{name => y, fnum => 3, rnum => 4, type => uint32, occurrence => optional, opts => []},
+       #{name => building_type, fnum => 4, rnum => 5, type => string, occurrence => optional, opts => []}]},
+     {{msg, 'WorldBuildingSnapshot'},
+      [#{name => building_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+       #{name => world_id, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
+       #{name => player_id, fnum => 3, rnum => 4, type => uint64, occurrence => optional, opts => []},
+       #{name => x, fnum => 4, rnum => 5, type => uint32, occurrence => optional, opts => []},
+       #{name => y, fnum => 5, rnum => 6, type => uint32, occurrence => optional, opts => []},
+       #{name => building_type, fnum => 6, rnum => 7, type => string, occurrence => optional, opts => []},
+       #{name => state, fnum => 7, rnum => 8, type => string, occurrence => optional, opts => []},
+       #{name => task_id, fnum => 8, rnum => 9, type => string, occurrence => optional, opts => []},
+       #{name => started_at, fnum => 9, rnum => 10, type => uint64, occurrence => optional, opts => []},
+       #{name => finish_at, fnum => 10, rnum => 11, type => uint64, occurrence => optional, opts => []},
+       #{name => version, fnum => 11, rnum => 12, type => uint64, occurrence => optional, opts => []}]},
+     {{msg, 'StartWorldBuildResponse'},
+      [#{name => building, fnum => 1, rnum => 2, type => {msg, 'WorldBuildingSnapshot'}, occurrence => optional, opts => []}, #{name => resources, fnum => 2, rnum => 3, type => {msg, 'ResourceSnapshot'}, occurrence => repeated, opts => []}]},
+     {{msg, 'TileChanged'},
+      [#{name => world_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+       #{name => x, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+       #{name => y, fnum => 3, rnum => 4, type => uint32, occurrence => optional, opts => []},
+       #{name => building_id, fnum => 4, rnum => 5, type => uint64, occurrence => optional, opts => []},
+       #{name => building_state, fnum => 5, rnum => 6, type => string, occurrence => optional, opts => []},
+       #{name => task_id, fnum => 6, rnum => 7, type => string, occurrence => optional, opts => []}]},
+     {{msg, 'TaskChanged'},
+      [#{name => task_id, fnum => 1, rnum => 2, type => string, occurrence => optional, opts => []},
+       #{name => task_type, fnum => 2, rnum => 3, type => string, occurrence => optional, opts => []},
+       #{name => status, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
+       #{name => aggregate_id, fnum => 4, rnum => 5, type => uint64, occurrence => optional, opts => []}]},
      {{msg, 'TroopSnapshot'},
       [#{name => troop_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
        #{name => troop_no, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
@@ -3743,6 +4948,11 @@ get_msg_names() ->
      'GetMapViewRequest',
      'TileSnapshot',
      'GetMapViewResponse',
+     'StartWorldBuildRequest',
+     'WorldBuildingSnapshot',
+     'StartWorldBuildResponse',
+     'TileChanged',
+     'TaskChanged',
      'TroopSnapshot',
      'PlayerSnapshotResponse',
      'SessionReplaced'].
@@ -3766,6 +4976,11 @@ get_msg_or_group_names() ->
      'GetMapViewRequest',
      'TileSnapshot',
      'GetMapViewResponse',
+     'StartWorldBuildRequest',
+     'WorldBuildingSnapshot',
+     'StartWorldBuildResponse',
+     'TileChanged',
+     'TaskChanged',
      'TroopSnapshot',
      'PlayerSnapshotResponse',
      'SessionReplaced'].
@@ -3843,6 +5058,37 @@ find_msg_def('GetMapViewResponse') ->
      #{name => max_x, fnum => 6, rnum => 7, type => uint32, occurrence => optional, opts => []},
      #{name => max_y, fnum => 7, rnum => 8, type => uint32, occurrence => optional, opts => []},
      #{name => tiles, fnum => 8, rnum => 9, type => {msg, 'TileSnapshot'}, occurrence => repeated, opts => []}];
+find_msg_def('StartWorldBuildRequest') ->
+    [#{name => world_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+     #{name => x, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+     #{name => y, fnum => 3, rnum => 4, type => uint32, occurrence => optional, opts => []},
+     #{name => building_type, fnum => 4, rnum => 5, type => string, occurrence => optional, opts => []}];
+find_msg_def('WorldBuildingSnapshot') ->
+    [#{name => building_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+     #{name => world_id, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
+     #{name => player_id, fnum => 3, rnum => 4, type => uint64, occurrence => optional, opts => []},
+     #{name => x, fnum => 4, rnum => 5, type => uint32, occurrence => optional, opts => []},
+     #{name => y, fnum => 5, rnum => 6, type => uint32, occurrence => optional, opts => []},
+     #{name => building_type, fnum => 6, rnum => 7, type => string, occurrence => optional, opts => []},
+     #{name => state, fnum => 7, rnum => 8, type => string, occurrence => optional, opts => []},
+     #{name => task_id, fnum => 8, rnum => 9, type => string, occurrence => optional, opts => []},
+     #{name => started_at, fnum => 9, rnum => 10, type => uint64, occurrence => optional, opts => []},
+     #{name => finish_at, fnum => 10, rnum => 11, type => uint64, occurrence => optional, opts => []},
+     #{name => version, fnum => 11, rnum => 12, type => uint64, occurrence => optional, opts => []}];
+find_msg_def('StartWorldBuildResponse') ->
+    [#{name => building, fnum => 1, rnum => 2, type => {msg, 'WorldBuildingSnapshot'}, occurrence => optional, opts => []}, #{name => resources, fnum => 2, rnum => 3, type => {msg, 'ResourceSnapshot'}, occurrence => repeated, opts => []}];
+find_msg_def('TileChanged') ->
+    [#{name => world_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+     #{name => x, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
+     #{name => y, fnum => 3, rnum => 4, type => uint32, occurrence => optional, opts => []},
+     #{name => building_id, fnum => 4, rnum => 5, type => uint64, occurrence => optional, opts => []},
+     #{name => building_state, fnum => 5, rnum => 6, type => string, occurrence => optional, opts => []},
+     #{name => task_id, fnum => 6, rnum => 7, type => string, occurrence => optional, opts => []}];
+find_msg_def('TaskChanged') ->
+    [#{name => task_id, fnum => 1, rnum => 2, type => string, occurrence => optional, opts => []},
+     #{name => task_type, fnum => 2, rnum => 3, type => string, occurrence => optional, opts => []},
+     #{name => status, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
+     #{name => aggregate_id, fnum => 4, rnum => 5, type => uint64, occurrence => optional, opts => []}];
 find_msg_def('TroopSnapshot') ->
     [#{name => troop_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
      #{name => troop_no, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
@@ -3936,6 +5182,11 @@ fqbin_to_msg_name(<<"slg.protocol.v1.UpgradeCityBuildingResponse">>) -> 'Upgrade
 fqbin_to_msg_name(<<"slg.protocol.v1.GetMapViewRequest">>) -> 'GetMapViewRequest';
 fqbin_to_msg_name(<<"slg.protocol.v1.TileSnapshot">>) -> 'TileSnapshot';
 fqbin_to_msg_name(<<"slg.protocol.v1.GetMapViewResponse">>) -> 'GetMapViewResponse';
+fqbin_to_msg_name(<<"slg.protocol.v1.StartWorldBuildRequest">>) -> 'StartWorldBuildRequest';
+fqbin_to_msg_name(<<"slg.protocol.v1.WorldBuildingSnapshot">>) -> 'WorldBuildingSnapshot';
+fqbin_to_msg_name(<<"slg.protocol.v1.StartWorldBuildResponse">>) -> 'StartWorldBuildResponse';
+fqbin_to_msg_name(<<"slg.protocol.v1.TileChanged">>) -> 'TileChanged';
+fqbin_to_msg_name(<<"slg.protocol.v1.TaskChanged">>) -> 'TaskChanged';
 fqbin_to_msg_name(<<"slg.protocol.v1.TroopSnapshot">>) -> 'TroopSnapshot';
 fqbin_to_msg_name(<<"slg.protocol.v1.PlayerSnapshotResponse">>) -> 'PlayerSnapshotResponse';
 fqbin_to_msg_name(<<"slg.protocol.v1.SessionReplaced">>) -> 'SessionReplaced';
@@ -3956,6 +5207,11 @@ msg_name_to_fqbin('UpgradeCityBuildingResponse') -> <<"slg.protocol.v1.UpgradeCi
 msg_name_to_fqbin('GetMapViewRequest') -> <<"slg.protocol.v1.GetMapViewRequest">>;
 msg_name_to_fqbin('TileSnapshot') -> <<"slg.protocol.v1.TileSnapshot">>;
 msg_name_to_fqbin('GetMapViewResponse') -> <<"slg.protocol.v1.GetMapViewResponse">>;
+msg_name_to_fqbin('StartWorldBuildRequest') -> <<"slg.protocol.v1.StartWorldBuildRequest">>;
+msg_name_to_fqbin('WorldBuildingSnapshot') -> <<"slg.protocol.v1.WorldBuildingSnapshot">>;
+msg_name_to_fqbin('StartWorldBuildResponse') -> <<"slg.protocol.v1.StartWorldBuildResponse">>;
+msg_name_to_fqbin('TileChanged') -> <<"slg.protocol.v1.TileChanged">>;
+msg_name_to_fqbin('TaskChanged') -> <<"slg.protocol.v1.TaskChanged">>;
 msg_name_to_fqbin('TroopSnapshot') -> <<"slg.protocol.v1.TroopSnapshot">>;
 msg_name_to_fqbin('PlayerSnapshotResponse') -> <<"slg.protocol.v1.PlayerSnapshotResponse">>;
 msg_name_to_fqbin('SessionReplaced') -> <<"slg.protocol.v1.SessionReplaced">>;
@@ -4009,10 +5265,15 @@ get_msg_containment("slg_protocol_v1") ->
      'PongResponse',
      'ResourceSnapshot',
      'SessionReplaced',
+     'StartWorldBuildRequest',
+     'StartWorldBuildResponse',
+     'TaskChanged',
+     'TileChanged',
      'TileSnapshot',
      'TroopSnapshot',
      'UpgradeCityBuildingRequest',
      'UpgradeCityBuildingResponse',
+     'WorldBuildingSnapshot',
      'WsAuthRequest',
      'WsAuthResponse'];
 get_msg_containment(P) -> error({gpb_error, {badproto, P}}).
@@ -4048,6 +5309,11 @@ get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.UpgradeCityBuildingResponse">>
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMapViewRequest">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TileSnapshot">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMapViewResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartWorldBuildRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WorldBuildingSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartWorldBuildResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TileChanged">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TaskChanged">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TroopSnapshot">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PlayerSnapshotResponse">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.SessionReplaced">>) -> "slg_protocol_v1";

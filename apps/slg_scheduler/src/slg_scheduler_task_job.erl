@@ -6,15 +6,25 @@
 
 -export([run/2, merge_candidates/4]).
 
+-ifdef(TEST).
+-export([process_candidates_for_test/5]).
+-endif.
+
+-define(RETRY_RESERVE_MS, 50).
+
 -spec run(binary(), boolean()) -> {{ok, map()} | {error, term()}, boolean()}.
 run(OwnerId, PreferMysql) ->
     try
+        WorkBudget = max(1, slg_scheduler_config:task_cycle_timeout_ms() -
+            ?RETRY_RESERVE_MS),
+        Deadline = erlang:monotonic_time(millisecond) + WorkBudget,
         BatchSize = slg_scheduler_config:batch_size(),
         Recovery = recover_and_index(BatchSize),
         {Candidates, NextPreferMysql} = candidates(BatchSize, PreferMysql),
         Summary0 = #{recovered => length(Recovery), candidates => length(Candidates),
             claimed => 0, dispatched => 0, retried => 0},
-        Summary = process_candidates(Candidates, OwnerId, Summary0),
+        Summary = process_candidates(Candidates, OwnerId, Summary0, Deadline,
+            production_adapter()),
         slg_scheduler_metrics:task(cycle_completed),
         {{ok, Summary}, NextPreferMysql}
     catch
@@ -82,41 +92,82 @@ take_unique([Id | Rest], Remaining, Seen) ->
         false -> [Id | take_unique(Rest, Remaining - 1, Seen#{Id => true})]
     end.
 
--spec process_candidates([binary()], binary(), map()) -> map().
-process_candidates([], _OwnerId, Summary) -> Summary;
-process_candidates([TaskId | Rest], OwnerId, Summary) ->
-    Summary1 = case slg_store_api:claim_task(TaskId, OwnerId,
+-spec process_candidates([binary()], binary(), map(), integer(), map()) -> map().
+process_candidates([], _OwnerId, Summary, _Deadline, _Adapter) -> Summary;
+process_candidates([TaskId | Rest], OwnerId, Summary, Deadline, Adapter) ->
+    case remaining_ms(Deadline) of
+        0 -> Summary#{deadline_exhausted => true};
+        _ ->
+    Claim = maps:get(claim, Adapter),
+    Summary1 = case Claim(TaskId, OwnerId,
             slg_scheduler_config:task_lease_seconds()) of
         {ok, Task} ->
-            ignore(slg_store_api:task_index_remove(TaskId)),
+            RemoveIndex = maps:get(remove_index, Adapter),
+            ignore(RemoveIndex(TaskId)),
             DispatchTask = Task#{scheduler_owner_id => OwnerId},
-            case slg_scheduler_bus:dispatch_task(DispatchTask) of
+            Dispatch = maps:get(dispatch, Adapter),
+            Retry = maps:get(retry, Adapter),
+            DispatchBudget = min(slg_scheduler_config:task_dispatch_timeout_ms(),
+                max(0, remaining_ms(Deadline) - ?RETRY_RESERVE_MS)),
+            case DispatchBudget > 0 andalso Dispatch(DispatchTask, DispatchBudget) of
                 {ok, _Pid} ->
                     slg_scheduler_metrics:task(dispatched),
                     Summary#{claimed := maps:get(claimed, Summary) + 1,
                         dispatched := maps:get(dispatched, Summary) + 1};
-                {error, no_subscribers} ->
-                    _ = retry_and_index(TaskId, OwnerId, no_task_subscriber),
+                false ->
+                    _ = retry_and_index(TaskId, OwnerId, cycle_deadline, Retry, Adapter),
+                    Summary#{claimed := maps:get(claimed, Summary) + 1,
+                        retried := maps:get(retried, Summary) + 1,
+                        deadline_exhausted => true};
+                {error, DispatchReason} ->
+                    _ = retry_and_index(TaskId, OwnerId,
+                        {task_not_accepted, DispatchReason}, Retry, Adapter),
                     slg_scheduler_metrics:task(no_subscriber),
                     Summary#{claimed := maps:get(claimed, Summary) + 1,
                         retried := maps:get(retried, Summary) + 1}
             end;
         {error, _Reason} -> Summary
     end,
-    process_candidates(Rest, OwnerId, Summary1).
+    case maps:get(deadline_exhausted, Summary1, false) of
+        true -> Summary1;
+        false -> process_candidates(Rest, OwnerId, Summary1, Deadline, Adapter)
+    end
+    end.
 
--spec retry_and_index(binary(), binary(), term()) -> ok.
-retry_and_index(TaskId, OwnerId, Reason) ->
-    case slg_store_api:retry_task(TaskId, OwnerId, Reason) of
+-spec retry_and_index(binary(), binary(), term(),
+    fun((binary(), binary(), term()) -> term()), map()) -> ok.
+retry_and_index(TaskId, OwnerId, Reason, Retry, Adapter) ->
+    case Retry(TaskId, OwnerId, Reason) of
         {ok, pending} ->
-            case slg_store_api:task_state(TaskId) of
-                {ok, #{deadline := Deadline}} -> ignore(slg_store_api:task_index_add(TaskId, Deadline));
+            TaskState = maps:get(task_state, Adapter),
+            IndexAdd = maps:get(index_add, Adapter),
+            case TaskState(TaskId) of
+                {ok, #{deadline := Deadline}} -> ignore(IndexAdd(TaskId, Deadline));
                 _ -> ok
             end,
             ok;
-        {ok, failed} -> ignore(slg_store_api:task_index_remove(TaskId));
+        {ok, failed} ->
+            RemoveIndex = maps:get(remove_index, Adapter),
+            ignore(RemoveIndex(TaskId));
         _ -> ok
     end.
 
 -spec ignore(term()) -> ok.
 ignore(_Value) -> ok.
+
+-spec production_adapter() -> map().
+production_adapter() -> #{claim => fun slg_store_api:claim_task/3,
+    dispatch => fun slg_scheduler_bus:dispatch_task/2,
+    retry => fun slg_store_api:retry_task/3,
+    remove_index => fun slg_store_api:task_index_remove/1,
+    task_state => fun slg_store_api:task_state/1,
+    index_add => fun slg_store_api:task_index_add/2}.
+
+-spec remaining_ms(integer()) -> non_neg_integer().
+remaining_ms(Deadline) -> max(0, Deadline - erlang:monotonic_time(millisecond)).
+
+-ifdef(TEST).
+process_candidates_for_test(Candidates, OwnerId, Summary, BudgetMs, Adapter) ->
+    process_candidates(Candidates, OwnerId, Summary,
+        erlang:monotonic_time(millisecond) + BudgetMs, Adapter).
+-endif.

@@ -2,7 +2,7 @@
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([all_applications_start/1, public_health_facades/1, gateway_operational_routes/1,
-    world_map_view/1, distributed_service_registry/1]).
+    world_map_view/1, distributed_service_registry/1, distributed_typed_task_delivery/1]).
 
 -define(APPLICATIONS, [
     slg_core,
@@ -18,7 +18,7 @@
 -spec all() -> [atom()].
 all() ->
     [all_applications_start, public_health_facades, gateway_operational_routes,
-        world_map_view, distributed_service_registry].
+        world_map_view, distributed_service_registry, distributed_typed_task_delivery].
 
 -spec init_per_suite(list()) -> list().
 init_per_suite(Config) ->
@@ -172,6 +172,64 @@ distributed_service_registry(_Config) ->
         not lists:member(PeerNode,
             slg_core_api:service_nodes(slg_distributed_test_service))
     end, 5000).
+
+%% scheduler 所在本节点必须能分别投递到 logic/world peer 的 typed handler；远端 PID
+%% 不能经过仅支持本地 PID 的 is_process_alive/1，两个类型也不能互相消费。
+distributed_typed_task_delivery(_Config) when node() =:= nonode@nohost ->
+    {skip, "run CT with a distributed node"};
+distributed_typed_task_delivery(_Config) ->
+    ok = ensure_started(slg_core),
+    {LogicPeer, LogicNode, LogicPid} = start_task_peer(logic, <<"city.building.complete.v1">>),
+    {WorldPeer, WorldNode, WorldPid} = start_task_peer(world, <<"world.fort.complete.v1">>),
+    {StandbyPeer, StandbyNode, StandbyPid} = start_task_peer(standby,
+        <<"world.fort.complete.v1">>, {retry, not_owner}),
+    try
+        pong = net_adm:ping(LogicNode),
+        pong = net_adm:ping(WorldNode),
+        pong = net_adm:ping(StandbyNode),
+        ok = eventually(fun() ->
+            lists:member(LogicPid,
+                slg_core_task_bus:members(<<"city.building.complete.v1">>)) andalso
+            lists:member(WorldPid,
+                slg_core_task_bus:members(<<"world.fort.complete.v1">>)) andalso
+            lists:member(StandbyPid,
+                slg_core_task_bus:members(<<"world.fort.complete.v1">>))
+        end, 5000),
+        {ok, LogicPid} = slg_core_task_bus:dispatch(#{task_id => <<"city-task">>,
+            task_type => <<"city.building.complete.v1">>}, 1000),
+        {ok, WorldPid} = slg_core_task_bus:dispatch(#{task_id => <<"world-task">>,
+            task_type => <<"world.fort.complete.v1">>}, 1000),
+        #{last_task := #{task_id := <<"city-task">>}} =
+            erpc:call(LogicNode, gen_server, call, [LogicPid, last_task]),
+        #{last_task := #{task_id := <<"world-task">>}} =
+            erpc:call(WorldNode, gen_server, call, [WorldPid, last_task]),
+        %% owner 接管后原 handler 明确拒绝 admission，同一 task 只能由新 owner ACK。
+        ok = erpc:call(WorldNode, gen_server, call,
+            [WorldPid, {set_response, {retry, not_owner}}]),
+        ok = erpc:call(StandbyNode, gen_server, call,
+            [StandbyPid, {set_response, accepted}]),
+        {ok, StandbyPid} = slg_core_task_bus:dispatch(#{task_id => <<"world-takeover-task">>,
+            task_type => <<"world.fort.complete.v1">>}, 1000),
+        #{last_task := #{task_id := <<"world-takeover-task">>}} =
+            erpc:call(StandbyNode, gen_server, call, [StandbyPid, last_task])
+    after
+        ok = peer:stop(LogicPeer), ok = peer:stop(WorldPeer), ok = peer:stop(StandbyPeer)
+    end.
+
+start_task_peer(Tag, TaskType) ->
+    start_task_peer(Tag, TaskType, accepted).
+
+start_task_peer(Tag, TaskType, Response) ->
+    Name = list_to_atom("slg_task_" ++ atom_to_list(Tag) ++ "_" ++
+        integer_to_list(erlang:unique_integer([positive]))),
+    Cookie = atom_to_list(erlang:get_cookie()),
+    {ok, Peer, PeerNode} = peer:start_link(#{name => Name, connection => standard_io,
+        args => ["-setcookie", Cookie]}),
+    ok = peer:call(Peer, code, add_paths, [code:get_path()]),
+    {ok, _} = peer:call(Peer, application, ensure_all_started, [slg_core]),
+    {ok, Handler} = peer:call(Peer, slg_core_test_task_handler, start_link,
+        [TaskType, Tag, Response]),
+    {Peer, PeerNode, Handler}.
 
 -spec get(inet:port_number(), string()) -> {integer(), list(), binary()}.
 get(Port, Path) ->

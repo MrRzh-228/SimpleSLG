@@ -53,7 +53,7 @@ validate(Config) when is_map(Config) ->
             [<<"world">>, <<"max_view_radius">>], ?MAX_VIEW_RADIUS),
         non_negative_integer(CompatibleConfig, [<<"world">>, <<"spawn_margin">>]),
         positive_integer(CompatibleConfig, [<<"world">>, <<"spawn_spacing">>]),
-        positive_integer(CompatibleConfig, [<<"world">>, <<"territory_radius">>]),
+        exact_integer(CompatibleConfig, [<<"world">>, <<"territory_radius">>], 1),
         terrain(CompatibleConfig),
         resource_types(CompatibleConfig),
         initial_resources(CompatibleConfig),
@@ -61,7 +61,8 @@ validate(Config) when is_map(Config) ->
         non_negative_integer(CompatibleConfig,
             [<<"registration">>, <<"initial_troop_units">>]),
         initial_buildings(CompatibleConfig),
-        building_upgrades(CompatibleConfig)
+        building_upgrades(CompatibleConfig),
+        world_buildings(CompatibleConfig)
     ]),
     case Errors of
         [] -> validate_partitioning(CompatibleConfig);
@@ -98,9 +99,13 @@ compatible_config(Config = #{<<"schema_version">> := 1, <<"world">> := World})
             <<"forest">> => #{<<"passable">> => true, <<"move_cost">> => 2},
             <<"mountain">> => #{<<"passable">> => false, <<"move_cost">> => 0},
             <<"water">> => #{<<"passable">> => false, <<"move_cost">> => 0}}},
+    Fort = #{<<"duration_seconds">> => 120,
+        <<"cost">> => #{<<"wood">> => 200, <<"stone">> => 200}},
     Config#{<<"world">> := World#{
         <<"max_view_radius">> => maps:get(<<"max_view_radius">>, World, 16),
-        <<"terrain">> => maps:get(<<"terrain">>, World, Terrain)}};
+        <<"terrain">> => maps:get(<<"terrain">>, World, Terrain)},
+        <<"world_buildings">> => maps:get(<<"world_buildings">>, Config,
+            #{<<"fort">> => Fort})};
 compatible_config(Config) -> Config.
 
 -spec exact_integer(map(), [binary()], integer()) -> [validation_error()].
@@ -229,6 +234,24 @@ valid_resource_delta(Map, AllowEmpty) when is_map(Map) ->
         lists:all(fun({Type, Value}) -> is_non_empty_binary(Type) andalso
             is_integer(Value) andalso Value >= 0 end, maps:to_list(Map));
 valid_resource_delta(_Map, _AllowEmpty) -> false.
+
+%% 世界建筑平衡数值和城市升级一样属于版本化配置；首版只接受 fort，避免 transport
+%% 或 task payload 擅自引入未发布建筑类型与时长。
+-spec world_buildings(map()) -> [validation_error()].
+world_buildings(Config) ->
+    Path = [<<"world_buildings">>],
+    case value_at(Config, Path) of
+        #{<<"fort">> := #{<<"duration_seconds">> := Duration, <<"cost">> := Cost}} = Rules
+                when map_size(Rules) =:= 1, is_integer(Duration), Duration > 0 ->
+            ResourceTypes = value_at(Config, [<<"resources">>, <<"types">>]),
+            case valid_resource_delta(Cost, false) andalso is_list(ResourceTypes)
+                    andalso lists:all(fun(Type) -> lists:member(Type, ResourceTypes) end,
+                        maps:keys(Cost)) of
+                true -> [];
+                false -> [validation_error(Path, invalid_world_buildings)]
+            end;
+        _ -> [validation_error(Path, invalid_world_buildings)]
+    end.
 
 %% 地形分布与移动规则属于版本化数值；这里只校验完整性和不变量，不在地图进程中
 %% 隐式补默认值，避免不同节点生成不同的权威投影。

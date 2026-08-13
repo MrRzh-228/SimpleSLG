@@ -52,5 +52,11 @@
       "farm": {"duration_seconds": 60, "cost": {"food": 100}, "rate_delta": {"food": 1}, "capacity_delta": {}},
       "warehouse": {"duration_seconds": 60, "cost": {"wood": 50, "stone": 50}, "rate_delta": {}, "capacity_delta": {"wood": 1000, "stone": 1000, "iron": 1000, "food": 1000}}
     }
+  },
+  "world_buildings": {
+    "fort": {
+      "duration_seconds": 120,
+      "cost": {"wood": 200, "stone": 200}
+    }
   }
 }

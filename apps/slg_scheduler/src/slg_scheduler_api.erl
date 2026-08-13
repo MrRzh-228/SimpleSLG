@@ -4,7 +4,8 @@
 
 -export([health/0, schedule_task/1, enqueue_task/2, claim_task/3, complete_task/3,
     retry_task/3, rebuild_task_index/0, run_task_once/0, run_outbox_once/0,
-    subscribe_tasks/1, unsubscribe_tasks/1, subscribe_events/1, unsubscribe_events/1,
+    subscribe_tasks/1, unsubscribe_tasks/1, subscribe_tasks/2, unsubscribe_tasks/2,
+    subscribe_events/1, unsubscribe_events/1,
     ack_outbox_event/2]).
 
 -spec health() -> map().
@@ -51,8 +52,14 @@ run_outbox_once() -> slg_scheduler_outbox_worker:run_once().
 -spec subscribe_tasks(pid()) -> ok | {error, term()}.
 subscribe_tasks(Pid) -> slg_scheduler_bus:subscribe_tasks(Pid).
 
+-spec subscribe_tasks(binary(), pid()) -> ok | {error, term()}.
+subscribe_tasks(TaskType, Pid) -> slg_scheduler_bus:subscribe_tasks(TaskType, Pid).
+
 -spec unsubscribe_tasks(pid()) -> ok | {error, term()}.
 unsubscribe_tasks(Pid) -> slg_scheduler_bus:unsubscribe_tasks(Pid).
+
+-spec unsubscribe_tasks(binary(), pid()) -> ok | {error, term()}.
+unsubscribe_tasks(TaskType, Pid) -> slg_scheduler_bus:unsubscribe_tasks(TaskType, Pid).
 
 -spec subscribe_events(pid()) -> ok | {error, term()}.
 subscribe_events(Pid) -> slg_scheduler_bus:subscribe_events(Pid).

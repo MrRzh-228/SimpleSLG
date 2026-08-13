@@ -47,9 +47,13 @@ websocket_info({slg_session_replaced, PlayerId}, State = #{player_id := PlayerId
 websocket_info({world_view_result, RequestId, Result}, State) ->
     Pending = maps:get(pending_world_views, State, #{}),
     case maps:take(RequestId, Pending) of
-        {Envelope, Rest} ->
+        {{ResponseType, Envelope}, Rest} ->
             ResultState = State#{pending_world_views => Rest},
-            world_view_response(Result, Envelope, ResultState);
+            world_response(ResponseType, Result, Envelope, ResultState);
+        {Envelope, Rest} when is_map(Envelope) ->
+            %% 兼容升级前已进入当前 connection state 的 map.view 请求。
+            ResultState = State#{pending_world_views => Rest},
+            world_response(get_map_view_response, Result, Envelope, ResultState);
         error -> {[], State}
     end;
 websocket_info(_Info, State) -> {[], State}.
@@ -158,18 +162,32 @@ handle_authenticated(Binary, State = #{player_id := PlayerId}) ->
                     slg_protocol_api:decode_payload(get_map_view_request, Payload) of
                 {ok, #{world_id := WorldId, center_x := CenterX,
                         center_y := CenterY, radius := Radius}} when WorldId > 0 ->
-                    enqueue_world_view(CommandId, Envelope,
-                        [WorldId, CenterX, CenterY, Radius], State);
+                    enqueue_world_request(CommandId, get_map_view_response, Envelope,
+                        {get_map_view, [WorldId, CenterX, CenterY, Radius]}, State);
                 false -> protocol_error(invalid_command_id, Envelope, State);
                 {error, _} -> protocol_error(invalid_map_view_payload, Envelope, State)
+            end;
+        {ok, Envelope = #{message_type := <<"world.build.start.request.v1">>,
+                command_id := CommandId, payload := Payload}} ->
+            case valid_command_id(CommandId) andalso
+                    slg_protocol_api:decode_payload(start_world_build_request, Payload) of
+                {ok, #{world_id := WorldId, x := X, y := Y,
+                        building_type := BuildingType}} when WorldId > 0 ->
+                    Command = #{command_id => CommandId,
+                        correlation_id => maps:get(correlation_id, Envelope, <<>>),
+                        world_id => WorldId, x => X, y => Y, building_type => BuildingType},
+                    enqueue_world_request(CommandId, start_world_build_response, Envelope,
+                        {start_world_build, [PlayerId, Command]}, State);
+                false -> protocol_error(invalid_command_id, Envelope, State);
+                {error, _} -> protocol_error(invalid_world_build_payload, Envelope, State)
             end;
         {ok, Envelope} -> protocol_error(unknown_message_type, Envelope, State);
         {error, _} -> {[{close, ?CLOSE_POLICY, <<"invalid protobuf envelope">>}], State}
     end.
 
--spec enqueue_world_view(binary(), map(), [term()], map()) ->
+-spec enqueue_world_request(binary(), atom(), map(), term(), map()) ->
     {cowboy_websocket:commands(), map()}.
-enqueue_world_view(RequestId, Envelope, Args, State) ->
+enqueue_world_request(RequestId, ResponseType, Envelope, Args, State) ->
     Pending = maps:get(pending_world_views, State, #{}),
     case maps:is_key(RequestId, Pending) of
         true -> protocol_error(map_view_in_flight, true, Envelope, State);
@@ -177,20 +195,24 @@ enqueue_world_view(RequestId, Envelope, Args, State) ->
             %% Cowboy callback 只做有界本地 admission；远端 erpc/failover 在受监督
             %% temporary worker 中执行，command_id 作为跨异步边界的稳定关联 ID。
             case slg_gateway_world_dispatcher:request(self(), RequestId, Args) of
-                ok -> {[], State#{pending_world_views => Pending#{RequestId => Envelope}}};
+                ok -> {[], State#{pending_world_views => Pending#{RequestId =>
+                    {ResponseType, Envelope}}}};
                 {error, busy} -> protocol_error(world_service_busy, true, Envelope, State);
                 {error, unavailable} ->
                     protocol_error(world_service_unavailable, true, Envelope, State)
             end
     end.
 
--spec world_view_response(term(), map(), map()) -> {cowboy_websocket:commands(), map()}.
-world_view_response({ok, View}, Envelope, State = #{player_id := PlayerId}) ->
+-spec world_response(atom(), term(), map(), map()) -> {cowboy_websocket:commands(), map()}.
+world_response(get_map_view_response, {ok, View}, Envelope, State = #{player_id := PlayerId}) ->
     reply(get_map_view_response, Envelope, PlayerId, map_view_payload(View), State);
-world_view_response({error, Error}, Envelope, State) when is_map(Error) ->
+world_response(start_world_build_response, {ok, Result}, Envelope,
+        State = #{player_id := PlayerId}) ->
+    reply(start_world_build_response, Envelope, PlayerId, Result, State);
+world_response(_Type, {error, Error}, Envelope, State) when is_map(Error) ->
     protocol_error(maps:get(code, Error, map_view_failed),
         maps:get(retryable, Error, false), Envelope, State);
-world_view_response(_Unexpected, Envelope, State) ->
+world_response(_Type, _Unexpected, Envelope, State) ->
     protocol_error(map_view_failed, true, Envelope, State).
 
 -spec protocol_error(atom(), map(), map()) -> {cowboy_websocket:commands(), map()}.

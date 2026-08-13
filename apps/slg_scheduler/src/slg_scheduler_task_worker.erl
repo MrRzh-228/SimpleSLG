@@ -67,18 +67,31 @@ handle_info(tick, State) ->
     Timer = erlang:send_after(slg_scheduler_config:poll_interval_ms(), self(), tick),
     {noreply, State1#{timer => Timer}};
 handle_info({slg_scheduler_io_result, Ref, Result},
-        #{io_task := #{ref := Ref, from := From, monitor := Monitor}} = State) ->
+        #{io_task := #{ref := Ref, from := From, monitor := Monitor,
+            timeout_timer := TimeoutTimer}} = State) ->
+    cancel_timer(TimeoutTimer),
     _ = erlang:demonitor(Monitor, [flush]),
     {Reply, NextPreferMysql, LastResult} = cycle_result(Result, maps:get(prefer_mysql, State)),
     reply_if_waiting(From, Reply),
     {noreply, State#{io_task => undefined, prefer_mysql => NextPreferMysql,
         last_result => LastResult}};
 handle_info({'DOWN', Monitor, process, _Pid, Reason},
-        #{io_task := #{monitor := Monitor, from := From}} = State) ->
+        #{io_task := #{monitor := Monitor, from := From,
+            timeout_timer := TimeoutTimer}} = State) ->
+    cancel_timer(TimeoutTimer),
     %% child 即使在回传前异常退出也必须释放 busy 状态，不能让人工 run_once 永久阻塞。
     logger:error(#{event => scheduler_task_io_down, reason => Reason}),
     reply_if_waiting(From, {error, scheduler_cycle_failed}),
     {noreply, State#{io_task => undefined, last_result => #{error => scheduler_cycle_failed}}};
+handle_info({task_cycle_timeout, Ref},
+        #{io_task := #{ref := Ref, pid := Pid, from := From, monitor := Monitor}} = State) ->
+    %% cycle 的外层 watchdog 兜住 MySQL/Redis driver 或远端 admission 不返回的情形。
+    %% 先释放 busy，再以 shutdown 终止 temporary child；迟到结果携带旧 Ref，会被安全忽略。
+    _ = erlang:demonitor(Monitor, [flush]),
+    exit(Pid, shutdown),
+    reply_if_waiting(From, {error, scheduler_cycle_timeout}),
+    {noreply, State#{io_task => undefined,
+        last_result => #{error => scheduler_cycle_timeout}}};
 handle_info(_Info, State) -> {noreply, State}.
 
 -spec terminate(term(), state()) -> ok.
@@ -93,10 +106,14 @@ code_change(_OldVsn, State, _Extra) -> {ok, State}.
     {ok, state()} | {error, term(), state()}.
 start_cycle(State = #{owner_id := OwnerId, prefer_mysql := PreferMysql}, From) ->
     Ref = make_ref(),
-    case slg_scheduler_io_sup:start_task(self(), Ref, {task_cycle, OwnerId, PreferMysql}) of
+    IoSup = application:get_env(slg_scheduler, task_io_sup_module, slg_scheduler_io_sup),
+    case IoSup:start_task(self(), Ref, {task_cycle, OwnerId, PreferMysql}) of
         {ok, Pid} ->
             Monitor = erlang:monitor(process, Pid),
-            {ok, State#{io_task => #{ref => Ref, from => From, monitor => Monitor}}};
+            TimeoutTimer = erlang:send_after(slg_scheduler_config:task_cycle_timeout_ms(),
+                self(), {task_cycle_timeout, Ref}),
+            {ok, State#{io_task => #{ref => Ref, pid => Pid, from => From,
+                monitor => Monitor, timeout_timer => TimeoutTimer}}};
         {error, Reason} ->
             logger:error(#{event => scheduler_task_io_start_failed, reason => Reason}),
             {error, scheduler_unavailable, State#{last_result => #{error => scheduler_unavailable}}}
