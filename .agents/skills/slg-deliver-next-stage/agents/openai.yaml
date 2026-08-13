@@ -1,4 +1,4 @@
 interface:
   display_name: "SLG 下一阶段交付"
-  short_description: "多模型完成下一阶段开发、Sol Review 修复与中文本地提交"
-  default_prompt: "使用 $slg-deliver-next-stage 按计划分级调用模型完成下一阶段，并由 gpt-5.6-sol high 执行一次初审、修复和一次复审后提交到本地分支。"
+  short_description: "动态分级完成下一阶段开发、Review 修复与中文本地提交"
+  default_prompt: "使用 $slg-deliver-next-stage 按风险动态选择模型完成下一阶段、一次初审修复和一次复审，并提交到本地分支。"

@@ -10,7 +10,7 @@ description: 设计并执行 Erlang/OTP 29 MMO-SLG 的多节点 Common Test、�
 1. 读取根 `AGENTS.md`，使用 `rg` 找到被测 supervisor、facade、owner、schema、task、clock 和现有测试。
 2. 阅读 [distributed-test-matrix.md](references/distributed-test-matrix.md) 选择最小但足够的测试层级。
 3. 涉及故障或恢复时阅读 [failure-recovery-scenarios.md](references/failure-recovery-scenarios.md)，明确故障注入点和必须保持的不变量。
-4. 在测试前记录初始节点拓扑、Partition epoch、权威数据库状态和命令/任务 ID。
+4. 在测试前记录初始节点拓扑、Partition epoch、权威数据库状态和命令/任务 ID。同时一次性预检 Docker daemon、Compose 依赖、隔离 schema 权限、具名节点和 cookie；写入阶段账本后不重复探测未变化环境。
 5. 使用 Common Test 生命周期启动和清理受控节点与依赖；注入 clock 或显式触发 deadline，禁止真实长等待。
 6. 同时验证客户端结果、MySQL 权威状态、owner/epoch、outbox/task 和重复副作用，而不是只检查返回值。
 7. 用 rebar3 运行测试，保留失败 suite/case、seed、日志目录和复现命令。
@@ -23,6 +23,9 @@ description: 设计并执行 Erlang/OTP 29 MMO-SLG 的多节点 Common Test、�
 - 修复循环只运行指定 suite/case；范围冻结、唯一复审结束且 P0/P1 修复完成后，相关 suite 才完整运行一次。相同代码、配置和依赖下已经通过的命令直接复用结果。
 - 存储 migration case 不应隐式启动完整 world bootstrap、生成全量地图或其他无关应用；用最小 application 集合和 fixture 证明目标不变量。
 - 单条聚焦门禁超出预期时间时先定位环境启动、重复 migration、数据量和真实等待，禁止不分析原因地反复运行同一命令。
+- 真实依赖 suite 启动前一次性完成服务状态、schema/GRANT、测试时区和 peer cookie 预检；suite 内不得再为每个 case 创建数据库、启动容器或修补节点连接。
+- 为每条聚焦命令设置上限；60 秒无输出先报告，达到预算即终止并读取最小日志。只有测试代码、生产代码、配置或外部状态变化后才重跑失败 case。
+- 修复最终 SQL、migration 或共享测试夹具后，稳定态必须在最终输入上完整运行相关 suite 一次；此前旧输入通过项只用于定位，不能拼成最终通过声明。
 
 ## 验证原则
 
@@ -30,6 +33,7 @@ description: 设计并执行 Erlang/OTP 29 MMO-SLG 的多节点 Common Test、�
 - 故障注入必须可逆并局限于测试环境。不要操作共享或生产 MySQL/Redis。
 - 每个测试生成唯一 world/account/partition/key namespace，并在 suite teardown 清理。
 - 不用 `timer:sleep/1` 猜测最终一致性。使用可观察条件和有上限的轮询 helper。
+- 锁等待和接管测试必须有确定性屏障，证明请求已经到达目标 DML/状态后再推进 clock、过期 lease 或释放锁；禁止用固定 sleep 猜测执行位置。
 - 不因 Redis/节点中断接受权威数据丢失；允许的降级必须在断言中明确。
 
 ## 输出要求
