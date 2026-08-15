@@ -5,3 +5,5 @@
 /erl_crash.dump
 /.dialyzer_plt/
 *.beam
+/tools/web-test-client/node_modules/
+/tools/web-test-client/dist/

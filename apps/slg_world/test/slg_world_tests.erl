@@ -82,6 +82,26 @@ march_ids_are_stable_and_domain_separated_test() ->
     ?assertNotEqual(slg_world_march:request_hash(Request),
         slg_world_march:request_hash(Request#{target_y := 5})).
 
+troop_start_validation_distinguishes_stale_origin_test() ->
+    Actual = {1, 0, 4},
+    ?assertEqual(ok, slg_world_march:validate_troop_start(
+        <<"idle">>, false, Actual, Actual)),
+    ?assertEqual({error, troop_origin_mismatch},
+        slg_world_march:validate_troop_start(
+            <<"idle">>, false, Actual, {1, 2, 2})),
+    ?assertEqual({error, troop_busy}, slg_world_march:validate_troop_start(
+        <<"idle">>, true, Actual, Actual)),
+    ?assertEqual({error, troop_not_idle}, slg_world_march:validate_troop_start(
+        <<"marching">>, true, Actual, Actual)).
+
+lease_background_capacity_reserves_foreground_mysql_test() ->
+    ?assertEqual(3, slg_world_config:lease_max_in_flight(4, 4)),
+    ?assertEqual(3, slg_world_config:lease_max_in_flight(16, 4)),
+    ?assertEqual(1, slg_world_config:lease_max_in_flight(1, 4)),
+    %% 单连接环境无法物理保留连接，但仍保持至少一个 worker 以便获得 lease。
+    ?assertEqual(1, slg_world_config:lease_max_in_flight(16, 1)),
+    ?assertEqual(16, slg_world_config:lease_max_in_flight(16, 64)).
+
 spawn_territory_is_passable_plain_test() ->
     Tiles = slg_world_map:generate_partition({1, 0, 0}, world()),
     Protected = [Tile || Tile = #{x := X, y := Y} <- Tiles,

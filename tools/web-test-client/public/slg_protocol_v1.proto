@@ -1,0 +1,251 @@
+syntax = "proto3";
+
+package slg.protocol.v1;
+
+message Envelope {
+  // 已发布字段号属于线协议兼容契约，禁止复用或改变既有语义。
+  uint32 schema_version = 1;
+  string message_type = 2;
+  string correlation_id = 3;
+  string command_id = 4;
+  uint64 actor_id = 5;
+  bytes payload = 6;
+  uint64 sent_at_ms = 7;
+}
+
+message WsAuthRequest {
+  string access_token = 1;
+}
+
+message WsAuthResponse {
+  bool authenticated = 1;
+  uint64 account_id = 2;
+  string error_code = 3;
+  bool retryable = 4;
+  uint64 player_id = 5;
+}
+
+message PingRequest {
+  uint64 client_time_ms = 1;
+}
+
+message PongResponse {
+  uint64 client_time_ms = 1;
+  uint64 server_time_ms = 2;
+}
+
+message ErrorResponse {
+  string error_code = 1;
+  bool retryable = 2;
+}
+
+message GetPlayerSnapshotRequest {
+}
+
+message ResourceSnapshot {
+  string resource_type = 1;
+  uint64 amount = 2;
+  uint64 capacity = 3;
+  uint64 rate_per_second = 4;
+  uint64 version = 5;
+}
+
+message BuildingSnapshot {
+  uint64 building_id = 1;
+  uint32 slot_no = 2;
+  string building_type = 3;
+  uint32 level = 4;
+  string state = 5;
+  uint64 version = 6;
+  uint64 finish_at = 7;
+  string task_id = 8;
+}
+
+message UpgradeCityBuildingRequest {
+  uint64 building_id = 1;
+}
+
+message UpgradeCityBuildingResponse {
+  BuildingSnapshot building = 1;
+  repeated ResourceSnapshot resources = 2;
+}
+
+message GetMapViewRequest {
+  uint64 world_id = 1;
+  uint32 center_x = 2;
+  uint32 center_y = 3;
+  uint32 radius = 4;
+}
+
+message TileSnapshot {
+  uint32 x = 1;
+  uint32 y = 2;
+  string terrain_type = 3;
+  bool passable = 4;
+  uint32 move_cost = 5;
+  uint64 version = 6;
+}
+
+message GetMapViewResponse {
+  uint64 world_id = 1;
+  uint32 center_x = 2;
+  uint32 center_y = 3;
+  uint32 min_x = 4;
+  uint32 min_y = 5;
+  uint32 max_x = 6;
+  uint32 max_y = 7;
+  repeated TileSnapshot tiles = 8;
+}
+
+message StartWorldBuildRequest {
+  uint64 world_id = 1;
+  uint32 x = 2;
+  uint32 y = 3;
+  string building_type = 4;
+}
+
+message WorldBuildingSnapshot {
+  uint64 building_id = 1;
+  uint64 world_id = 2;
+  uint64 player_id = 3;
+  uint32 x = 4;
+  uint32 y = 5;
+  string building_type = 6;
+  string state = 7;
+  string task_id = 8;
+  uint64 started_at = 9;
+  uint64 finish_at = 10;
+  uint64 version = 11;
+}
+
+message StartWorldBuildResponse {
+  WorldBuildingSnapshot building = 1;
+  repeated ResourceSnapshot resources = 2;
+}
+
+message GetWorldBuildingStatusRequest {
+  uint64 building_id = 1;
+}
+
+message GetWorldBuildingStatusResponse {
+  WorldBuildingSnapshot building = 1;
+}
+
+message StartMarchRequest {
+  uint64 troop_id = 1;
+  uint64 world_id = 2;
+  uint32 start_x = 3;
+  uint32 start_y = 4;
+  uint32 target_x = 5;
+  uint32 target_y = 6;
+}
+
+message PathPoint {
+  uint32 x = 1;
+  uint32 y = 2;
+}
+
+message MarchSnapshot {
+  uint64 march_id = 1;
+  uint64 troop_id = 2;
+  uint64 world_id = 3;
+  string state = 4;
+  repeated PathPoint path = 5;
+  uint64 path_cost = 6;
+  uint64 started_at = 7;
+  uint64 arrive_at = 8;
+  string arrival_task_id = 9;
+  uint64 version = 10;
+}
+
+message StartMarchResponse {
+  MarchSnapshot march = 1;
+}
+
+message GetMarchStatusRequest {
+  uint64 march_id = 1;
+}
+
+message GetMarchStatusResponse {
+  MarchSnapshot march = 1;
+}
+
+message GetTaskStatusRequest {
+  string task_id = 1;
+}
+
+message TaskSnapshot {
+  string task_id = 1;
+  string task_type = 2;
+  string aggregate_type = 3;
+  uint64 aggregate_id = 4;
+  string status = 5;
+  uint64 deadline = 6;
+  uint32 attempts = 7;
+  uint32 max_attempts = 8;
+  uint64 completed_at = 9;
+}
+
+message GetTaskStatusResponse {
+  TaskSnapshot task = 1;
+}
+
+// durable outbox 先形成权威事件；第 13 周 relay 再把它投递到在线连接。
+message MarchChanged {
+  uint64 march_id = 1;
+  uint64 troop_id = 2;
+  uint64 world_id = 3;
+  string state = 4;
+  uint32 x = 5;
+  uint32 y = 6;
+  string task_id = 7;
+}
+
+// 首版可靠事件先写 transactional outbox；live WebSocket relay 尚未形成 durable ACK 链路。
+message TileChanged {
+  uint64 world_id = 1;
+  uint32 x = 2;
+  uint32 y = 3;
+  uint64 building_id = 4;
+  string building_state = 5;
+  string task_id = 6;
+}
+
+message TaskChanged {
+  string task_id = 1;
+  string task_type = 2;
+  string status = 3;
+  uint64 aggregate_id = 4;
+}
+
+message TroopSnapshot {
+  uint64 troop_id = 1;
+  uint32 troop_no = 2;
+  string state = 3;
+  uint64 unit_count = 4;
+  uint64 version = 5;
+  // 权威位置用于下一次行军的起点一致性校验，不能继续沿用主城坐标。
+  uint64 world_id = 6;
+  uint32 x = 7;
+  uint32 y = 8;
+}
+
+message PlayerSnapshotResponse {
+  uint64 player_id = 1;
+  uint64 account_id = 2;
+  uint64 world_id = 3;
+  string player_name = 4;
+  uint64 player_version = 5;
+  uint64 city_id = 6;
+  string city_name = 7;
+  uint32 city_x = 8;
+  uint32 city_y = 9;
+  uint64 city_version = 10;
+  repeated ResourceSnapshot resources = 11;
+  repeated BuildingSnapshot buildings = 12;
+  repeated TroopSnapshot troops = 13;
+}
+
+message SessionReplaced {
+  uint64 player_id = 1;
+}

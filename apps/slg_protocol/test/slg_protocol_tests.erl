@@ -38,10 +38,12 @@ player_snapshot_round_trip_test() ->
             building_type => <<"wood_field">>, level => 1, state => <<"idle">>,
             version => 1}],
         troops => [#{troop_id => 13, troop_no => 1, state => <<"idle">>,
-            unit_count => 100, version => 1}]},
+            unit_count => 100, version => 1, world_id => 1, x => 0, y => 4}]},
     {ok, Binary} = slg_protocol_api:encode_payload(player_snapshot_response, Snapshot),
     {ok, Decoded} = slg_protocol_api:decode_payload(player_snapshot_response, Binary),
     ?assertEqual(7, maps:get(player_id, Decoded)),
+    [Troop] = maps:get(troops, Decoded),
+    ?assertMatch(#{world_id := 1, x := 0, y := 4}, Troop),
     ?assertEqual(4, length(maps:get(resources, Decoded, [])) +
         length(maps:get(buildings, Decoded, [])) +
         length(maps:get(troops, Decoded, [])) + 1).
@@ -121,6 +123,44 @@ march_round_trip_test() ->
             x => 32, y => 2, task_id => <<"confirm-1">>}),
     ?assertMatch({ok, #{state := <<"completed">>}},
         slg_protocol_api:decode_payload(march_changed, EventBinary)).
+
+world_status_queries_round_trip_test() ->
+    Building = #{building_id => 7, world_id => 1, player_id => 9, x => 3, y => 2,
+        building_type => <<"fort">>, state => <<"completed">>,
+        task_id => <<"task-world-0001">>, started_at => 100, finish_at => 220, version => 2},
+    {ok, BuildingRequest} = slg_protocol_api:encode_payload(
+        get_world_building_status_request, #{building_id => 7}),
+    ?assertEqual({ok, #{building_id => 7}}, slg_protocol_api:decode_payload(
+        get_world_building_status_request, BuildingRequest)),
+    {ok, BuildingResponse} = slg_protocol_api:encode_payload(
+        get_world_building_status_response, #{building => Building}),
+    ?assertMatch({ok, #{building := #{state := <<"completed">>}}},
+        slg_protocol_api:decode_payload(get_world_building_status_response, BuildingResponse)),
+
+    March = #{march_id => 9, troop_id => 7, world_id => 1, state => <<"completed">>,
+        path => [#{x => 31, y => 2}, #{x => 32, y => 2}], path_cost => 1,
+        started_at => 100, arrive_at => 101, arrival_task_id => <<"arrival-1">>, version => 3},
+    {ok, MarchRequest} = slg_protocol_api:encode_payload(
+        get_march_status_request, #{march_id => 9}),
+    ?assertEqual({ok, #{march_id => 9}},
+        slg_protocol_api:decode_payload(get_march_status_request, MarchRequest)),
+    {ok, MarchResponse} = slg_protocol_api:encode_payload(
+        get_march_status_response, #{march => March}),
+    ?assertMatch({ok, #{march := #{version := 3}}},
+        slg_protocol_api:decode_payload(get_march_status_response, MarchResponse)),
+
+    Task = #{task_id => <<"task-world-0001">>, task_type => <<"world.fort.complete.v1">>,
+        aggregate_type => <<"world_building">>, aggregate_id => 7,
+        status => <<"succeeded">>, deadline => 220, attempts => 1,
+        max_attempts => 10, completed_at => 221},
+    {ok, TaskRequest} = slg_protocol_api:encode_payload(
+        get_task_status_request, #{task_id => <<"task-world-0001">>}),
+    ?assertEqual({ok, #{task_id => <<"task-world-0001">>}},
+        slg_protocol_api:decode_payload(get_task_status_request, TaskRequest)),
+    {ok, TaskResponse} = slg_protocol_api:encode_payload(
+        get_task_status_response, #{task => Task}),
+    ?assertMatch({ok, #{task := #{status := <<"succeeded">>}}},
+        slg_protocol_api:decode_payload(get_task_status_response, TaskResponse)).
 
 max_configured_map_view_fits_envelope_test() ->
     WorstTile = #{x => 16#FFFFFFFF, y => 16#FFFFFFFF,

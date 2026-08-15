@@ -3,7 +3,7 @@
 %% @doc 行军的稳定标识、请求摘要和公开结果转换。随机 ID 会让 commit 结果未知后的重试
 %% 产生第二条任务，因此 march/task/event ID 全部由原 command_id 分域派生。
 -export([plan/3, plan/4, march_id/1, arrival_task_id/1, source_confirm_task_id/1,
-    event_id/2, request_hash/1]).
+    event_id/2, request_hash/1, validate_troop_start/4]).
 
 -spec plan({non_neg_integer(), non_neg_integer()}, {non_neg_integer(), non_neg_integer()},
     #{term() => pos_integer()}) -> {ok, map()} | {error, atom()}.
@@ -43,6 +43,21 @@ request_hash(#{troop_id := TroopId, world_id := WorldId,
     crypto:hash(sha256, <<"world.march.start:", TroopId:64/unsigned-big,
         WorldId:64/unsigned-big, SX:32/unsigned-big, SY:32/unsigned-big,
         TX:32/unsigned-big, TY:32/unsigned-big>>).
+
+%% @doc 客户端起点只承担乐观一致性校验。部队正在行军、残留 active march 与
+%% 空闲部队位置过期是三种不同冲突；只有前两种可等待同一部队状态收敛后重试。
+-spec validate_troop_start(binary(), boolean(),
+    {pos_integer(), non_neg_integer(), non_neg_integer()},
+    {pos_integer(), non_neg_integer(), non_neg_integer()}) ->
+    ok | {error, troop_busy | troop_not_idle | troop_origin_mismatch}.
+validate_troop_start(<<"idle">>, true, _Actual, _Requested) ->
+    {error, troop_busy};
+validate_troop_start(<<"idle">>, false, Position, Position) ->
+    ok;
+validate_troop_start(<<"idle">>, false, _Actual, _Requested) ->
+    {error, troop_origin_mismatch};
+validate_troop_start(_State, _HasActiveMarch, _Actual, _Requested) ->
+    {error, troop_not_idle}.
 
 -spec stable_integer(binary()) -> pos_integer().
 stable_integer(Value) ->

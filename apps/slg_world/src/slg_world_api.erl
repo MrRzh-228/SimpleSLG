@@ -4,6 +4,7 @@
 %% 或内部消息形状；lease 新接口同样只接受稳定 Partition ID、owner incarnation 与 epoch。
 
 -export([health/0, get_map_view/4, start_world_build/2, start_march/2,
+    get_world_building_status/2, get_march_status/2, get_task_status/2,
     partition_ownership/1, validate_partition_write/3,
     partition_route/1]).
 
@@ -64,6 +65,24 @@ start_march(PlayerId, Command = #{command_id := CommandId,
         {_, {error, Code}} -> failure(validation, Code, false)
     end;
 start_march(_PlayerId, _Command) -> failure(validation, invalid_march_command, false).
+
+%% @doc 认证玩家按稳定 ID 查询自己的世界建筑；只读路径直接读取 MySQL，
+%% 不要求当前 Partition owner 在线，也不会把其他玩家对象是否存在泄露给调用方。
+-spec get_world_building_status(pos_integer(), pos_integer()) ->
+    {ok, map()} | {error, map()}.
+get_world_building_status(PlayerId, BuildingId) ->
+    slg_world_status_repository:world_building(PlayerId, BuildingId).
+
+%% @doc 行军完成后记录仍保留在 MySQL，网页客户端可轮询同一 march_id 观察状态收敛。
+-spec get_march_status(pos_integer(), pos_integer()) -> {ok, map()} | {error, map()}.
+get_march_status(PlayerId, MarchId) ->
+    slg_world_status_repository:march(PlayerId, MarchId).
+
+%% @doc 仅查询属于认证玩家 world_building/march 聚合的任务；不暴露 claim owner、
+%% 内部 last_error 或 payload，避免把 scheduler 与数据库实现细节泄露给客户端。
+-spec get_task_status(pos_integer(), binary()) -> {ok, map()} | {error, map()}.
+get_task_status(PlayerId, TaskId) ->
+    slg_world_status_repository:task(PlayerId, TaskId).
 
 %% @doc 返回节点内可重建投影，不把 PID 暴露给调用方；MySQL/Redis 路由另走稳定 facade。
 -spec partition_ownership(slg_world_map:partition_id()) ->

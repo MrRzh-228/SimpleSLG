@@ -173,6 +173,14 @@
         resources               => ['ResourceSnapshot'()] % = 2, repeated
        }.
 
+-type 'GetWorldBuildingStatusRequest'() ::
+      #{building_id             => non_neg_integer() % = 1, optional, 64 bits
+       }.
+
+-type 'GetWorldBuildingStatusResponse'() ::
+      #{building                => 'WorldBuildingSnapshot'() % = 1, optional
+       }.
+
 -type 'StartMarchRequest'() ::
       #{troop_id                => non_neg_integer(), % = 1, optional, 64 bits
         world_id                => non_neg_integer(), % = 2, optional, 64 bits
@@ -202,6 +210,34 @@
 
 -type 'StartMarchResponse'() ::
       #{march                   => 'MarchSnapshot'() % = 1, optional
+       }.
+
+-type 'GetMarchStatusRequest'() ::
+      #{march_id                => non_neg_integer() % = 1, optional, 64 bits
+       }.
+
+-type 'GetMarchStatusResponse'() ::
+      #{march                   => 'MarchSnapshot'() % = 1, optional
+       }.
+
+-type 'GetTaskStatusRequest'() ::
+      #{task_id                 => unicode:chardata() % = 1, optional
+       }.
+
+-type 'TaskSnapshot'() ::
+      #{task_id                 => unicode:chardata(), % = 1, optional
+        task_type               => unicode:chardata(), % = 2, optional
+        aggregate_type          => unicode:chardata(), % = 3, optional
+        aggregate_id            => non_neg_integer(), % = 4, optional, 64 bits
+        status                  => unicode:chardata(), % = 5, optional
+        deadline                => non_neg_integer(), % = 6, optional, 64 bits
+        attempts                => non_neg_integer(), % = 7, optional, 32 bits
+        max_attempts            => non_neg_integer(), % = 8, optional, 32 bits
+        completed_at            => non_neg_integer() % = 9, optional, 64 bits
+       }.
+
+-type 'GetTaskStatusResponse'() ::
+      #{task                    => 'TaskSnapshot'() % = 1, optional
        }.
 
 -type 'MarchChanged'() ::
@@ -235,7 +271,10 @@
         troop_no                => non_neg_integer(), % = 2, optional, 32 bits
         state                   => unicode:chardata(), % = 3, optional
         unit_count              => non_neg_integer(), % = 4, optional, 64 bits
-        version                 => non_neg_integer() % = 5, optional, 64 bits
+        version                 => non_neg_integer(), % = 5, optional, 64 bits
+        world_id                => non_neg_integer(), % = 6, optional, 64 bits
+        x                       => non_neg_integer(), % = 7, optional, 32 bits
+        y                       => non_neg_integer() % = 8, optional, 32 bits
        }.
 
 -type 'PlayerSnapshotResponse'() ::
@@ -258,9 +297,9 @@
       #{player_id               => non_neg_integer() % = 1, optional, 64 bits
        }.
 
--export_type(['Envelope'/0, 'WsAuthRequest'/0, 'WsAuthResponse'/0, 'PingRequest'/0, 'PongResponse'/0, 'ErrorResponse'/0, 'GetPlayerSnapshotRequest'/0, 'ResourceSnapshot'/0, 'BuildingSnapshot'/0, 'UpgradeCityBuildingRequest'/0, 'UpgradeCityBuildingResponse'/0, 'GetMapViewRequest'/0, 'TileSnapshot'/0, 'GetMapViewResponse'/0, 'StartWorldBuildRequest'/0, 'WorldBuildingSnapshot'/0, 'StartWorldBuildResponse'/0, 'StartMarchRequest'/0, 'PathPoint'/0, 'MarchSnapshot'/0, 'StartMarchResponse'/0, 'MarchChanged'/0, 'TileChanged'/0, 'TaskChanged'/0, 'TroopSnapshot'/0, 'PlayerSnapshotResponse'/0, 'SessionReplaced'/0]).
--type '$msg_name'() :: 'Envelope' | 'WsAuthRequest' | 'WsAuthResponse' | 'PingRequest' | 'PongResponse' | 'ErrorResponse' | 'GetPlayerSnapshotRequest' | 'ResourceSnapshot' | 'BuildingSnapshot' | 'UpgradeCityBuildingRequest' | 'UpgradeCityBuildingResponse' | 'GetMapViewRequest' | 'TileSnapshot' | 'GetMapViewResponse' | 'StartWorldBuildRequest' | 'WorldBuildingSnapshot' | 'StartWorldBuildResponse' | 'StartMarchRequest' | 'PathPoint' | 'MarchSnapshot' | 'StartMarchResponse' | 'MarchChanged' | 'TileChanged' | 'TaskChanged' | 'TroopSnapshot' | 'PlayerSnapshotResponse' | 'SessionReplaced'.
--type '$msg'() :: 'Envelope'() | 'WsAuthRequest'() | 'WsAuthResponse'() | 'PingRequest'() | 'PongResponse'() | 'ErrorResponse'() | 'GetPlayerSnapshotRequest'() | 'ResourceSnapshot'() | 'BuildingSnapshot'() | 'UpgradeCityBuildingRequest'() | 'UpgradeCityBuildingResponse'() | 'GetMapViewRequest'() | 'TileSnapshot'() | 'GetMapViewResponse'() | 'StartWorldBuildRequest'() | 'WorldBuildingSnapshot'() | 'StartWorldBuildResponse'() | 'StartMarchRequest'() | 'PathPoint'() | 'MarchSnapshot'() | 'StartMarchResponse'() | 'MarchChanged'() | 'TileChanged'() | 'TaskChanged'() | 'TroopSnapshot'() | 'PlayerSnapshotResponse'() | 'SessionReplaced'().
+-export_type(['Envelope'/0, 'WsAuthRequest'/0, 'WsAuthResponse'/0, 'PingRequest'/0, 'PongResponse'/0, 'ErrorResponse'/0, 'GetPlayerSnapshotRequest'/0, 'ResourceSnapshot'/0, 'BuildingSnapshot'/0, 'UpgradeCityBuildingRequest'/0, 'UpgradeCityBuildingResponse'/0, 'GetMapViewRequest'/0, 'TileSnapshot'/0, 'GetMapViewResponse'/0, 'StartWorldBuildRequest'/0, 'WorldBuildingSnapshot'/0, 'StartWorldBuildResponse'/0, 'GetWorldBuildingStatusRequest'/0, 'GetWorldBuildingStatusResponse'/0, 'StartMarchRequest'/0, 'PathPoint'/0, 'MarchSnapshot'/0, 'StartMarchResponse'/0, 'GetMarchStatusRequest'/0, 'GetMarchStatusResponse'/0, 'GetTaskStatusRequest'/0, 'TaskSnapshot'/0, 'GetTaskStatusResponse'/0, 'MarchChanged'/0, 'TileChanged'/0, 'TaskChanged'/0, 'TroopSnapshot'/0, 'PlayerSnapshotResponse'/0, 'SessionReplaced'/0]).
+-type '$msg_name'() :: 'Envelope' | 'WsAuthRequest' | 'WsAuthResponse' | 'PingRequest' | 'PongResponse' | 'ErrorResponse' | 'GetPlayerSnapshotRequest' | 'ResourceSnapshot' | 'BuildingSnapshot' | 'UpgradeCityBuildingRequest' | 'UpgradeCityBuildingResponse' | 'GetMapViewRequest' | 'TileSnapshot' | 'GetMapViewResponse' | 'StartWorldBuildRequest' | 'WorldBuildingSnapshot' | 'StartWorldBuildResponse' | 'GetWorldBuildingStatusRequest' | 'GetWorldBuildingStatusResponse' | 'StartMarchRequest' | 'PathPoint' | 'MarchSnapshot' | 'StartMarchResponse' | 'GetMarchStatusRequest' | 'GetMarchStatusResponse' | 'GetTaskStatusRequest' | 'TaskSnapshot' | 'GetTaskStatusResponse' | 'MarchChanged' | 'TileChanged' | 'TaskChanged' | 'TroopSnapshot' | 'PlayerSnapshotResponse' | 'SessionReplaced'.
+-type '$msg'() :: 'Envelope'() | 'WsAuthRequest'() | 'WsAuthResponse'() | 'PingRequest'() | 'PongResponse'() | 'ErrorResponse'() | 'GetPlayerSnapshotRequest'() | 'ResourceSnapshot'() | 'BuildingSnapshot'() | 'UpgradeCityBuildingRequest'() | 'UpgradeCityBuildingResponse'() | 'GetMapViewRequest'() | 'TileSnapshot'() | 'GetMapViewResponse'() | 'StartWorldBuildRequest'() | 'WorldBuildingSnapshot'() | 'StartWorldBuildResponse'() | 'GetWorldBuildingStatusRequest'() | 'GetWorldBuildingStatusResponse'() | 'StartMarchRequest'() | 'PathPoint'() | 'MarchSnapshot'() | 'StartMarchResponse'() | 'GetMarchStatusRequest'() | 'GetMarchStatusResponse'() | 'GetTaskStatusRequest'() | 'TaskSnapshot'() | 'GetTaskStatusResponse'() | 'MarchChanged'() | 'TileChanged'() | 'TaskChanged'() | 'TroopSnapshot'() | 'PlayerSnapshotResponse'() | 'SessionReplaced'().
 -export_type(['$msg_name'/0, '$msg'/0]).
 
 -if(?OTP_RELEASE >= 24).
@@ -294,10 +333,17 @@ encode_msg(Msg, MsgName, Opts) ->
         'StartWorldBuildRequest' -> encode_msg_StartWorldBuildRequest(id(Msg, TrUserData), TrUserData);
         'WorldBuildingSnapshot' -> encode_msg_WorldBuildingSnapshot(id(Msg, TrUserData), TrUserData);
         'StartWorldBuildResponse' -> encode_msg_StartWorldBuildResponse(id(Msg, TrUserData), TrUserData);
+        'GetWorldBuildingStatusRequest' -> encode_msg_GetWorldBuildingStatusRequest(id(Msg, TrUserData), TrUserData);
+        'GetWorldBuildingStatusResponse' -> encode_msg_GetWorldBuildingStatusResponse(id(Msg, TrUserData), TrUserData);
         'StartMarchRequest' -> encode_msg_StartMarchRequest(id(Msg, TrUserData), TrUserData);
         'PathPoint' -> encode_msg_PathPoint(id(Msg, TrUserData), TrUserData);
         'MarchSnapshot' -> encode_msg_MarchSnapshot(id(Msg, TrUserData), TrUserData);
         'StartMarchResponse' -> encode_msg_StartMarchResponse(id(Msg, TrUserData), TrUserData);
+        'GetMarchStatusRequest' -> encode_msg_GetMarchStatusRequest(id(Msg, TrUserData), TrUserData);
+        'GetMarchStatusResponse' -> encode_msg_GetMarchStatusResponse(id(Msg, TrUserData), TrUserData);
+        'GetTaskStatusRequest' -> encode_msg_GetTaskStatusRequest(id(Msg, TrUserData), TrUserData);
+        'TaskSnapshot' -> encode_msg_TaskSnapshot(id(Msg, TrUserData), TrUserData);
+        'GetTaskStatusResponse' -> encode_msg_GetTaskStatusResponse(id(Msg, TrUserData), TrUserData);
         'MarchChanged' -> encode_msg_MarchChanged(id(Msg, TrUserData), TrUserData);
         'TileChanged' -> encode_msg_TileChanged(id(Msg, TrUserData), TrUserData);
         'TaskChanged' -> encode_msg_TaskChanged(id(Msg, TrUserData), TrUserData);
@@ -1089,6 +1135,36 @@ encode_msg_StartWorldBuildResponse(#{} = M, Bin, TrUserData) ->
         _ -> B1
     end.
 
+encode_msg_GetWorldBuildingStatusRequest(Msg, TrUserData) -> encode_msg_GetWorldBuildingStatusRequest(Msg, <<>>, TrUserData).
+
+
+encode_msg_GetWorldBuildingStatusRequest(#{} = M, Bin, TrUserData) ->
+    case M of
+        #{building_id := F1} ->
+            begin
+                TrF1 = id(F1, TrUserData),
+                if TrF1 =:= 0 -> Bin;
+                   true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                end
+            end;
+        _ -> Bin
+    end.
+
+encode_msg_GetWorldBuildingStatusResponse(Msg, TrUserData) -> encode_msg_GetWorldBuildingStatusResponse(Msg, <<>>, TrUserData).
+
+
+encode_msg_GetWorldBuildingStatusResponse(#{} = M, Bin, TrUserData) ->
+    case M of
+        #{building := F1} ->
+            begin
+                TrF1 = id(F1, TrUserData),
+                if TrF1 =:= undefined -> Bin;
+                   true -> e_mfield_GetWorldBuildingStatusResponse_building(TrF1, <<Bin/binary, 10>>, TrUserData)
+                end
+            end;
+        _ -> Bin
+    end.
+
 encode_msg_StartMarchRequest(Msg, TrUserData) -> encode_msg_StartMarchRequest(Msg, <<>>, TrUserData).
 
 
@@ -1294,6 +1370,166 @@ encode_msg_StartMarchResponse(#{} = M, Bin, TrUserData) ->
                 TrF1 = id(F1, TrUserData),
                 if TrF1 =:= undefined -> Bin;
                    true -> e_mfield_StartMarchResponse_march(TrF1, <<Bin/binary, 10>>, TrUserData)
+                end
+            end;
+        _ -> Bin
+    end.
+
+encode_msg_GetMarchStatusRequest(Msg, TrUserData) -> encode_msg_GetMarchStatusRequest(Msg, <<>>, TrUserData).
+
+
+encode_msg_GetMarchStatusRequest(#{} = M, Bin, TrUserData) ->
+    case M of
+        #{march_id := F1} ->
+            begin
+                TrF1 = id(F1, TrUserData),
+                if TrF1 =:= 0 -> Bin;
+                   true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                end
+            end;
+        _ -> Bin
+    end.
+
+encode_msg_GetMarchStatusResponse(Msg, TrUserData) -> encode_msg_GetMarchStatusResponse(Msg, <<>>, TrUserData).
+
+
+encode_msg_GetMarchStatusResponse(#{} = M, Bin, TrUserData) ->
+    case M of
+        #{march := F1} ->
+            begin
+                TrF1 = id(F1, TrUserData),
+                if TrF1 =:= undefined -> Bin;
+                   true -> e_mfield_GetMarchStatusResponse_march(TrF1, <<Bin/binary, 10>>, TrUserData)
+                end
+            end;
+        _ -> Bin
+    end.
+
+encode_msg_GetTaskStatusRequest(Msg, TrUserData) -> encode_msg_GetTaskStatusRequest(Msg, <<>>, TrUserData).
+
+
+encode_msg_GetTaskStatusRequest(#{} = M, Bin, TrUserData) ->
+    case M of
+        #{task_id := F1} ->
+            begin
+                TrF1 = id(F1, TrUserData),
+                case is_empty_string(TrF1) of
+                    true -> Bin;
+                    false -> e_type_string(TrF1, <<Bin/binary, 10>>, TrUserData)
+                end
+            end;
+        _ -> Bin
+    end.
+
+encode_msg_TaskSnapshot(Msg, TrUserData) -> encode_msg_TaskSnapshot(Msg, <<>>, TrUserData).
+
+
+encode_msg_TaskSnapshot(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{task_id := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     case is_empty_string(TrF1) of
+                         true -> Bin;
+                         false -> e_type_string(TrF1, <<Bin/binary, 10>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    B2 = case M of
+             #{task_type := F2} ->
+                 begin
+                     TrF2 = id(F2, TrUserData),
+                     case is_empty_string(TrF2) of
+                         true -> B1;
+                         false -> e_type_string(TrF2, <<B1/binary, 18>>, TrUserData)
+                     end
+                 end;
+             _ -> B1
+         end,
+    B3 = case M of
+             #{aggregate_type := F3} ->
+                 begin
+                     TrF3 = id(F3, TrUserData),
+                     case is_empty_string(TrF3) of
+                         true -> B2;
+                         false -> e_type_string(TrF3, <<B2/binary, 26>>, TrUserData)
+                     end
+                 end;
+             _ -> B2
+         end,
+    B4 = case M of
+             #{aggregate_id := F4} ->
+                 begin
+                     TrF4 = id(F4, TrUserData),
+                     if TrF4 =:= 0 -> B3;
+                        true -> e_varint(TrF4, <<B3/binary, 32>>, TrUserData)
+                     end
+                 end;
+             _ -> B3
+         end,
+    B5 = case M of
+             #{status := F5} ->
+                 begin
+                     TrF5 = id(F5, TrUserData),
+                     case is_empty_string(TrF5) of
+                         true -> B4;
+                         false -> e_type_string(TrF5, <<B4/binary, 42>>, TrUserData)
+                     end
+                 end;
+             _ -> B4
+         end,
+    B6 = case M of
+             #{deadline := F6} ->
+                 begin
+                     TrF6 = id(F6, TrUserData),
+                     if TrF6 =:= 0 -> B5;
+                        true -> e_varint(TrF6, <<B5/binary, 48>>, TrUserData)
+                     end
+                 end;
+             _ -> B5
+         end,
+    B7 = case M of
+             #{attempts := F7} ->
+                 begin
+                     TrF7 = id(F7, TrUserData),
+                     if TrF7 =:= 0 -> B6;
+                        true -> e_varint(TrF7, <<B6/binary, 56>>, TrUserData)
+                     end
+                 end;
+             _ -> B6
+         end,
+    B8 = case M of
+             #{max_attempts := F8} ->
+                 begin
+                     TrF8 = id(F8, TrUserData),
+                     if TrF8 =:= 0 -> B7;
+                        true -> e_varint(TrF8, <<B7/binary, 64>>, TrUserData)
+                     end
+                 end;
+             _ -> B7
+         end,
+    case M of
+        #{completed_at := F9} ->
+            begin
+                TrF9 = id(F9, TrUserData),
+                if TrF9 =:= 0 -> B8;
+                   true -> e_varint(TrF9, <<B8/binary, 72>>, TrUserData)
+                end
+            end;
+        _ -> B8
+    end.
+
+encode_msg_GetTaskStatusResponse(Msg, TrUserData) -> encode_msg_GetTaskStatusResponse(Msg, <<>>, TrUserData).
+
+
+encode_msg_GetTaskStatusResponse(#{} = M, Bin, TrUserData) ->
+    case M of
+        #{task := F1} ->
+            begin
+                TrF1 = id(F1, TrUserData),
+                if TrF1 =:= undefined -> Bin;
+                   true -> e_mfield_GetTaskStatusResponse_task(TrF1, <<Bin/binary, 10>>, TrUserData)
                 end
             end;
         _ -> Bin
@@ -1536,15 +1772,45 @@ encode_msg_TroopSnapshot(#{} = M, Bin, TrUserData) ->
                  end;
              _ -> B3
          end,
+    B5 = case M of
+             #{version := F5} ->
+                 begin
+                     TrF5 = id(F5, TrUserData),
+                     if TrF5 =:= 0 -> B4;
+                        true -> e_varint(TrF5, <<B4/binary, 40>>, TrUserData)
+                     end
+                 end;
+             _ -> B4
+         end,
+    B6 = case M of
+             #{world_id := F6} ->
+                 begin
+                     TrF6 = id(F6, TrUserData),
+                     if TrF6 =:= 0 -> B5;
+                        true -> e_varint(TrF6, <<B5/binary, 48>>, TrUserData)
+                     end
+                 end;
+             _ -> B5
+         end,
+    B7 = case M of
+             #{x := F7} ->
+                 begin
+                     TrF7 = id(F7, TrUserData),
+                     if TrF7 =:= 0 -> B6;
+                        true -> e_varint(TrF7, <<B6/binary, 56>>, TrUserData)
+                     end
+                 end;
+             _ -> B6
+         end,
     case M of
-        #{version := F5} ->
+        #{y := F8} ->
             begin
-                TrF5 = id(F5, TrUserData),
-                if TrF5 =:= 0 -> B4;
-                   true -> e_varint(TrF5, <<B4/binary, 40>>, TrUserData)
+                TrF8 = id(F8, TrUserData),
+                if TrF8 =:= 0 -> B7;
+                   true -> e_varint(TrF8, <<B7/binary, 64>>, TrUserData)
                 end
             end;
-        _ -> B4
+        _ -> B7
     end.
 
 encode_msg_PlayerSnapshotResponse(Msg, TrUserData) -> encode_msg_PlayerSnapshotResponse(Msg, <<>>, TrUserData).
@@ -1736,6 +2002,11 @@ e_field_StartWorldBuildResponse_resources([Elem | Rest], Bin, TrUserData) ->
     e_field_StartWorldBuildResponse_resources(Rest, Bin3, TrUserData);
 e_field_StartWorldBuildResponse_resources([], Bin, _TrUserData) -> Bin.
 
+e_mfield_GetWorldBuildingStatusResponse_building(Msg, Bin, TrUserData) ->
+    SubBin = encode_msg_WorldBuildingSnapshot(Msg, <<>>, TrUserData),
+    Bin2 = e_varint(byte_size(SubBin), Bin),
+    <<Bin2/binary, SubBin/binary>>.
+
 e_mfield_MarchSnapshot_path(Msg, Bin, TrUserData) ->
     SubBin = encode_msg_PathPoint(Msg, <<>>, TrUserData),
     Bin2 = e_varint(byte_size(SubBin), Bin),
@@ -1749,6 +2020,16 @@ e_field_MarchSnapshot_path([], Bin, _TrUserData) -> Bin.
 
 e_mfield_StartMarchResponse_march(Msg, Bin, TrUserData) ->
     SubBin = encode_msg_MarchSnapshot(Msg, <<>>, TrUserData),
+    Bin2 = e_varint(byte_size(SubBin), Bin),
+    <<Bin2/binary, SubBin/binary>>.
+
+e_mfield_GetMarchStatusResponse_march(Msg, Bin, TrUserData) ->
+    SubBin = encode_msg_MarchSnapshot(Msg, <<>>, TrUserData),
+    Bin2 = e_varint(byte_size(SubBin), Bin),
+    <<Bin2/binary, SubBin/binary>>.
+
+e_mfield_GetTaskStatusResponse_task(Msg, Bin, TrUserData) ->
+    SubBin = encode_msg_TaskSnapshot(Msg, <<>>, TrUserData),
     Bin2 = e_varint(byte_size(SubBin), Bin),
     <<Bin2/binary, SubBin/binary>>.
 
@@ -1931,10 +2212,17 @@ decode_msg_2_doit('GetMapViewResponse', Bin, TrUserData) -> id(decode_msg_GetMap
 decode_msg_2_doit('StartWorldBuildRequest', Bin, TrUserData) -> id(decode_msg_StartWorldBuildRequest(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('WorldBuildingSnapshot', Bin, TrUserData) -> id(decode_msg_WorldBuildingSnapshot(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('StartWorldBuildResponse', Bin, TrUserData) -> id(decode_msg_StartWorldBuildResponse(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('GetWorldBuildingStatusRequest', Bin, TrUserData) -> id(decode_msg_GetWorldBuildingStatusRequest(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('GetWorldBuildingStatusResponse', Bin, TrUserData) -> id(decode_msg_GetWorldBuildingStatusResponse(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('StartMarchRequest', Bin, TrUserData) -> id(decode_msg_StartMarchRequest(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('PathPoint', Bin, TrUserData) -> id(decode_msg_PathPoint(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('MarchSnapshot', Bin, TrUserData) -> id(decode_msg_MarchSnapshot(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('StartMarchResponse', Bin, TrUserData) -> id(decode_msg_StartMarchResponse(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('GetMarchStatusRequest', Bin, TrUserData) -> id(decode_msg_GetMarchStatusRequest(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('GetMarchStatusResponse', Bin, TrUserData) -> id(decode_msg_GetMarchStatusResponse(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('GetTaskStatusRequest', Bin, TrUserData) -> id(decode_msg_GetTaskStatusRequest(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('TaskSnapshot', Bin, TrUserData) -> id(decode_msg_TaskSnapshot(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('GetTaskStatusResponse', Bin, TrUserData) -> id(decode_msg_GetTaskStatusResponse(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('MarchChanged', Bin, TrUserData) -> id(decode_msg_MarchChanged(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('TileChanged', Bin, TrUserData) -> id(decode_msg_TileChanged(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('TaskChanged', Bin, TrUserData) -> id(decode_msg_TaskChanged(Bin, TrUserData), TrUserData);
@@ -3179,6 +3467,109 @@ skip_32_StartWorldBuildResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, Tr
 
 skip_64_StartWorldBuildResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dfp_read_field_def_StartWorldBuildResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData).
 
+decode_msg_GetWorldBuildingStatusRequest(Bin, TrUserData) -> dfp_read_field_def_GetWorldBuildingStatusRequest(Bin, 0, 0, 0, id(0, TrUserData), TrUserData).
+
+dfp_read_field_def_GetWorldBuildingStatusRequest(<<8, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> d_field_GetWorldBuildingStatusRequest_building_id(Rest, Z1, Z2, F, F@_1, TrUserData);
+dfp_read_field_def_GetWorldBuildingStatusRequest(<<>>, 0, 0, _, F@_1, _) -> #{building_id => F@_1};
+dfp_read_field_def_GetWorldBuildingStatusRequest(Other, Z1, Z2, F, F@_1, TrUserData) -> dg_read_field_def_GetWorldBuildingStatusRequest(Other, Z1, Z2, F, F@_1, TrUserData).
+
+dg_read_field_def_GetWorldBuildingStatusRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 32 - 7 -> dg_read_field_def_GetWorldBuildingStatusRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+dg_read_field_def_GetWorldBuildingStatusRequest(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_GetWorldBuildingStatusRequest_building_id(Rest, 0, 0, 0, F@_1, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_GetWorldBuildingStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                1 -> skip_64_GetWorldBuildingStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                2 -> skip_length_delimited_GetWorldBuildingStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                3 -> skip_group_GetWorldBuildingStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                5 -> skip_32_GetWorldBuildingStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData)
+            end
+    end;
+dg_read_field_def_GetWorldBuildingStatusRequest(<<>>, 0, 0, _, F@_1, _) -> #{building_id => F@_1}.
+
+d_field_GetWorldBuildingStatusRequest_building_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> d_field_GetWorldBuildingStatusRequest_building_id(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+d_field_GetWorldBuildingStatusRequest_building_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_GetWorldBuildingStatusRequest(RestF, 0, 0, F, NewFValue, TrUserData).
+
+skip_varint_GetWorldBuildingStatusRequest(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> skip_varint_GetWorldBuildingStatusRequest(Rest, Z1, Z2, F, F@_1, TrUserData);
+skip_varint_GetWorldBuildingStatusRequest(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetWorldBuildingStatusRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_length_delimited_GetWorldBuildingStatusRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> skip_length_delimited_GetWorldBuildingStatusRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+skip_length_delimited_GetWorldBuildingStatusRequest(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_GetWorldBuildingStatusRequest(Rest2, 0, 0, F, F@_1, TrUserData).
+
+skip_group_GetWorldBuildingStatusRequest(Bin, _, Z2, FNum, F@_1, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_GetWorldBuildingStatusRequest(Rest, 0, Z2, FNum, F@_1, TrUserData).
+
+skip_32_GetWorldBuildingStatusRequest(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetWorldBuildingStatusRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_64_GetWorldBuildingStatusRequest(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetWorldBuildingStatusRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+decode_msg_GetWorldBuildingStatusResponse(Bin, TrUserData) -> dfp_read_field_def_GetWorldBuildingStatusResponse(Bin, 0, 0, 0, id('$undef', TrUserData), TrUserData).
+
+dfp_read_field_def_GetWorldBuildingStatusResponse(<<10, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> d_field_GetWorldBuildingStatusResponse_building(Rest, Z1, Z2, F, F@_1, TrUserData);
+dfp_read_field_def_GetWorldBuildingStatusResponse(<<>>, 0, 0, _, F@_1, _) ->
+    S1 = #{},
+    if F@_1 == '$undef' -> S1;
+       true -> S1#{building => F@_1}
+    end;
+dfp_read_field_def_GetWorldBuildingStatusResponse(Other, Z1, Z2, F, F@_1, TrUserData) -> dg_read_field_def_GetWorldBuildingStatusResponse(Other, Z1, Z2, F, F@_1, TrUserData).
+
+dg_read_field_def_GetWorldBuildingStatusResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 32 - 7 -> dg_read_field_def_GetWorldBuildingStatusResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+dg_read_field_def_GetWorldBuildingStatusResponse(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        10 -> d_field_GetWorldBuildingStatusResponse_building(Rest, 0, 0, 0, F@_1, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_GetWorldBuildingStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                1 -> skip_64_GetWorldBuildingStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                2 -> skip_length_delimited_GetWorldBuildingStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                3 -> skip_group_GetWorldBuildingStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                5 -> skip_32_GetWorldBuildingStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData)
+            end
+    end;
+dg_read_field_def_GetWorldBuildingStatusResponse(<<>>, 0, 0, _, F@_1, _) ->
+    S1 = #{},
+    if F@_1 == '$undef' -> S1;
+       true -> S1#{building => F@_1}
+    end.
+
+d_field_GetWorldBuildingStatusResponse_building(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> d_field_GetWorldBuildingStatusResponse_building(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+d_field_GetWorldBuildingStatusResponse_building(<<0:1, X:7, Rest/binary>>, N, Acc, F, Prev, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bs:Len/binary, Rest2/binary>> = Rest, {id(decode_msg_WorldBuildingSnapshot(Bs, TrUserData), TrUserData), Rest2} end,
+    dfp_read_field_def_GetWorldBuildingStatusResponse(RestF,
+                                                      0,
+                                                      0,
+                                                      F,
+                                                      if Prev == '$undef' -> NewFValue;
+                                                         true -> merge_msg_WorldBuildingSnapshot(Prev, NewFValue, TrUserData)
+                                                      end,
+                                                      TrUserData).
+
+skip_varint_GetWorldBuildingStatusResponse(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> skip_varint_GetWorldBuildingStatusResponse(Rest, Z1, Z2, F, F@_1, TrUserData);
+skip_varint_GetWorldBuildingStatusResponse(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetWorldBuildingStatusResponse(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_length_delimited_GetWorldBuildingStatusResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> skip_length_delimited_GetWorldBuildingStatusResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+skip_length_delimited_GetWorldBuildingStatusResponse(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_GetWorldBuildingStatusResponse(Rest2, 0, 0, F, F@_1, TrUserData).
+
+skip_group_GetWorldBuildingStatusResponse(Bin, _, Z2, FNum, F@_1, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_GetWorldBuildingStatusResponse(Rest, 0, Z2, FNum, F@_1, TrUserData).
+
+skip_32_GetWorldBuildingStatusResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetWorldBuildingStatusResponse(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_64_GetWorldBuildingStatusResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetWorldBuildingStatusResponse(Rest, Z1, Z2, F, F@_1, TrUserData).
+
 decode_msg_StartMarchRequest(Bin, TrUserData) -> dfp_read_field_def_StartMarchRequest(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), TrUserData).
 
 dfp_read_field_def_StartMarchRequest(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData) -> d_field_StartMarchRequest_troop_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, TrUserData);
@@ -3526,6 +3917,327 @@ skip_32_StartMarchResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -
 
 skip_64_StartMarchResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_StartMarchResponse(Rest, Z1, Z2, F, F@_1, TrUserData).
 
+decode_msg_GetMarchStatusRequest(Bin, TrUserData) -> dfp_read_field_def_GetMarchStatusRequest(Bin, 0, 0, 0, id(0, TrUserData), TrUserData).
+
+dfp_read_field_def_GetMarchStatusRequest(<<8, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> d_field_GetMarchStatusRequest_march_id(Rest, Z1, Z2, F, F@_1, TrUserData);
+dfp_read_field_def_GetMarchStatusRequest(<<>>, 0, 0, _, F@_1, _) -> #{march_id => F@_1};
+dfp_read_field_def_GetMarchStatusRequest(Other, Z1, Z2, F, F@_1, TrUserData) -> dg_read_field_def_GetMarchStatusRequest(Other, Z1, Z2, F, F@_1, TrUserData).
+
+dg_read_field_def_GetMarchStatusRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 32 - 7 -> dg_read_field_def_GetMarchStatusRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+dg_read_field_def_GetMarchStatusRequest(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_GetMarchStatusRequest_march_id(Rest, 0, 0, 0, F@_1, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_GetMarchStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                1 -> skip_64_GetMarchStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                2 -> skip_length_delimited_GetMarchStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                3 -> skip_group_GetMarchStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                5 -> skip_32_GetMarchStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData)
+            end
+    end;
+dg_read_field_def_GetMarchStatusRequest(<<>>, 0, 0, _, F@_1, _) -> #{march_id => F@_1}.
+
+d_field_GetMarchStatusRequest_march_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> d_field_GetMarchStatusRequest_march_id(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+d_field_GetMarchStatusRequest_march_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_GetMarchStatusRequest(RestF, 0, 0, F, NewFValue, TrUserData).
+
+skip_varint_GetMarchStatusRequest(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> skip_varint_GetMarchStatusRequest(Rest, Z1, Z2, F, F@_1, TrUserData);
+skip_varint_GetMarchStatusRequest(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetMarchStatusRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_length_delimited_GetMarchStatusRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> skip_length_delimited_GetMarchStatusRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+skip_length_delimited_GetMarchStatusRequest(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_GetMarchStatusRequest(Rest2, 0, 0, F, F@_1, TrUserData).
+
+skip_group_GetMarchStatusRequest(Bin, _, Z2, FNum, F@_1, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_GetMarchStatusRequest(Rest, 0, Z2, FNum, F@_1, TrUserData).
+
+skip_32_GetMarchStatusRequest(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetMarchStatusRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_64_GetMarchStatusRequest(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetMarchStatusRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+decode_msg_GetMarchStatusResponse(Bin, TrUserData) -> dfp_read_field_def_GetMarchStatusResponse(Bin, 0, 0, 0, id('$undef', TrUserData), TrUserData).
+
+dfp_read_field_def_GetMarchStatusResponse(<<10, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> d_field_GetMarchStatusResponse_march(Rest, Z1, Z2, F, F@_1, TrUserData);
+dfp_read_field_def_GetMarchStatusResponse(<<>>, 0, 0, _, F@_1, _) ->
+    S1 = #{},
+    if F@_1 == '$undef' -> S1;
+       true -> S1#{march => F@_1}
+    end;
+dfp_read_field_def_GetMarchStatusResponse(Other, Z1, Z2, F, F@_1, TrUserData) -> dg_read_field_def_GetMarchStatusResponse(Other, Z1, Z2, F, F@_1, TrUserData).
+
+dg_read_field_def_GetMarchStatusResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 32 - 7 -> dg_read_field_def_GetMarchStatusResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+dg_read_field_def_GetMarchStatusResponse(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        10 -> d_field_GetMarchStatusResponse_march(Rest, 0, 0, 0, F@_1, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_GetMarchStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                1 -> skip_64_GetMarchStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                2 -> skip_length_delimited_GetMarchStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                3 -> skip_group_GetMarchStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                5 -> skip_32_GetMarchStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData)
+            end
+    end;
+dg_read_field_def_GetMarchStatusResponse(<<>>, 0, 0, _, F@_1, _) ->
+    S1 = #{},
+    if F@_1 == '$undef' -> S1;
+       true -> S1#{march => F@_1}
+    end.
+
+d_field_GetMarchStatusResponse_march(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> d_field_GetMarchStatusResponse_march(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+d_field_GetMarchStatusResponse_march(<<0:1, X:7, Rest/binary>>, N, Acc, F, Prev, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bs:Len/binary, Rest2/binary>> = Rest, {id(decode_msg_MarchSnapshot(Bs, TrUserData), TrUserData), Rest2} end,
+    dfp_read_field_def_GetMarchStatusResponse(RestF,
+                                              0,
+                                              0,
+                                              F,
+                                              if Prev == '$undef' -> NewFValue;
+                                                 true -> merge_msg_MarchSnapshot(Prev, NewFValue, TrUserData)
+                                              end,
+                                              TrUserData).
+
+skip_varint_GetMarchStatusResponse(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> skip_varint_GetMarchStatusResponse(Rest, Z1, Z2, F, F@_1, TrUserData);
+skip_varint_GetMarchStatusResponse(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetMarchStatusResponse(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_length_delimited_GetMarchStatusResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> skip_length_delimited_GetMarchStatusResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+skip_length_delimited_GetMarchStatusResponse(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_GetMarchStatusResponse(Rest2, 0, 0, F, F@_1, TrUserData).
+
+skip_group_GetMarchStatusResponse(Bin, _, Z2, FNum, F@_1, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_GetMarchStatusResponse(Rest, 0, Z2, FNum, F@_1, TrUserData).
+
+skip_32_GetMarchStatusResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetMarchStatusResponse(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_64_GetMarchStatusResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetMarchStatusResponse(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+decode_msg_GetTaskStatusRequest(Bin, TrUserData) -> dfp_read_field_def_GetTaskStatusRequest(Bin, 0, 0, 0, id(<<>>, TrUserData), TrUserData).
+
+dfp_read_field_def_GetTaskStatusRequest(<<10, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> d_field_GetTaskStatusRequest_task_id(Rest, Z1, Z2, F, F@_1, TrUserData);
+dfp_read_field_def_GetTaskStatusRequest(<<>>, 0, 0, _, F@_1, _) -> #{task_id => F@_1};
+dfp_read_field_def_GetTaskStatusRequest(Other, Z1, Z2, F, F@_1, TrUserData) -> dg_read_field_def_GetTaskStatusRequest(Other, Z1, Z2, F, F@_1, TrUserData).
+
+dg_read_field_def_GetTaskStatusRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 32 - 7 -> dg_read_field_def_GetTaskStatusRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+dg_read_field_def_GetTaskStatusRequest(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        10 -> d_field_GetTaskStatusRequest_task_id(Rest, 0, 0, 0, F@_1, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_GetTaskStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                1 -> skip_64_GetTaskStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                2 -> skip_length_delimited_GetTaskStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                3 -> skip_group_GetTaskStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                5 -> skip_32_GetTaskStatusRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData)
+            end
+    end;
+dg_read_field_def_GetTaskStatusRequest(<<>>, 0, 0, _, F@_1, _) -> #{task_id => F@_1}.
+
+d_field_GetTaskStatusRequest_task_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> d_field_GetTaskStatusRequest_task_id(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+d_field_GetTaskStatusRequest_task_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_GetTaskStatusRequest(RestF, 0, 0, F, NewFValue, TrUserData).
+
+skip_varint_GetTaskStatusRequest(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> skip_varint_GetTaskStatusRequest(Rest, Z1, Z2, F, F@_1, TrUserData);
+skip_varint_GetTaskStatusRequest(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetTaskStatusRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_length_delimited_GetTaskStatusRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> skip_length_delimited_GetTaskStatusRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+skip_length_delimited_GetTaskStatusRequest(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_GetTaskStatusRequest(Rest2, 0, 0, F, F@_1, TrUserData).
+
+skip_group_GetTaskStatusRequest(Bin, _, Z2, FNum, F@_1, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_GetTaskStatusRequest(Rest, 0, Z2, FNum, F@_1, TrUserData).
+
+skip_32_GetTaskStatusRequest(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetTaskStatusRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_64_GetTaskStatusRequest(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetTaskStatusRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+decode_msg_TaskSnapshot(Bin, TrUserData) ->
+    dfp_read_field_def_TaskSnapshot(Bin, 0, 0, 0, id(<<>>, TrUserData), id(<<>>, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), TrUserData).
+
+dfp_read_field_def_TaskSnapshot(<<10, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) -> d_field_TaskSnapshot_task_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+dfp_read_field_def_TaskSnapshot(<<18, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) -> d_field_TaskSnapshot_task_type(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+dfp_read_field_def_TaskSnapshot(<<26, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) ->
+    d_field_TaskSnapshot_aggregate_type(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+dfp_read_field_def_TaskSnapshot(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) -> d_field_TaskSnapshot_aggregate_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+dfp_read_field_def_TaskSnapshot(<<42, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) -> d_field_TaskSnapshot_status(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+dfp_read_field_def_TaskSnapshot(<<48, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) -> d_field_TaskSnapshot_deadline(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+dfp_read_field_def_TaskSnapshot(<<56, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) -> d_field_TaskSnapshot_attempts(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+dfp_read_field_def_TaskSnapshot(<<64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) -> d_field_TaskSnapshot_max_attempts(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+dfp_read_field_def_TaskSnapshot(<<72, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) -> d_field_TaskSnapshot_completed_at(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+dfp_read_field_def_TaskSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, _) ->
+    #{task_id => F@_1, task_type => F@_2, aggregate_type => F@_3, aggregate_id => F@_4, status => F@_5, deadline => F@_6, attempts => F@_7, max_attempts => F@_8, completed_at => F@_9};
+dfp_read_field_def_TaskSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) -> dg_read_field_def_TaskSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData).
+
+dg_read_field_def_TaskSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) when N < 32 - 7 ->
+    dg_read_field_def_TaskSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+dg_read_field_def_TaskSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        10 -> d_field_TaskSnapshot_task_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+        18 -> d_field_TaskSnapshot_task_type(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+        26 -> d_field_TaskSnapshot_aggregate_type(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+        32 -> d_field_TaskSnapshot_aggregate_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+        42 -> d_field_TaskSnapshot_status(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+        48 -> d_field_TaskSnapshot_deadline(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+        56 -> d_field_TaskSnapshot_attempts(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+        64 -> d_field_TaskSnapshot_max_attempts(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+        72 -> d_field_TaskSnapshot_completed_at(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_TaskSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+                1 -> skip_64_TaskSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+                2 -> skip_length_delimited_TaskSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+                3 -> skip_group_TaskSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+                5 -> skip_32_TaskSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData)
+            end
+    end;
+dg_read_field_def_TaskSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, _) ->
+    #{task_id => F@_1, task_type => F@_2, aggregate_type => F@_3, aggregate_id => F@_4, status => F@_5, deadline => F@_6, attempts => F@_7, max_attempts => F@_8, completed_at => F@_9}.
+
+d_field_TaskSnapshot_task_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) when N < 57 ->
+    d_field_TaskSnapshot_task_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+d_field_TaskSnapshot_task_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_TaskSnapshot(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData).
+
+d_field_TaskSnapshot_task_type(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) when N < 57 ->
+    d_field_TaskSnapshot_task_type(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+d_field_TaskSnapshot_task_type(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_TaskSnapshot(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData).
+
+d_field_TaskSnapshot_aggregate_type(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) when N < 57 ->
+    d_field_TaskSnapshot_aggregate_type(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+d_field_TaskSnapshot_aggregate_type(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_TaskSnapshot(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData).
+
+d_field_TaskSnapshot_aggregate_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) when N < 57 ->
+    d_field_TaskSnapshot_aggregate_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+d_field_TaskSnapshot_aggregate_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_TaskSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData).
+
+d_field_TaskSnapshot_status(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) when N < 57 ->
+    d_field_TaskSnapshot_status(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+d_field_TaskSnapshot_status(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, F@_6, F@_7, F@_8, F@_9, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_TaskSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, F@_6, F@_7, F@_8, F@_9, TrUserData).
+
+d_field_TaskSnapshot_deadline(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) when N < 57 ->
+    d_field_TaskSnapshot_deadline(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+d_field_TaskSnapshot_deadline(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, _, F@_7, F@_8, F@_9, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_TaskSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, NewFValue, F@_7, F@_8, F@_9, TrUserData).
+
+d_field_TaskSnapshot_attempts(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) when N < 57 ->
+    d_field_TaskSnapshot_attempts(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+d_field_TaskSnapshot_attempts(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _, F@_8, F@_9, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_TaskSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, NewFValue, F@_8, F@_9, TrUserData).
+
+d_field_TaskSnapshot_max_attempts(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) when N < 57 ->
+    d_field_TaskSnapshot_max_attempts(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+d_field_TaskSnapshot_max_attempts(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, _, F@_9, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_TaskSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, NewFValue, F@_9, TrUserData).
+
+d_field_TaskSnapshot_completed_at(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) when N < 57 ->
+    d_field_TaskSnapshot_completed_at(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+d_field_TaskSnapshot_completed_at(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_TaskSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, NewFValue, TrUserData).
+
+skip_varint_TaskSnapshot(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) -> skip_varint_TaskSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+skip_varint_TaskSnapshot(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) -> dfp_read_field_def_TaskSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData).
+
+skip_length_delimited_TaskSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) when N < 57 ->
+    skip_length_delimited_TaskSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData);
+skip_length_delimited_TaskSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_TaskSnapshot(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData).
+
+skip_group_TaskSnapshot(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_TaskSnapshot(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData).
+
+skip_32_TaskSnapshot(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) -> dfp_read_field_def_TaskSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData).
+
+skip_64_TaskSnapshot(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData) -> dfp_read_field_def_TaskSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, F@_9, TrUserData).
+
+decode_msg_GetTaskStatusResponse(Bin, TrUserData) -> dfp_read_field_def_GetTaskStatusResponse(Bin, 0, 0, 0, id('$undef', TrUserData), TrUserData).
+
+dfp_read_field_def_GetTaskStatusResponse(<<10, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> d_field_GetTaskStatusResponse_task(Rest, Z1, Z2, F, F@_1, TrUserData);
+dfp_read_field_def_GetTaskStatusResponse(<<>>, 0, 0, _, F@_1, _) ->
+    S1 = #{},
+    if F@_1 == '$undef' -> S1;
+       true -> S1#{task => F@_1}
+    end;
+dfp_read_field_def_GetTaskStatusResponse(Other, Z1, Z2, F, F@_1, TrUserData) -> dg_read_field_def_GetTaskStatusResponse(Other, Z1, Z2, F, F@_1, TrUserData).
+
+dg_read_field_def_GetTaskStatusResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 32 - 7 -> dg_read_field_def_GetTaskStatusResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+dg_read_field_def_GetTaskStatusResponse(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        10 -> d_field_GetTaskStatusResponse_task(Rest, 0, 0, 0, F@_1, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_GetTaskStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                1 -> skip_64_GetTaskStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                2 -> skip_length_delimited_GetTaskStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                3 -> skip_group_GetTaskStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                5 -> skip_32_GetTaskStatusResponse(Rest, 0, 0, Key bsr 3, F@_1, TrUserData)
+            end
+    end;
+dg_read_field_def_GetTaskStatusResponse(<<>>, 0, 0, _, F@_1, _) ->
+    S1 = #{},
+    if F@_1 == '$undef' -> S1;
+       true -> S1#{task => F@_1}
+    end.
+
+d_field_GetTaskStatusResponse_task(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> d_field_GetTaskStatusResponse_task(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+d_field_GetTaskStatusResponse_task(<<0:1, X:7, Rest/binary>>, N, Acc, F, Prev, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bs:Len/binary, Rest2/binary>> = Rest, {id(decode_msg_TaskSnapshot(Bs, TrUserData), TrUserData), Rest2} end,
+    dfp_read_field_def_GetTaskStatusResponse(RestF,
+                                             0,
+                                             0,
+                                             F,
+                                             if Prev == '$undef' -> NewFValue;
+                                                true -> merge_msg_TaskSnapshot(Prev, NewFValue, TrUserData)
+                                             end,
+                                             TrUserData).
+
+skip_varint_GetTaskStatusResponse(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> skip_varint_GetTaskStatusResponse(Rest, Z1, Z2, F, F@_1, TrUserData);
+skip_varint_GetTaskStatusResponse(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetTaskStatusResponse(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_length_delimited_GetTaskStatusResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> skip_length_delimited_GetTaskStatusResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+skip_length_delimited_GetTaskStatusResponse(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_GetTaskStatusResponse(Rest2, 0, 0, F, F@_1, TrUserData).
+
+skip_group_GetTaskStatusResponse(Bin, _, Z2, FNum, F@_1, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_GetTaskStatusResponse(Rest, 0, Z2, FNum, F@_1, TrUserData).
+
+skip_32_GetTaskStatusResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetTaskStatusResponse(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_64_GetTaskStatusResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_GetTaskStatusResponse(Rest, Z1, Z2, F, F@_1, TrUserData).
+
 decode_msg_MarchChanged(Bin, TrUserData) -> dfp_read_field_def_MarchChanged(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), TrUserData).
 
 dfp_read_field_def_MarchChanged(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) -> d_field_MarchChanged_march_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
@@ -3761,77 +4473,109 @@ skip_32_TaskChanged(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, Tr
 
 skip_64_TaskChanged(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData) -> dfp_read_field_def_TaskChanged(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, TrUserData).
 
-decode_msg_TroopSnapshot(Bin, TrUserData) -> dfp_read_field_def_TroopSnapshot(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(0, TrUserData), TrUserData).
+decode_msg_TroopSnapshot(Bin, TrUserData) ->
+    dfp_read_field_def_TroopSnapshot(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), id(0, TrUserData), TrUserData).
 
-dfp_read_field_def_TroopSnapshot(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_TroopSnapshot_troop_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-dfp_read_field_def_TroopSnapshot(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_TroopSnapshot_troop_no(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-dfp_read_field_def_TroopSnapshot(<<26, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_TroopSnapshot_state(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-dfp_read_field_def_TroopSnapshot(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_TroopSnapshot_unit_count(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-dfp_read_field_def_TroopSnapshot(<<40, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> d_field_TroopSnapshot_version(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-dfp_read_field_def_TroopSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, _) -> #{troop_id => F@_1, troop_no => F@_2, state => F@_3, unit_count => F@_4, version => F@_5};
-dfp_read_field_def_TroopSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dg_read_field_def_TroopSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+dfp_read_field_def_TroopSnapshot(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_TroopSnapshot_troop_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_TroopSnapshot(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_TroopSnapshot_troop_no(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_TroopSnapshot(<<26, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_TroopSnapshot_state(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_TroopSnapshot(<<32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_TroopSnapshot_unit_count(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_TroopSnapshot(<<40, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_TroopSnapshot_version(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_TroopSnapshot(<<48, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_TroopSnapshot_world_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_TroopSnapshot(<<56, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_TroopSnapshot_x(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_TroopSnapshot(<<64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> d_field_TroopSnapshot_y(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dfp_read_field_def_TroopSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, _) -> #{troop_id => F@_1, troop_no => F@_2, state => F@_3, unit_count => F@_4, version => F@_5, world_id => F@_6, x => F@_7, y => F@_8};
+dfp_read_field_def_TroopSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> dg_read_field_def_TroopSnapshot(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-dg_read_field_def_TroopSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 32 - 7 -> dg_read_field_def_TroopSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-dg_read_field_def_TroopSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
+dg_read_field_def_TroopSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 32 - 7 ->
+    dg_read_field_def_TroopSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+dg_read_field_def_TroopSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     Key = X bsl N + Acc,
     case Key of
-        8 -> d_field_TroopSnapshot_troop_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-        16 -> d_field_TroopSnapshot_troop_no(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-        26 -> d_field_TroopSnapshot_state(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-        32 -> d_field_TroopSnapshot_unit_count(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-        40 -> d_field_TroopSnapshot_version(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
+        8 -> d_field_TroopSnapshot_troop_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        16 -> d_field_TroopSnapshot_troop_no(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        26 -> d_field_TroopSnapshot_state(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        32 -> d_field_TroopSnapshot_unit_count(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        40 -> d_field_TroopSnapshot_version(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        48 -> d_field_TroopSnapshot_world_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        56 -> d_field_TroopSnapshot_x(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+        64 -> d_field_TroopSnapshot_y(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
         _ ->
             case Key band 7 of
-                0 -> skip_varint_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-                1 -> skip_64_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-                2 -> skip_length_delimited_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-                3 -> skip_group_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-                5 -> skip_32_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData)
+                0 -> skip_varint_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+                1 -> skip_64_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+                2 -> skip_length_delimited_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+                3 -> skip_group_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+                5 -> skip_32_TroopSnapshot(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData)
             end
     end;
-dg_read_field_def_TroopSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, _) -> #{troop_id => F@_1, troop_no => F@_2, state => F@_3, unit_count => F@_4, version => F@_5}.
+dg_read_field_def_TroopSnapshot(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, _) -> #{troop_id => F@_1, troop_no => F@_2, state => F@_3, unit_count => F@_4, version => F@_5, world_id => F@_6, x => F@_7, y => F@_8}.
 
-d_field_TroopSnapshot_troop_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_TroopSnapshot_troop_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-d_field_TroopSnapshot_troop_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
+d_field_TroopSnapshot_troop_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_TroopSnapshot_troop_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_TroopSnapshot_troop_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
-    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, TrUserData).
+    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-d_field_TroopSnapshot_troop_no(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_TroopSnapshot_troop_no(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-d_field_TroopSnapshot_troop_no(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, TrUserData) ->
+d_field_TroopSnapshot_troop_no(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_TroopSnapshot_troop_no(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_TroopSnapshot_troop_no(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
-    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, TrUserData).
+    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-d_field_TroopSnapshot_state(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_TroopSnapshot_state(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-d_field_TroopSnapshot_state(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, TrUserData) ->
+d_field_TroopSnapshot_state(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_TroopSnapshot_state(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_TroopSnapshot_state(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
-    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, TrUserData).
+    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-d_field_TroopSnapshot_unit_count(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_TroopSnapshot_unit_count(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-d_field_TroopSnapshot_unit_count(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, TrUserData) ->
+d_field_TroopSnapshot_unit_count(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_TroopSnapshot_unit_count(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_TroopSnapshot_unit_count(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
-    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, TrUserData).
+    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-d_field_TroopSnapshot_version(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> d_field_TroopSnapshot_version(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-d_field_TroopSnapshot_version(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, TrUserData) ->
+d_field_TroopSnapshot_version(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_TroopSnapshot_version(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_TroopSnapshot_version(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, F@_6, F@_7, F@_8, TrUserData) ->
     {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
-    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, TrUserData).
+    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, F@_6, F@_7, F@_8, TrUserData).
 
-skip_varint_TroopSnapshot(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> skip_varint_TroopSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-skip_varint_TroopSnapshot(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dfp_read_field_def_TroopSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+d_field_TroopSnapshot_world_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_TroopSnapshot_world_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_TroopSnapshot_world_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, _, F@_7, F@_8, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, NewFValue, F@_7, F@_8, TrUserData).
 
-skip_length_delimited_TroopSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) when N < 57 -> skip_length_delimited_TroopSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData);
-skip_length_delimited_TroopSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
+d_field_TroopSnapshot_x(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_TroopSnapshot_x(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_TroopSnapshot_x(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _, F@_8, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, NewFValue, F@_8, TrUserData).
+
+d_field_TroopSnapshot_y(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    d_field_TroopSnapshot_y(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+d_field_TroopSnapshot_y(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_TroopSnapshot(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, NewFValue, TrUserData).
+
+skip_varint_TroopSnapshot(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> skip_varint_TroopSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+skip_varint_TroopSnapshot(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> dfp_read_field_def_TroopSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
+
+skip_length_delimited_TroopSnapshot(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) when N < 57 ->
+    skip_length_delimited_TroopSnapshot(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData);
+skip_length_delimited_TroopSnapshot(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     Length = X bsl N + Acc,
     <<_:Length/binary, Rest2/binary>> = Rest,
-    dfp_read_field_def_TroopSnapshot(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+    dfp_read_field_def_TroopSnapshot(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-skip_group_TroopSnapshot(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) ->
+skip_group_TroopSnapshot(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) ->
     {_, Rest} = read_group(Bin, FNum),
-    dfp_read_field_def_TroopSnapshot(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+    dfp_read_field_def_TroopSnapshot(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-skip_32_TroopSnapshot(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dfp_read_field_def_TroopSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+skip_32_TroopSnapshot(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> dfp_read_field_def_TroopSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
-skip_64_TroopSnapshot(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData) -> dfp_read_field_def_TroopSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, TrUserData).
+skip_64_TroopSnapshot(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData) -> dfp_read_field_def_TroopSnapshot(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, F@_8, TrUserData).
 
 decode_msg_PlayerSnapshotResponse(Bin, TrUserData) ->
     dfp_read_field_def_PlayerSnapshotResponse(Bin,
@@ -4156,10 +4900,17 @@ merge_msgs(Prev, New, MsgName, Opts) ->
         'StartWorldBuildRequest' -> merge_msg_StartWorldBuildRequest(Prev, New, TrUserData);
         'WorldBuildingSnapshot' -> merge_msg_WorldBuildingSnapshot(Prev, New, TrUserData);
         'StartWorldBuildResponse' -> merge_msg_StartWorldBuildResponse(Prev, New, TrUserData);
+        'GetWorldBuildingStatusRequest' -> merge_msg_GetWorldBuildingStatusRequest(Prev, New, TrUserData);
+        'GetWorldBuildingStatusResponse' -> merge_msg_GetWorldBuildingStatusResponse(Prev, New, TrUserData);
         'StartMarchRequest' -> merge_msg_StartMarchRequest(Prev, New, TrUserData);
         'PathPoint' -> merge_msg_PathPoint(Prev, New, TrUserData);
         'MarchSnapshot' -> merge_msg_MarchSnapshot(Prev, New, TrUserData);
         'StartMarchResponse' -> merge_msg_StartMarchResponse(Prev, New, TrUserData);
+        'GetMarchStatusRequest' -> merge_msg_GetMarchStatusRequest(Prev, New, TrUserData);
+        'GetMarchStatusResponse' -> merge_msg_GetMarchStatusResponse(Prev, New, TrUserData);
+        'GetTaskStatusRequest' -> merge_msg_GetTaskStatusRequest(Prev, New, TrUserData);
+        'TaskSnapshot' -> merge_msg_TaskSnapshot(Prev, New, TrUserData);
+        'GetTaskStatusResponse' -> merge_msg_GetTaskStatusResponse(Prev, New, TrUserData);
         'MarchChanged' -> merge_msg_MarchChanged(Prev, New, TrUserData);
         'TileChanged' -> merge_msg_TileChanged(Prev, New, TrUserData);
         'TaskChanged' -> merge_msg_TaskChanged(Prev, New, TrUserData);
@@ -4585,6 +5336,25 @@ merge_msg_StartWorldBuildResponse(PMsg, NMsg, TrUserData) ->
         {_, _} -> S2
     end.
 
+-compile({nowarn_unused_function,merge_msg_GetWorldBuildingStatusRequest/3}).
+merge_msg_GetWorldBuildingStatusRequest(PMsg, NMsg, _) ->
+    S1 = #{},
+    case {PMsg, NMsg} of
+        {_, #{building_id := NFbuilding_id}} -> S1#{building_id => NFbuilding_id};
+        {#{building_id := PFbuilding_id}, _} -> S1#{building_id => PFbuilding_id};
+        _ -> S1
+    end.
+
+-compile({nowarn_unused_function,merge_msg_GetWorldBuildingStatusResponse/3}).
+merge_msg_GetWorldBuildingStatusResponse(PMsg, NMsg, TrUserData) ->
+    S1 = #{},
+    case {PMsg, NMsg} of
+        {#{building := PFbuilding}, #{building := NFbuilding}} -> S1#{building => merge_msg_WorldBuildingSnapshot(PFbuilding, NFbuilding, TrUserData)};
+        {_, #{building := NFbuilding}} -> S1#{building => NFbuilding};
+        {#{building := PFbuilding}, _} -> S1#{building => PFbuilding};
+        {_, _} -> S1
+    end.
+
 -compile({nowarn_unused_function,merge_msg_StartMarchRequest/3}).
 merge_msg_StartMarchRequest(PMsg, NMsg, _) ->
     S1 = #{},
@@ -4695,6 +5465,93 @@ merge_msg_StartMarchResponse(PMsg, NMsg, TrUserData) ->
         {#{march := PFmarch}, #{march := NFmarch}} -> S1#{march => merge_msg_MarchSnapshot(PFmarch, NFmarch, TrUserData)};
         {_, #{march := NFmarch}} -> S1#{march => NFmarch};
         {#{march := PFmarch}, _} -> S1#{march => PFmarch};
+        {_, _} -> S1
+    end.
+
+-compile({nowarn_unused_function,merge_msg_GetMarchStatusRequest/3}).
+merge_msg_GetMarchStatusRequest(PMsg, NMsg, _) ->
+    S1 = #{},
+    case {PMsg, NMsg} of
+        {_, #{march_id := NFmarch_id}} -> S1#{march_id => NFmarch_id};
+        {#{march_id := PFmarch_id}, _} -> S1#{march_id => PFmarch_id};
+        _ -> S1
+    end.
+
+-compile({nowarn_unused_function,merge_msg_GetMarchStatusResponse/3}).
+merge_msg_GetMarchStatusResponse(PMsg, NMsg, TrUserData) ->
+    S1 = #{},
+    case {PMsg, NMsg} of
+        {#{march := PFmarch}, #{march := NFmarch}} -> S1#{march => merge_msg_MarchSnapshot(PFmarch, NFmarch, TrUserData)};
+        {_, #{march := NFmarch}} -> S1#{march => NFmarch};
+        {#{march := PFmarch}, _} -> S1#{march => PFmarch};
+        {_, _} -> S1
+    end.
+
+-compile({nowarn_unused_function,merge_msg_GetTaskStatusRequest/3}).
+merge_msg_GetTaskStatusRequest(PMsg, NMsg, _) ->
+    S1 = #{},
+    case {PMsg, NMsg} of
+        {_, #{task_id := NFtask_id}} -> S1#{task_id => NFtask_id};
+        {#{task_id := PFtask_id}, _} -> S1#{task_id => PFtask_id};
+        _ -> S1
+    end.
+
+-compile({nowarn_unused_function,merge_msg_TaskSnapshot/3}).
+merge_msg_TaskSnapshot(PMsg, NMsg, _) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{task_id := NFtask_id}} -> S1#{task_id => NFtask_id};
+             {#{task_id := PFtask_id}, _} -> S1#{task_id => PFtask_id};
+             _ -> S1
+         end,
+    S3 = case {PMsg, NMsg} of
+             {_, #{task_type := NFtask_type}} -> S2#{task_type => NFtask_type};
+             {#{task_type := PFtask_type}, _} -> S2#{task_type => PFtask_type};
+             _ -> S2
+         end,
+    S4 = case {PMsg, NMsg} of
+             {_, #{aggregate_type := NFaggregate_type}} -> S3#{aggregate_type => NFaggregate_type};
+             {#{aggregate_type := PFaggregate_type}, _} -> S3#{aggregate_type => PFaggregate_type};
+             _ -> S3
+         end,
+    S5 = case {PMsg, NMsg} of
+             {_, #{aggregate_id := NFaggregate_id}} -> S4#{aggregate_id => NFaggregate_id};
+             {#{aggregate_id := PFaggregate_id}, _} -> S4#{aggregate_id => PFaggregate_id};
+             _ -> S4
+         end,
+    S6 = case {PMsg, NMsg} of
+             {_, #{status := NFstatus}} -> S5#{status => NFstatus};
+             {#{status := PFstatus}, _} -> S5#{status => PFstatus};
+             _ -> S5
+         end,
+    S7 = case {PMsg, NMsg} of
+             {_, #{deadline := NFdeadline}} -> S6#{deadline => NFdeadline};
+             {#{deadline := PFdeadline}, _} -> S6#{deadline => PFdeadline};
+             _ -> S6
+         end,
+    S8 = case {PMsg, NMsg} of
+             {_, #{attempts := NFattempts}} -> S7#{attempts => NFattempts};
+             {#{attempts := PFattempts}, _} -> S7#{attempts => PFattempts};
+             _ -> S7
+         end,
+    S9 = case {PMsg, NMsg} of
+             {_, #{max_attempts := NFmax_attempts}} -> S8#{max_attempts => NFmax_attempts};
+             {#{max_attempts := PFmax_attempts}, _} -> S8#{max_attempts => PFmax_attempts};
+             _ -> S8
+         end,
+    case {PMsg, NMsg} of
+        {_, #{completed_at := NFcompleted_at}} -> S9#{completed_at => NFcompleted_at};
+        {#{completed_at := PFcompleted_at}, _} -> S9#{completed_at => PFcompleted_at};
+        _ -> S9
+    end.
+
+-compile({nowarn_unused_function,merge_msg_GetTaskStatusResponse/3}).
+merge_msg_GetTaskStatusResponse(PMsg, NMsg, TrUserData) ->
+    S1 = #{},
+    case {PMsg, NMsg} of
+        {#{task := PFtask}, #{task := NFtask}} -> S1#{task => merge_msg_TaskSnapshot(PFtask, NFtask, TrUserData)};
+        {_, #{task := NFtask}} -> S1#{task => NFtask};
+        {#{task := PFtask}, _} -> S1#{task => PFtask};
         {_, _} -> S1
     end.
 
@@ -4818,10 +5675,25 @@ merge_msg_TroopSnapshot(PMsg, NMsg, _) ->
              {#{unit_count := PFunit_count}, _} -> S4#{unit_count => PFunit_count};
              _ -> S4
          end,
+    S6 = case {PMsg, NMsg} of
+             {_, #{version := NFversion}} -> S5#{version => NFversion};
+             {#{version := PFversion}, _} -> S5#{version => PFversion};
+             _ -> S5
+         end,
+    S7 = case {PMsg, NMsg} of
+             {_, #{world_id := NFworld_id}} -> S6#{world_id => NFworld_id};
+             {#{world_id := PFworld_id}, _} -> S6#{world_id => PFworld_id};
+             _ -> S6
+         end,
+    S8 = case {PMsg, NMsg} of
+             {_, #{x := NFx}} -> S7#{x => NFx};
+             {#{x := PFx}, _} -> S7#{x => PFx};
+             _ -> S7
+         end,
     case {PMsg, NMsg} of
-        {_, #{version := NFversion}} -> S5#{version => NFversion};
-        {#{version := PFversion}, _} -> S5#{version => PFversion};
-        _ -> S5
+        {_, #{y := NFy}} -> S8#{y => NFy};
+        {#{y := PFy}, _} -> S8#{y => PFy};
+        _ -> S8
     end.
 
 -compile({nowarn_unused_function,merge_msg_PlayerSnapshotResponse/3}).
@@ -4928,10 +5800,17 @@ verify_msg(Msg, MsgName, Opts) ->
         'StartWorldBuildRequest' -> v_msg_StartWorldBuildRequest(Msg, [MsgName], TrUserData);
         'WorldBuildingSnapshot' -> v_msg_WorldBuildingSnapshot(Msg, [MsgName], TrUserData);
         'StartWorldBuildResponse' -> v_msg_StartWorldBuildResponse(Msg, [MsgName], TrUserData);
+        'GetWorldBuildingStatusRequest' -> v_msg_GetWorldBuildingStatusRequest(Msg, [MsgName], TrUserData);
+        'GetWorldBuildingStatusResponse' -> v_msg_GetWorldBuildingStatusResponse(Msg, [MsgName], TrUserData);
         'StartMarchRequest' -> v_msg_StartMarchRequest(Msg, [MsgName], TrUserData);
         'PathPoint' -> v_msg_PathPoint(Msg, [MsgName], TrUserData);
         'MarchSnapshot' -> v_msg_MarchSnapshot(Msg, [MsgName], TrUserData);
         'StartMarchResponse' -> v_msg_StartMarchResponse(Msg, [MsgName], TrUserData);
+        'GetMarchStatusRequest' -> v_msg_GetMarchStatusRequest(Msg, [MsgName], TrUserData);
+        'GetMarchStatusResponse' -> v_msg_GetMarchStatusResponse(Msg, [MsgName], TrUserData);
+        'GetTaskStatusRequest' -> v_msg_GetTaskStatusRequest(Msg, [MsgName], TrUserData);
+        'TaskSnapshot' -> v_msg_TaskSnapshot(Msg, [MsgName], TrUserData);
+        'GetTaskStatusResponse' -> v_msg_GetTaskStatusResponse(Msg, [MsgName], TrUserData);
         'MarchChanged' -> v_msg_MarchChanged(Msg, [MsgName], TrUserData);
         'TileChanged' -> v_msg_TileChanged(Msg, [MsgName], TrUserData);
         'TaskChanged' -> v_msg_TaskChanged(Msg, [MsgName], TrUserData);
@@ -5486,6 +6365,36 @@ v_msg_StartWorldBuildResponse(#{} = M, Path, TrUserData) ->
 v_msg_StartWorldBuildResponse(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'StartWorldBuildResponse'}, M, Path);
 v_msg_StartWorldBuildResponse(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'StartWorldBuildResponse'}, X, Path).
 
+-compile({nowarn_unused_function,v_msg_GetWorldBuildingStatusRequest/3}).
+-dialyzer({nowarn_function,v_msg_GetWorldBuildingStatusRequest/3}).
+v_msg_GetWorldBuildingStatusRequest(#{} = M, Path, TrUserData) ->
+    case M of
+        #{building_id := F1} -> v_type_uint64(F1, [building_id | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (building_id) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_GetWorldBuildingStatusRequest(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'GetWorldBuildingStatusRequest'}, M, Path);
+v_msg_GetWorldBuildingStatusRequest(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'GetWorldBuildingStatusRequest'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_GetWorldBuildingStatusResponse/3}).
+-dialyzer({nowarn_function,v_msg_GetWorldBuildingStatusResponse/3}).
+v_msg_GetWorldBuildingStatusResponse(#{} = M, Path, TrUserData) ->
+    case M of
+        #{building := F1} -> v_submsg_WorldBuildingSnapshot(F1, [building | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (building) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_GetWorldBuildingStatusResponse(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'GetWorldBuildingStatusResponse'}, M, Path);
+v_msg_GetWorldBuildingStatusResponse(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'GetWorldBuildingStatusResponse'}, X, Path).
+
 -compile({nowarn_unused_function,v_msg_StartMarchRequest/3}).
 -dialyzer({nowarn_function,v_msg_StartMarchRequest/3}).
 v_msg_StartMarchRequest(#{} = M, Path, TrUserData) ->
@@ -5634,6 +6543,125 @@ v_msg_StartMarchResponse(#{} = M, Path, TrUserData) ->
 v_msg_StartMarchResponse(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'StartMarchResponse'}, M, Path);
 v_msg_StartMarchResponse(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'StartMarchResponse'}, X, Path).
 
+-compile({nowarn_unused_function,v_msg_GetMarchStatusRequest/3}).
+-dialyzer({nowarn_function,v_msg_GetMarchStatusRequest/3}).
+v_msg_GetMarchStatusRequest(#{} = M, Path, TrUserData) ->
+    case M of
+        #{march_id := F1} -> v_type_uint64(F1, [march_id | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (march_id) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_GetMarchStatusRequest(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'GetMarchStatusRequest'}, M, Path);
+v_msg_GetMarchStatusRequest(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'GetMarchStatusRequest'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_GetMarchStatusResponse/3}).
+-dialyzer({nowarn_function,v_msg_GetMarchStatusResponse/3}).
+v_msg_GetMarchStatusResponse(#{} = M, Path, TrUserData) ->
+    case M of
+        #{march := F1} -> v_submsg_MarchSnapshot(F1, [march | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (march) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_GetMarchStatusResponse(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'GetMarchStatusResponse'}, M, Path);
+v_msg_GetMarchStatusResponse(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'GetMarchStatusResponse'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_GetTaskStatusRequest/3}).
+-dialyzer({nowarn_function,v_msg_GetTaskStatusRequest/3}).
+v_msg_GetTaskStatusRequest(#{} = M, Path, TrUserData) ->
+    case M of
+        #{task_id := F1} -> v_type_string(F1, [task_id | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (task_id) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_GetTaskStatusRequest(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'GetTaskStatusRequest'}, M, Path);
+v_msg_GetTaskStatusRequest(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'GetTaskStatusRequest'}, X, Path).
+
+-compile({nowarn_unused_function,v_submsg_TaskSnapshot/3}).
+-dialyzer({nowarn_function,v_submsg_TaskSnapshot/3}).
+v_submsg_TaskSnapshot(Msg, Path, TrUserData) -> v_msg_TaskSnapshot(Msg, Path, TrUserData).
+
+-compile({nowarn_unused_function,v_msg_TaskSnapshot/3}).
+-dialyzer({nowarn_function,v_msg_TaskSnapshot/3}).
+v_msg_TaskSnapshot(#{} = M, Path, TrUserData) ->
+    case M of
+        #{task_id := F1} -> v_type_string(F1, [task_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{task_type := F2} -> v_type_string(F2, [task_type | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{aggregate_type := F3} -> v_type_string(F3, [aggregate_type | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{aggregate_id := F4} -> v_type_uint64(F4, [aggregate_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{status := F5} -> v_type_string(F5, [status | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{deadline := F6} -> v_type_uint64(F6, [deadline | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{attempts := F7} -> v_type_uint32(F7, [attempts | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{max_attempts := F8} -> v_type_uint32(F8, [max_attempts | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{completed_at := F9} -> v_type_uint64(F9, [completed_at | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (task_id) -> ok;
+                      (task_type) -> ok;
+                      (aggregate_type) -> ok;
+                      (aggregate_id) -> ok;
+                      (status) -> ok;
+                      (deadline) -> ok;
+                      (attempts) -> ok;
+                      (max_attempts) -> ok;
+                      (completed_at) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_TaskSnapshot(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'TaskSnapshot'}, M, Path);
+v_msg_TaskSnapshot(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'TaskSnapshot'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_GetTaskStatusResponse/3}).
+-dialyzer({nowarn_function,v_msg_GetTaskStatusResponse/3}).
+v_msg_GetTaskStatusResponse(#{} = M, Path, TrUserData) ->
+    case M of
+        #{task := F1} -> v_submsg_TaskSnapshot(F1, [task | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (task) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_GetTaskStatusResponse(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'GetTaskStatusResponse'}, M, Path);
+v_msg_GetTaskStatusResponse(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'GetTaskStatusResponse'}, X, Path).
+
 -compile({nowarn_unused_function,v_msg_MarchChanged/3}).
 -dialyzer({nowarn_function,v_msg_MarchChanged/3}).
 v_msg_MarchChanged(#{} = M, Path, TrUserData) ->
@@ -5776,11 +6804,26 @@ v_msg_TroopSnapshot(#{} = M, Path, TrUserData) ->
         #{version := F5} -> v_type_uint64(F5, [version | Path], TrUserData);
         _ -> ok
     end,
+    case M of
+        #{world_id := F6} -> v_type_uint64(F6, [world_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{x := F7} -> v_type_uint32(F7, [x | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{y := F8} -> v_type_uint32(F8, [y | Path], TrUserData);
+        _ -> ok
+    end,
     lists:foreach(fun (troop_id) -> ok;
                       (troop_no) -> ok;
                       (state) -> ok;
                       (unit_count) -> ok;
                       (version) -> ok;
+                      (world_id) -> ok;
+                      (x) -> ok;
+                      (y) -> ok;
                       (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
                   end,
                   maps:keys(M)),
@@ -6045,6 +7088,8 @@ get_msg_defs() ->
        #{name => version, fnum => 11, rnum => 12, type => uint64, occurrence => optional, opts => []}]},
      {{msg, 'StartWorldBuildResponse'},
       [#{name => building, fnum => 1, rnum => 2, type => {msg, 'WorldBuildingSnapshot'}, occurrence => optional, opts => []}, #{name => resources, fnum => 2, rnum => 3, type => {msg, 'ResourceSnapshot'}, occurrence => repeated, opts => []}]},
+     {{msg, 'GetWorldBuildingStatusRequest'}, [#{name => building_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}]},
+     {{msg, 'GetWorldBuildingStatusResponse'}, [#{name => building, fnum => 1, rnum => 2, type => {msg, 'WorldBuildingSnapshot'}, occurrence => optional, opts => []}]},
      {{msg, 'StartMarchRequest'},
       [#{name => troop_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
        #{name => world_id, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
@@ -6065,6 +7110,20 @@ get_msg_defs() ->
        #{name => arrival_task_id, fnum => 9, rnum => 10, type => string, occurrence => optional, opts => []},
        #{name => version, fnum => 10, rnum => 11, type => uint64, occurrence => optional, opts => []}]},
      {{msg, 'StartMarchResponse'}, [#{name => march, fnum => 1, rnum => 2, type => {msg, 'MarchSnapshot'}, occurrence => optional, opts => []}]},
+     {{msg, 'GetMarchStatusRequest'}, [#{name => march_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}]},
+     {{msg, 'GetMarchStatusResponse'}, [#{name => march, fnum => 1, rnum => 2, type => {msg, 'MarchSnapshot'}, occurrence => optional, opts => []}]},
+     {{msg, 'GetTaskStatusRequest'}, [#{name => task_id, fnum => 1, rnum => 2, type => string, occurrence => optional, opts => []}]},
+     {{msg, 'TaskSnapshot'},
+      [#{name => task_id, fnum => 1, rnum => 2, type => string, occurrence => optional, opts => []},
+       #{name => task_type, fnum => 2, rnum => 3, type => string, occurrence => optional, opts => []},
+       #{name => aggregate_type, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
+       #{name => aggregate_id, fnum => 4, rnum => 5, type => uint64, occurrence => optional, opts => []},
+       #{name => status, fnum => 5, rnum => 6, type => string, occurrence => optional, opts => []},
+       #{name => deadline, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []},
+       #{name => attempts, fnum => 7, rnum => 8, type => uint32, occurrence => optional, opts => []},
+       #{name => max_attempts, fnum => 8, rnum => 9, type => uint32, occurrence => optional, opts => []},
+       #{name => completed_at, fnum => 9, rnum => 10, type => uint64, occurrence => optional, opts => []}]},
+     {{msg, 'GetTaskStatusResponse'}, [#{name => task, fnum => 1, rnum => 2, type => {msg, 'TaskSnapshot'}, occurrence => optional, opts => []}]},
      {{msg, 'MarchChanged'},
       [#{name => march_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
        #{name => troop_id, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
@@ -6090,7 +7149,10 @@ get_msg_defs() ->
        #{name => troop_no, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
        #{name => state, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
        #{name => unit_count, fnum => 4, rnum => 5, type => uint64, occurrence => optional, opts => []},
-       #{name => version, fnum => 5, rnum => 6, type => uint64, occurrence => optional, opts => []}]},
+       #{name => version, fnum => 5, rnum => 6, type => uint64, occurrence => optional, opts => []},
+       #{name => world_id, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []},
+       #{name => x, fnum => 7, rnum => 8, type => uint32, occurrence => optional, opts => []},
+       #{name => y, fnum => 8, rnum => 9, type => uint32, occurrence => optional, opts => []}]},
      {{msg, 'PlayerSnapshotResponse'},
       [#{name => player_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
        #{name => account_id, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
@@ -6126,10 +7188,17 @@ get_msg_names() ->
      'StartWorldBuildRequest',
      'WorldBuildingSnapshot',
      'StartWorldBuildResponse',
+     'GetWorldBuildingStatusRequest',
+     'GetWorldBuildingStatusResponse',
      'StartMarchRequest',
      'PathPoint',
      'MarchSnapshot',
      'StartMarchResponse',
+     'GetMarchStatusRequest',
+     'GetMarchStatusResponse',
+     'GetTaskStatusRequest',
+     'TaskSnapshot',
+     'GetTaskStatusResponse',
      'MarchChanged',
      'TileChanged',
      'TaskChanged',
@@ -6159,10 +7228,17 @@ get_msg_or_group_names() ->
      'StartWorldBuildRequest',
      'WorldBuildingSnapshot',
      'StartWorldBuildResponse',
+     'GetWorldBuildingStatusRequest',
+     'GetWorldBuildingStatusResponse',
      'StartMarchRequest',
      'PathPoint',
      'MarchSnapshot',
      'StartMarchResponse',
+     'GetMarchStatusRequest',
+     'GetMarchStatusResponse',
+     'GetTaskStatusRequest',
+     'TaskSnapshot',
+     'GetTaskStatusResponse',
      'MarchChanged',
      'TileChanged',
      'TaskChanged',
@@ -6262,6 +7338,8 @@ find_msg_def('WorldBuildingSnapshot') ->
      #{name => version, fnum => 11, rnum => 12, type => uint64, occurrence => optional, opts => []}];
 find_msg_def('StartWorldBuildResponse') ->
     [#{name => building, fnum => 1, rnum => 2, type => {msg, 'WorldBuildingSnapshot'}, occurrence => optional, opts => []}, #{name => resources, fnum => 2, rnum => 3, type => {msg, 'ResourceSnapshot'}, occurrence => repeated, opts => []}];
+find_msg_def('GetWorldBuildingStatusRequest') -> [#{name => building_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}];
+find_msg_def('GetWorldBuildingStatusResponse') -> [#{name => building, fnum => 1, rnum => 2, type => {msg, 'WorldBuildingSnapshot'}, occurrence => optional, opts => []}];
 find_msg_def('StartMarchRequest') ->
     [#{name => troop_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
      #{name => world_id, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
@@ -6282,6 +7360,20 @@ find_msg_def('MarchSnapshot') ->
      #{name => arrival_task_id, fnum => 9, rnum => 10, type => string, occurrence => optional, opts => []},
      #{name => version, fnum => 10, rnum => 11, type => uint64, occurrence => optional, opts => []}];
 find_msg_def('StartMarchResponse') -> [#{name => march, fnum => 1, rnum => 2, type => {msg, 'MarchSnapshot'}, occurrence => optional, opts => []}];
+find_msg_def('GetMarchStatusRequest') -> [#{name => march_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}];
+find_msg_def('GetMarchStatusResponse') -> [#{name => march, fnum => 1, rnum => 2, type => {msg, 'MarchSnapshot'}, occurrence => optional, opts => []}];
+find_msg_def('GetTaskStatusRequest') -> [#{name => task_id, fnum => 1, rnum => 2, type => string, occurrence => optional, opts => []}];
+find_msg_def('TaskSnapshot') ->
+    [#{name => task_id, fnum => 1, rnum => 2, type => string, occurrence => optional, opts => []},
+     #{name => task_type, fnum => 2, rnum => 3, type => string, occurrence => optional, opts => []},
+     #{name => aggregate_type, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
+     #{name => aggregate_id, fnum => 4, rnum => 5, type => uint64, occurrence => optional, opts => []},
+     #{name => status, fnum => 5, rnum => 6, type => string, occurrence => optional, opts => []},
+     #{name => deadline, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []},
+     #{name => attempts, fnum => 7, rnum => 8, type => uint32, occurrence => optional, opts => []},
+     #{name => max_attempts, fnum => 8, rnum => 9, type => uint32, occurrence => optional, opts => []},
+     #{name => completed_at, fnum => 9, rnum => 10, type => uint64, occurrence => optional, opts => []}];
+find_msg_def('GetTaskStatusResponse') -> [#{name => task, fnum => 1, rnum => 2, type => {msg, 'TaskSnapshot'}, occurrence => optional, opts => []}];
 find_msg_def('MarchChanged') ->
     [#{name => march_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
      #{name => troop_id, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
@@ -6307,7 +7399,10 @@ find_msg_def('TroopSnapshot') ->
      #{name => troop_no, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []},
      #{name => state, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
      #{name => unit_count, fnum => 4, rnum => 5, type => uint64, occurrence => optional, opts => []},
-     #{name => version, fnum => 5, rnum => 6, type => uint64, occurrence => optional, opts => []}];
+     #{name => version, fnum => 5, rnum => 6, type => uint64, occurrence => optional, opts => []},
+     #{name => world_id, fnum => 6, rnum => 7, type => uint64, occurrence => optional, opts => []},
+     #{name => x, fnum => 7, rnum => 8, type => uint32, occurrence => optional, opts => []},
+     #{name => y, fnum => 8, rnum => 9, type => uint32, occurrence => optional, opts => []}];
 find_msg_def('PlayerSnapshotResponse') ->
     [#{name => player_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
      #{name => account_id, fnum => 2, rnum => 3, type => uint64, occurrence => optional, opts => []},
@@ -6398,10 +7493,17 @@ fqbin_to_msg_name(<<"slg.protocol.v1.GetMapViewResponse">>) -> 'GetMapViewRespon
 fqbin_to_msg_name(<<"slg.protocol.v1.StartWorldBuildRequest">>) -> 'StartWorldBuildRequest';
 fqbin_to_msg_name(<<"slg.protocol.v1.WorldBuildingSnapshot">>) -> 'WorldBuildingSnapshot';
 fqbin_to_msg_name(<<"slg.protocol.v1.StartWorldBuildResponse">>) -> 'StartWorldBuildResponse';
+fqbin_to_msg_name(<<"slg.protocol.v1.GetWorldBuildingStatusRequest">>) -> 'GetWorldBuildingStatusRequest';
+fqbin_to_msg_name(<<"slg.protocol.v1.GetWorldBuildingStatusResponse">>) -> 'GetWorldBuildingStatusResponse';
 fqbin_to_msg_name(<<"slg.protocol.v1.StartMarchRequest">>) -> 'StartMarchRequest';
 fqbin_to_msg_name(<<"slg.protocol.v1.PathPoint">>) -> 'PathPoint';
 fqbin_to_msg_name(<<"slg.protocol.v1.MarchSnapshot">>) -> 'MarchSnapshot';
 fqbin_to_msg_name(<<"slg.protocol.v1.StartMarchResponse">>) -> 'StartMarchResponse';
+fqbin_to_msg_name(<<"slg.protocol.v1.GetMarchStatusRequest">>) -> 'GetMarchStatusRequest';
+fqbin_to_msg_name(<<"slg.protocol.v1.GetMarchStatusResponse">>) -> 'GetMarchStatusResponse';
+fqbin_to_msg_name(<<"slg.protocol.v1.GetTaskStatusRequest">>) -> 'GetTaskStatusRequest';
+fqbin_to_msg_name(<<"slg.protocol.v1.TaskSnapshot">>) -> 'TaskSnapshot';
+fqbin_to_msg_name(<<"slg.protocol.v1.GetTaskStatusResponse">>) -> 'GetTaskStatusResponse';
 fqbin_to_msg_name(<<"slg.protocol.v1.MarchChanged">>) -> 'MarchChanged';
 fqbin_to_msg_name(<<"slg.protocol.v1.TileChanged">>) -> 'TileChanged';
 fqbin_to_msg_name(<<"slg.protocol.v1.TaskChanged">>) -> 'TaskChanged';
@@ -6428,10 +7530,17 @@ msg_name_to_fqbin('GetMapViewResponse') -> <<"slg.protocol.v1.GetMapViewResponse
 msg_name_to_fqbin('StartWorldBuildRequest') -> <<"slg.protocol.v1.StartWorldBuildRequest">>;
 msg_name_to_fqbin('WorldBuildingSnapshot') -> <<"slg.protocol.v1.WorldBuildingSnapshot">>;
 msg_name_to_fqbin('StartWorldBuildResponse') -> <<"slg.protocol.v1.StartWorldBuildResponse">>;
+msg_name_to_fqbin('GetWorldBuildingStatusRequest') -> <<"slg.protocol.v1.GetWorldBuildingStatusRequest">>;
+msg_name_to_fqbin('GetWorldBuildingStatusResponse') -> <<"slg.protocol.v1.GetWorldBuildingStatusResponse">>;
 msg_name_to_fqbin('StartMarchRequest') -> <<"slg.protocol.v1.StartMarchRequest">>;
 msg_name_to_fqbin('PathPoint') -> <<"slg.protocol.v1.PathPoint">>;
 msg_name_to_fqbin('MarchSnapshot') -> <<"slg.protocol.v1.MarchSnapshot">>;
 msg_name_to_fqbin('StartMarchResponse') -> <<"slg.protocol.v1.StartMarchResponse">>;
+msg_name_to_fqbin('GetMarchStatusRequest') -> <<"slg.protocol.v1.GetMarchStatusRequest">>;
+msg_name_to_fqbin('GetMarchStatusResponse') -> <<"slg.protocol.v1.GetMarchStatusResponse">>;
+msg_name_to_fqbin('GetTaskStatusRequest') -> <<"slg.protocol.v1.GetTaskStatusRequest">>;
+msg_name_to_fqbin('TaskSnapshot') -> <<"slg.protocol.v1.TaskSnapshot">>;
+msg_name_to_fqbin('GetTaskStatusResponse') -> <<"slg.protocol.v1.GetTaskStatusResponse">>;
 msg_name_to_fqbin('MarchChanged') -> <<"slg.protocol.v1.MarchChanged">>;
 msg_name_to_fqbin('TileChanged') -> <<"slg.protocol.v1.TileChanged">>;
 msg_name_to_fqbin('TaskChanged') -> <<"slg.protocol.v1.TaskChanged">>;
@@ -6482,7 +7591,13 @@ get_msg_containment("slg_protocol_v1") ->
      'ErrorResponse',
      'GetMapViewRequest',
      'GetMapViewResponse',
+     'GetMarchStatusRequest',
+     'GetMarchStatusResponse',
      'GetPlayerSnapshotRequest',
+     'GetTaskStatusRequest',
+     'GetTaskStatusResponse',
+     'GetWorldBuildingStatusRequest',
+     'GetWorldBuildingStatusResponse',
      'MarchChanged',
      'MarchSnapshot',
      'PathPoint',
@@ -6496,6 +7611,7 @@ get_msg_containment("slg_protocol_v1") ->
      'StartWorldBuildRequest',
      'StartWorldBuildResponse',
      'TaskChanged',
+     'TaskSnapshot',
      'TileChanged',
      'TileSnapshot',
      'TroopSnapshot',
@@ -6523,33 +7639,40 @@ get_enum_containment("slg_protocol_v1") -> [];
 get_enum_containment(P) -> error({gpb_error, {badproto, P}}).
 
 
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.Envelope">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WsAuthRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WsAuthResponse">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PingRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PongResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.ErrorResponse">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetPlayerSnapshotRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.ResourceSnapshot">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.BuildingSnapshot">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.UpgradeCityBuildingRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.UpgradeCityBuildingResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMapViewRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TileSnapshot">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMapViewResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartWorldBuildRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WorldBuildingSnapshot">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartWorldBuildResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartMarchRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PathPoint">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PongResponse">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.MarchSnapshot">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartMarchResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetTaskStatusResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.SessionReplaced">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.MarchChanged">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TileChanged">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TaskChanged">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TroopSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMapViewRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetTaskStatusRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.Envelope">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PlayerSnapshotResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.SessionReplaced">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WsAuthRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMarchStatusRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TileSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TaskSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartWorldBuildRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetWorldBuildingStatusRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TaskChanged">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PathPoint">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.UpgradeCityBuildingRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetWorldBuildingStatusResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WorldBuildingSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartMarchResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartWorldBuildResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.BuildingSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WsAuthResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.ResourceSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TroopSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartMarchRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMarchStatusResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.ErrorResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.UpgradeCityBuildingResponse">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(E) -> error({gpb_error, {badmsg, E}}).
 
 

@@ -190,9 +190,13 @@ start_io_task(Kind, Operation, State) ->
 
 -spec handle_io_result(settlement | renewal | upgrade, term(), map()) ->
     {noreply, map()} | {stop, term(), map()}.
-handle_io_result(settlement, {ok, Resources}, State = #{snapshot := Snapshot})
-        when is_list(Resources) ->
-    State1 = reply_pending_success(State#{snapshot := Snapshot#{resources := Resources}}),
+handle_io_result(settlement, {ok, #{resources := Resources, troops := Troops}},
+        State = #{snapshot := Snapshot})
+        when is_list(Resources), is_list(Troops) ->
+    %% snapshot 请求必须合并 MySQL 刚读取的 troops；world 行军完成不经过玩家进程，
+    %% 不能依赖旧缓存或异步事件抵达顺序来更新部队坐标。
+    Snapshot1 = Snapshot#{resources := Resources, troops := Troops},
+    State1 = reply_pending_success(State#{snapshot := Snapshot1}),
     case lease_deadline_valid(State1) of
         false -> {stop, {shutdown, player_lease_expired}, State1};
         true -> maybe_start_pending_renewal(State1)

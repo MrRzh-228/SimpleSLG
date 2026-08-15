@@ -5,7 +5,7 @@
 
 -export([world/0, bootstrap_mode/0, bootstrap_retry_ms/0, lease_duration_seconds/0,
     lease_renew_interval_ms/0, lease_retry_ms/0, lease_tick_ms/0,
-    lease_max_in_flight/0, lease_max_pending/0, lease_now_ms/0,
+    lease_max_in_flight/0, lease_max_in_flight/2, lease_max_pending/0, lease_now_ms/0,
     fort_rule/0, command_max_in_flight/0, command_max_pending/0,
     command_timeout_ms/0, command_repository_module/0, march_rule/0]).
 
@@ -52,7 +52,16 @@ lease_retry_ms() -> bounded(lease_retry_ms, 1000, 100, 60000).
 -spec lease_tick_ms() -> pos_integer().
 lease_tick_ms() -> bounded(lease_tick_ms, 250, 50, 5000).
 -spec lease_max_in_flight() -> pos_integer().
-lease_max_in_flight() -> bounded(lease_max_in_flight, 4, 1, 16).
+lease_max_in_flight() ->
+    Configured = bounded(lease_max_in_flight, 3, 1, 16),
+    lease_max_in_flight(Configured, slg_store_api:mysql_pool_capacity()).
+
+%% @doc lease 续约是安全关键后台流量，但不能吃满共享 MySQL pool；pool 大于 1 时
+%% 至少保留一条连接给状态查询和世界命令，避免正常续约窗口制造 world_store_busy。
+-spec lease_max_in_flight(pos_integer(), pos_integer()) -> pos_integer().
+lease_max_in_flight(Configured, MysqlPoolCapacity)
+        when Configured > 0, MysqlPoolCapacity > 0 ->
+    min(Configured, max(1, MysqlPoolCapacity - 1)).
 -spec lease_max_pending() -> pos_integer().
 lease_max_pending() -> bounded(lease_max_pending, 128, 64, 1024).
 

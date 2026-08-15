@@ -62,20 +62,25 @@ load_snapshot(PlayerId) ->
         _ -> {error, slg_player_error:new(internal, player_snapshot_failed)}
     end.
 
-%% @doc 在同一事务中先校验玩家 lease epoch，再锁定并惰性结算全部资源。
-%% 进程缓存只能在本函数提交成功后替换，MySQL 始终是资源权威。
+%% @doc 在同一事务中先校验玩家 lease epoch，再锁定并惰性结算全部资源，同时读取
+%% 部队权威位置。行军由 world 事务直接更新 troops；把位置放入同一返回结果，避免在线
+%% 玩家进程把旧的 node-local 快照继续返回给客户端。
 -spec settle_resources(pos_integer(), binary(), pos_integer(), non_neg_integer()) ->
-    {ok, [map()]} | {error, map()}.
+    {ok, #{resources := [map()], troops := [map()]}} | {error, map()}.
 settle_resources(PlayerId, OwnerId, Epoch, NowSeconds) ->
     normalize_transaction(slg_store_api:transaction(fun(Tx) ->
         case validate_write_lease(Tx, PlayerId, OwnerId, Epoch) of
             ok ->
                 case settle_resources_tx(Tx, PlayerId, NowSeconds) of
                     {ok, Resources} ->
-                        %% lease 行从首次校验起始终持锁，接管者无法并发改 epoch；末尾再次使用
-                        %% MySQL 时钟校验有效期，防止事务在等待资源锁期间越过 lease_until 后提交。
-                        case validate_write_lease(Tx, PlayerId, OwnerId, Epoch) of
-                            ok -> {ok, Resources};
+                        case load_troops(Tx, PlayerId) of
+                            {ok, Troops} ->
+                                %% lease 行从首次校验起始终持锁，接管者无法并发改 epoch；末尾再次使用
+                                %% MySQL 时钟校验有效期，防止事务在等待资源锁期间越过 lease_until 后提交。
+                                case validate_write_lease(Tx, PlayerId, OwnerId, Epoch) of
+                                    ok -> {ok, #{resources => Resources, troops => Troops}};
+                                    {error, Reason} -> {error, Reason}
+                                end;
                             {error, Reason} -> {error, Reason}
                         end;
                     {error, Reason} -> {error, Reason}
@@ -803,12 +808,13 @@ load_buildings(Tx, CityId) ->
 
 -spec load_troops(slg_store_api:tx(), pos_integer()) -> {ok, [map()]} | {error, term()}.
 load_troops(Tx, PlayerId) ->
-    Sql = <<"SELECT id, troop_no, state, unit_count, version FROM troops "
+    Sql = <<"SELECT id, troop_no, state, unit_count, version, world_id, x, y FROM troops "
         "WHERE player_id = ? ORDER BY troop_no">>,
     case slg_store_api:query(Tx, Sql, [PlayerId]) of
         {ok, _Columns, Rows} -> {ok, [#{troop_id => Id, troop_no => TroopNo,
-            state => to_binary(State), unit_count => Units, version => Version} ||
-            [Id, TroopNo, State, Units, Version] <- Rows]};
+            state => to_binary(State), unit_count => Units, version => Version,
+            world_id => WorldId, x => X, y => Y} ||
+            [Id, TroopNo, State, Units, Version, WorldId, X, Y] <- Rows]};
         {error, Reason} -> {error, Reason}
     end.
 

@@ -2,6 +2,19 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
+building_upgrade_response_projection_test() ->
+    %% command replay 需要保留顶层 task_id，但该内部字段不能穿透已发布的响应 schema。
+    DomainResult = #{building => #{building_id => 11, slot_no => 1,
+            building_type => <<"wood_field">>, level => 1, state => <<"upgrading">>,
+            version => 2, finish_at => 123456, task_id => <<"task-12345678">>},
+        resources => [#{resource_type => <<"wood">>, amount => 900, capacity => 10000,
+            rate_per_second => 1, version => 2}],
+        task_id => <<"task-12345678">>},
+    Payload = maps:with([building, resources], DomainResult),
+    ?assertMatch({ok, _}, slg_protocol_api:encode_payload(
+        upgrade_city_building_response, Payload)),
+    ?assertEqual(false, maps:is_key(task_id, Payload)).
+
 world_readiness_rejects_unavailable_and_registry_drift_test() ->
     ?assertNot(slg_gateway_world_client:probe_nodes([], 25)),
     %% 当前节点被服务发现误报但 world bootstrap 不存在时，也不能把进程可达当成 ready。
@@ -164,6 +177,33 @@ start_march_uses_supervised_async_route_test() ->
             payload := ResponsePayload}} = slg_protocol_api:decode_envelope(Frame),
         ?assertMatch({ok, #{march := #{march_id := 42, troop_id := 8}}},
             slg_protocol_api:decode_payload(start_march_response, ResponsePayload))
+    after cleanup_dispatcher(ok)
+    end.
+
+world_task_status_uses_authenticated_async_route_test() ->
+    ok = setup_dispatcher(),
+    try
+        TaskId = <<"world-task-0001">>,
+        {ok, Payload} = slg_protocol_api:encode_payload(get_task_status_request,
+            #{task_id => TaskId}),
+        CommandId = <<"task-status-command-0001">>,
+        {ok, Envelope} = slg_protocol_api:encode_envelope(#{
+            message_type => slg_protocol_api:message_type(get_task_status_request),
+            correlation_id => <<"task-status-correlation">>, command_id => CommandId,
+            actor_id => 7, payload => Payload}),
+        State0 = #{authenticated => true, account_id => 3, player_id => 7,
+            auth_timer => undefined, metrics_counted => false, pending_world_views => #{}},
+        {[], State1} = slg_gateway_ws_handler:websocket_handle({binary, Envelope}, State0),
+        ResponseInfo = receive Message = {world_view_result, CommandId, _} -> Message
+        after 500 -> error(task_status_result_timeout)
+        end,
+        {[{binary, Frame}], State2} =
+            slg_gateway_ws_handler:websocket_info(ResponseInfo, State1),
+        ?assertEqual(#{}, maps:get(pending_world_views, State2)),
+        {ok, #{message_type := <<"world.task.status.response.v1">>,
+            payload := ResponsePayload}} = slg_protocol_api:decode_envelope(Frame),
+        ?assertMatch({ok, #{task := #{task_id := TaskId, status := <<"succeeded">>}}},
+            slg_protocol_api:decode_payload(get_task_status_response, ResponsePayload))
     after cleanup_dispatcher(ok)
     end.
 

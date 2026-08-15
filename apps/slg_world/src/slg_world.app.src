@@ -15,7 +15,7 @@
         {lease_renew_interval_ms, 5000},
         {lease_retry_ms, 1000},
         {lease_tick_ms, 250},
-        {lease_max_in_flight, 4},
+        {lease_max_in_flight, 3},
         {lease_max_pending, 128},
         {command_max_in_flight, 8},
         {command_max_pending, 128},

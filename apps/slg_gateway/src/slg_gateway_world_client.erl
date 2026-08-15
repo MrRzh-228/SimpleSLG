@@ -4,6 +4,7 @@
 %% 当前按稳定 Partition 键排列 world 节点；第 10 周 not_owner 路由仍复用同一外部请求。
 
 -export([get_map_view/4, start_world_build/2, start_march/2,
+    get_world_building_status/2, get_march_status/2, get_task_status/2,
     health/0, world_nodes/0, route_node/2, probe_nodes/2,
     probe_nodes/3]).
 
@@ -36,6 +37,29 @@ start_march(PlayerId, Command = #{world_id := WorldId, start_x := X, start_y := 
     Deadline = erlang:monotonic_time(millisecond) +
         slg_gateway_config:world_call_timeout_ms(),
     try_march_nodes(Nodes, PlayerId, Command, Deadline).
+
+-spec get_world_building_status(pos_integer(), pos_integer()) ->
+    {ok, map()} | {error, map()}.
+get_world_building_status(PlayerId, BuildingId) ->
+    query_status(get_world_building_status, PlayerId, BuildingId).
+
+-spec get_march_status(pos_integer(), pos_integer()) -> {ok, map()} | {error, map()}.
+get_march_status(PlayerId, MarchId) ->
+    query_status(get_march_status, PlayerId, MarchId).
+
+-spec get_task_status(pos_integer(), binary()) -> {ok, map()} | {error, map()}.
+get_task_status(PlayerId, TaskId) ->
+    query_status(get_task_status, PlayerId, TaskId).
+
+%% @doc 状态查询可由任意 world 节点从共享 MySQL 回答；节点候选共享同一 monotonic
+%% deadline，单个故障节点不会把客户端总等待时间按节点数放大。
+-spec query_status(atom(), pos_integer(), pos_integer() | binary()) ->
+    {ok, map()} | {error, map()}.
+query_status(Function, PlayerId, EntityId) ->
+    Nodes = ordered_nodes({world_status, PlayerId, EntityId}, world_nodes()),
+    Deadline = erlang:monotonic_time(millisecond) +
+        slg_gateway_config:world_call_timeout_ms(),
+    try_query_nodes(Nodes, Function, [PlayerId, EntityId], Deadline).
 
 %% @doc readiness 只通过 slg_world_api 稳定 facade 探测。节点数是服务发现视图，
 %% world_ready 则要求至少一个节点在严格总 deadline 内报告完成 bootstrap。
@@ -134,6 +158,24 @@ try_march_nodes([Node | Rest], PlayerId, Command, Deadline) ->
                 {error, Error = #{class := _, code := _, retryable := _}} -> {error, Error};
                 _ -> try_march_nodes(Rest, PlayerId, Command, Deadline)
             catch _:_ -> try_march_nodes(Rest, PlayerId, Command, Deadline)
+            end
+    end.
+
+-spec try_query_nodes([node()], atom(), [term()], integer()) ->
+    {ok, map()} | {error, map()}.
+try_query_nodes([], _Function, _Args, _Deadline) -> unavailable();
+try_query_nodes([Node | Rest], Function, Args, Deadline) ->
+    Remaining = Deadline - erlang:monotonic_time(millisecond),
+    case Remaining > 0 of
+        false -> unavailable();
+        true ->
+            try erpc:call(Node, slg_world_api, Function, Args, Remaining) of
+                {ok, Result} when is_map(Result) -> {ok, Result};
+                {error, #{retryable := true}} when Rest =/= [] ->
+                    try_query_nodes(Rest, Function, Args, Deadline);
+                {error, Error = #{class := _, code := _, retryable := _}} -> {error, Error};
+                _ -> try_query_nodes(Rest, Function, Args, Deadline)
+            catch _:_ -> try_query_nodes(Rest, Function, Args, Deadline)
             end
     end.
 

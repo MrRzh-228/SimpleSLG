@@ -138,16 +138,21 @@ lock_troop_and_target(Tx, PlayerId, TroopId, WorldId, SX, SY, TX, TY) ->
     TroopSql = <<"SELECT state, world_id, x, y, active_march_id FROM troops "
         "WHERE id = ? AND player_id = ? FOR UPDATE">>,
     case slg_store_api:query(Tx, TroopSql, [TroopId, PlayerId]) of
-        {ok, _Columns, [[<<"idle">>, WorldId, SX, SY, Active]]} ->
-            case nullish(Active) of
-                true -> lock_target(Tx, WorldId, TX, TY);
-                false -> {error, slg_world_error:new(conflict, troop_busy, true)}
+        {ok, _Columns, [[State, ActualWorldId, ActualX, ActualY, Active]]} ->
+            case slg_world_march:validate_troop_start(State, not nullish(Active),
+                    {ActualWorldId, ActualX, ActualY}, {WorldId, SX, SY}) of
+                ok -> lock_target(Tx, WorldId, TX, TY);
+                {error, Code} -> {error, troop_start_error(Code)}
             end;
-        {ok, _Columns, [[_State, _W, _X, _Y, _Active]]} ->
-            {error, slg_world_error:new(conflict, troop_not_idle, true)};
         {ok, _Columns, []} -> {error, slg_world_error:new(forbidden, troop_not_owned)};
         {error, Reason} -> {error, Reason}
     end.
+
+-spec troop_start_error(troop_busy | troop_not_idle | troop_origin_mismatch) -> map().
+troop_start_error(troop_origin_mismatch) ->
+    slg_world_error:new(conflict, troop_origin_mismatch, false);
+troop_start_error(Code) ->
+    slg_world_error:new(conflict, Code, true).
 
 -spec lock_target(slg_store_api:tx(), pos_integer(), non_neg_integer(), non_neg_integer()) ->
     ok | {error, term()}.

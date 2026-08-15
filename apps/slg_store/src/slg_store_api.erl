@@ -4,7 +4,7 @@
 %% 调用在进入驱动 mailbox 前必须先取得有界 lease；连接异常统一转换为可分类错误，
 %% 领域进程不应看到驱动 PID、退出信号或内部错误 term。
 
--export([health/0, query/2, query/3, transaction/1, redis/1, migrate/0,
+-export([health/0, mysql_pool_capacity/0, query/2, query/3, transaction/1, redis/1, migrate/0,
     enqueue_outbox/2, enqueue_task/2, claim_task/3, complete_task/3, retry_task/3,
     recover_tasks/1, due_task_ids/1, active_tasks_for_index/2,
     task_index_add/2, task_index_remove/1, task_candidates/2, rebuild_task_index/0,
@@ -37,6 +37,11 @@ health() ->
     Ready = ConnectionsReady andalso SchemaStatus =:= ready,
     (slg_core_api:health())#{application => slg_store, storage => Storage,
         schema_status => SchemaStatus, ready => Ready}.
+
+%% @doc 返回配置的 MySQL 准入容量，不暴露连接 PID 或内部 pool 结构。
+%% 上层后台任务可据此保留前台查询容量；实际可用性仍以每次 checkout 结果为准。
+-spec mysql_pool_capacity() -> pos_integer().
+mysql_pool_capacity() -> slg_store_config:mysql_pool_size().
 
 -spec query(iodata(), [term()]) -> query_result() | {error, store_error()}.
 query(Sql, Params) ->

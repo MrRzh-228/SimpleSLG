@@ -6,14 +6,14 @@
     command_replay_and_atomicity/1, duplicate_completion/1,
     lease_expiry_at_final_mutation/1, completion_fences_expired_claim/1,
     scheduler_to_owner_completion/1, old_epoch_new_owner/1,
-    redis_task_index_recovery/1]).
+    redis_task_index_recovery/1, status_query_is_player_scoped/1]).
 
 all() -> [world_build_migration, migration_interrupted_recovery,
     migration_drift_rejected, concurrent_same_tile_single_winner,
     command_replay_and_atomicity, duplicate_completion,
     lease_expiry_at_final_mutation, completion_fences_expired_claim,
     scheduler_to_owner_completion, old_epoch_new_owner,
-    redis_task_index_recovery].
+    redis_task_index_recovery, status_query_is_player_scoped].
 
 init_per_suite(Config) ->
     case {os:getenv("SLG_REAL_DB_TESTS"), os:getenv("SLG_STAGE11_SCHEMA"),
@@ -290,6 +290,22 @@ redis_task_index_recovery(_Config) ->
         {ok, Candidates} = slg_store_api:task_candidates(FinishAt, 100),
         true = lists:member(TaskId, Candidates),
         {ok, _, [[1]]} = count(<<"world_buildings">>, Fixture)
+    after cleanup(Fixture) end.
+
+status_query_is_player_scoped(_Config) ->
+    Fixture = fixture("status-query", 24, 2, 25, 2),
+    try
+        {ok, #{building := Started = #{building_id := BuildingId,
+                task_id := TaskId}}} = start(Fixture, command(Fixture, "status")),
+        PlayerId = maps:get(player_id, Fixture),
+        {ok, Started} = slg_world_status_repository:world_building(PlayerId, BuildingId),
+        {ok, #{task_id := TaskId, aggregate_type := <<"world_building">>,
+            aggregate_id := BuildingId}} =
+            slg_world_status_repository:task(PlayerId, TaskId),
+        {error, #{class := forbidden, code := world_building_not_found}} =
+            slg_world_status_repository:world_building(PlayerId + 1000000, BuildingId),
+        {error, #{class := forbidden, code := world_task_not_found}} =
+            slg_world_status_repository:task(PlayerId + 1000000, TaskId)
     after cleanup(Fixture) end.
 
 fixture(Prefix, CityX, CityY, X, Y) ->

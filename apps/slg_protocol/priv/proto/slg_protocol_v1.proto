@@ -123,6 +123,14 @@ message StartWorldBuildResponse {
   repeated ResourceSnapshot resources = 2;
 }
 
+message GetWorldBuildingStatusRequest {
+  uint64 building_id = 1;
+}
+
+message GetWorldBuildingStatusResponse {
+  WorldBuildingSnapshot building = 1;
+}
+
 message StartMarchRequest {
   uint64 troop_id = 1;
   uint64 world_id = 2;
@@ -152,6 +160,34 @@ message MarchSnapshot {
 
 message StartMarchResponse {
   MarchSnapshot march = 1;
+}
+
+message GetMarchStatusRequest {
+  uint64 march_id = 1;
+}
+
+message GetMarchStatusResponse {
+  MarchSnapshot march = 1;
+}
+
+message GetTaskStatusRequest {
+  string task_id = 1;
+}
+
+message TaskSnapshot {
+  string task_id = 1;
+  string task_type = 2;
+  string aggregate_type = 3;
+  uint64 aggregate_id = 4;
+  string status = 5;
+  uint64 deadline = 6;
+  uint32 attempts = 7;
+  uint32 max_attempts = 8;
+  uint64 completed_at = 9;
+}
+
+message GetTaskStatusResponse {
+  TaskSnapshot task = 1;
 }
 
 // durable outbox 先形成权威事件；第 13 周 relay 再把它投递到在线连接。
@@ -188,6 +224,10 @@ message TroopSnapshot {
   string state = 3;
   uint64 unit_count = 4;
   uint64 version = 5;
+  // 权威位置用于下一次行军的起点一致性校验，不能继续沿用主城坐标。
+  uint64 world_id = 6;
+  uint32 x = 7;
+  uint32 y = 8;
 }
 
 message PlayerSnapshotResponse {

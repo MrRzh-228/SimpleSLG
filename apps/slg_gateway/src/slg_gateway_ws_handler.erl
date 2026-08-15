@@ -146,9 +146,13 @@ handle_authenticated(Binary, State = #{player_id := PlayerId}) ->
                         correlation_id => maps:get(correlation_id, Envelope, <<>>),
                         building_id => BuildingId},
                     case slg_gateway_player_client:upgrade_building(PlayerId, Command) of
-                        {ok, Result} ->
+                        {ok, Result = #{building := _, resources := _}} ->
+                            %% 领域结果顶层 task_id 仅用于 MySQL command replay；wire response 的
+                            %% 兼容契约只包含 building/resources，任务 ID 已嵌入 building 快照。
                             reply(upgrade_city_building_response, Envelope, PlayerId,
-                                Result, State);
+                                maps:with([building, resources], Result), State);
+                        {ok, _InvalidResult} ->
+                            protocol_error(invalid_building_upgrade_result, true, Envelope, State);
                         {error, Error} -> protocol_error(maps:get(code, Error,
                             building_upgrade_failed), maps:get(retryable, Error, false),
                             Envelope, State)
@@ -197,6 +201,43 @@ handle_authenticated(Binary, State = #{player_id := PlayerId}) ->
                 false -> protocol_error(invalid_command_id, Envelope, State);
                 {error, _} -> protocol_error(invalid_march_payload, Envelope, State)
             end;
+        {ok, Envelope = #{message_type := <<"world.build.status.request.v1">>,
+                command_id := CommandId, payload := Payload}} ->
+            case valid_command_id(CommandId) andalso
+                    slg_protocol_api:decode_payload(
+                        get_world_building_status_request, Payload) of
+                {ok, #{building_id := BuildingId}} when BuildingId > 0 ->
+                    enqueue_world_request(CommandId, get_world_building_status_response,
+                        Envelope, {get_world_building_status, [PlayerId, BuildingId]}, State);
+                false -> protocol_error(invalid_command_id, Envelope, State);
+                {ok, _} -> protocol_error(invalid_world_building_query_payload,
+                    Envelope, State);
+                {error, _} -> protocol_error(invalid_world_building_query_payload,
+                    Envelope, State)
+            end;
+        {ok, Envelope = #{message_type := <<"world.march.status.request.v1">>,
+                command_id := CommandId, payload := Payload}} ->
+            case valid_command_id(CommandId) andalso
+                    slg_protocol_api:decode_payload(get_march_status_request, Payload) of
+                {ok, #{march_id := MarchId}} when MarchId > 0 ->
+                    enqueue_world_request(CommandId, get_march_status_response, Envelope,
+                        {get_march_status, [PlayerId, MarchId]}, State);
+                false -> protocol_error(invalid_command_id, Envelope, State);
+                {ok, _} -> protocol_error(invalid_march_query_payload, Envelope, State);
+                {error, _} -> protocol_error(invalid_march_query_payload, Envelope, State)
+            end;
+        {ok, Envelope = #{message_type := <<"world.task.status.request.v1">>,
+                command_id := CommandId, payload := Payload}} ->
+            case valid_command_id(CommandId) andalso
+                    slg_protocol_api:decode_payload(get_task_status_request, Payload) of
+                {ok, #{task_id := TaskId}} when byte_size(TaskId) >= 8,
+                        byte_size(TaskId) =< 64 ->
+                    enqueue_world_request(CommandId, get_task_status_response, Envelope,
+                        {get_task_status, [PlayerId, TaskId]}, State);
+                false -> protocol_error(invalid_command_id, Envelope, State);
+                {ok, _} -> protocol_error(invalid_world_task_query_payload, Envelope, State);
+                {error, _} -> protocol_error(invalid_world_task_query_payload, Envelope, State)
+            end;
         {ok, Envelope} -> protocol_error(unknown_message_type, Envelope, State);
         {error, _} -> {[{close, ?CLOSE_POLICY, <<"invalid protobuf envelope">>}], State}
     end.
@@ -228,6 +269,16 @@ world_response(start_world_build_response, {ok, Result}, Envelope,
 world_response(start_march_response, {ok, March}, Envelope,
         State = #{player_id := PlayerId}) ->
     reply(start_march_response, Envelope, PlayerId, #{march => March}, State);
+world_response(get_world_building_status_response, {ok, Building}, Envelope,
+        State = #{player_id := PlayerId}) ->
+    reply(get_world_building_status_response, Envelope, PlayerId,
+        #{building => Building}, State);
+world_response(get_march_status_response, {ok, March}, Envelope,
+        State = #{player_id := PlayerId}) ->
+    reply(get_march_status_response, Envelope, PlayerId, #{march => March}, State);
+world_response(get_task_status_response, {ok, Task}, Envelope,
+        State = #{player_id := PlayerId}) ->
+    reply(get_task_status_response, Envelope, PlayerId, #{task => Task}, State);
 world_response(_Type, {error, Error}, Envelope, State) when is_map(Error) ->
     protocol_error(maps:get(code, Error, map_view_failed),
         maps:get(retryable, Error, false), Envelope, State);

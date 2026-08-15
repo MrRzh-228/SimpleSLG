@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>SLG 本地测试客户端</title>
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <div>
+          <p class="eyebrow">DEVELOPMENT TOOL · LOCAL ONLY</p>
+          <h1>SLG 本地测试客户端</h1>
+          <p>HTTP 负责账号会话；认证后通过二进制 Protobuf WebSocket 执行游戏命令。</p>
+        </div>
+        <div class="connection-box">
+          <span id="connection-dot" class="dot offline"></span>
+          <strong id="connection-state">未连接</strong>
+          <button id="health-button" class="secondary">检查服务健康</button>
+        </div>
+      </header>
+
+      <p id="notice" class="notice" aria-live="polite">正在加载本地 Protobuf 契约…</p>
+
+      <section class="grid auth-grid">
+        <article class="card">
+          <h2>注册账号</h2>
+          <form id="register-form" class="stack">
+            <label>账号<input name="accountName" required minlength="3" maxlength="64" autocomplete="username" /></label>
+            <label>密码<input name="password" required type="password" minlength="8" autocomplete="new-password" /></label>
+            <button>注册</button>
+          </form>
+          <p id="registration-result" class="muted">注册完成后使用相同凭据登录。</p>
+        </article>
+        <article class="card">
+          <h2>登录与会话</h2>
+          <form id="login-form" class="stack">
+            <label>账号<input name="accountName" required autocomplete="username" /></label>
+            <label>密码<input name="password" required type="password" autocomplete="current-password" /></label>
+            <button>登录并连接游戏</button>
+          </form>
+          <div class="button-row">
+            <button id="refresh-button" class="secondary" disabled>刷新会话</button>
+            <button id="logout-button" class="danger" disabled>退出</button>
+          </div>
+        </article>
+      </section>
+
+      <section class="grid game-grid">
+        <article class="card span-2">
+          <div class="card-heading"><h2>玩家快照</h2><button id="snapshot-button" disabled>刷新快照</button></div>
+          <div id="player-summary" class="summary empty">登录并连接后获取玩家状态。</div>
+          <div class="snapshot-columns">
+            <div><h3>资源</h3><div id="resources" class="list empty">—</div></div>
+            <div><h3>城内建筑</h3><div id="buildings" class="list empty">—</div></div>
+            <div><h3>部队</h3><div id="troops" class="list empty">—</div></div>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2>地图视野</h2>
+          <form id="map-form" class="stack compact">
+            <label>世界 ID<input name="worldId" type="number" min="1" required /></label>
+            <div class="form-row"><label>X<input name="centerX" type="number" min="0" required /></label><label>Y<input name="centerY" type="number" min="0" required /></label></div>
+            <label>半径<input name="radius" type="number" min="0" max="10" value="2" required /></label>
+            <button disabled>查询地图</button>
+          </form>
+          <div id="map-result" class="list empty">—</div>
+        </article>
+
+        <article class="card">
+          <h2>世界建筑</h2>
+          <form id="world-build-form" class="stack compact">
+            <div class="form-row"><label>X<input name="x" type="number" min="0" required /></label><label>Y<input name="y" type="number" min="0" required /></label></div>
+            <label>建筑类型<select name="buildingType" required><option value="fort">要塞（fort）</option></select></label>
+            <button disabled>开始建造</button>
+          </form>
+          <div id="world-build-result" class="list empty">—</div>
+        </article>
+
+        <article class="card">
+          <h2>行军</h2>
+          <form id="march-form" class="stack compact">
+            <label>部队 ID<input name="troopId" type="number" min="1" required /></label>
+            <div class="form-row"><label>起点 X<input name="startX" type="number" min="0" required /></label><label>起点 Y<input name="startY" type="number" min="0" required /></label></div>
+            <div class="form-row"><label>目标 X<input name="targetX" type="number" min="0" required /></label><label>目标 Y<input name="targetY" type="number" min="0" required /></label></div>
+            <button disabled>开始行军</button>
+          </form>
+          <div id="march-result" class="list empty">—</div>
+        </article>
+
+        <article class="card span-2">
+          <div class="card-heading"><h2>命令与轮询日志</h2><button id="clear-log-button" class="secondary">清除</button></div>
+          <p class="muted">世界建筑、行军与任务在创建后每 2 秒查询一次，最多 120 次；切到后台、断线或退出时自动停止。</p>
+          <ol id="log" class="log" aria-live="polite"></ol>
+        </article>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

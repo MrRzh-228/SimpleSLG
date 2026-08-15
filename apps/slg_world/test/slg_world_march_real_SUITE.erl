@@ -4,11 +4,15 @@
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([march_migrations/1, single_partition_replay/1,
     cross_partition_exactly_once/1, old_epoch_and_task_replay/1,
-    claim_expiry_source_takeover_recovery/1]).
+    claim_expiry_source_takeover_recovery/1, status_query_is_player_scoped/1,
+    stale_origin_is_not_reported_as_busy_troop/1,
+    completed_troop_can_march_again/1]).
 
 all() -> [march_migrations, single_partition_replay,
     cross_partition_exactly_once, old_epoch_and_task_replay,
-    claim_expiry_source_takeover_recovery].
+    claim_expiry_source_takeover_recovery, status_query_is_player_scoped,
+    stale_origin_is_not_reported_as_busy_troop,
+    completed_troop_can_march_again].
 
 init_per_suite(Config) ->
     case {os:getenv("SLG_REAL_DB_TESTS"), os:getenv("SLG_STAGE12_SCHEMA"),
@@ -181,6 +185,51 @@ claim_expiry_source_takeover_recovery(_Config) ->
             ConfirmTaskId, ConfirmScheduler, NewSourceOwner, 2, MarchId),
         assert_completed(F),
         assert_outbox_count(MarchId, 5)
+    after cleanup(F) end.
+
+status_query_is_player_scoped(_Config) ->
+    F = fixture("status-query", 31, 8, 32, 8),
+    try
+        {ok, Started = #{march_id := MarchId, arrival_task_id := TaskId}} =
+            start(F, command(F, "command"), plan(F)),
+        PlayerId = maps:get(player_id, F),
+        {ok, Started} = slg_world_status_repository:march(PlayerId, MarchId),
+        {ok, #{task_id := TaskId, aggregate_type := <<"march">>,
+            aggregate_id := MarchId}} = slg_world_status_repository:task(PlayerId, TaskId),
+        {error, #{class := forbidden, code := march_not_found}} =
+            slg_world_status_repository:march(PlayerId + 1000000, MarchId),
+        {error, #{class := forbidden, code := world_task_not_found}} =
+            slg_world_status_repository:task(PlayerId + 1000000, TaskId)
+    after cleanup(F) end.
+
+stale_origin_is_not_reported_as_busy_troop(_Config) ->
+    F = fixture("stale-origin", 2, 10, 3, 10),
+    try
+        StaleCommand = (command(F, "stale-origin"))#{start_x := 1},
+        {error, #{class := conflict, code := troop_origin_mismatch,
+            retryable := false}} = start(F, StaleCommand, plan(F)),
+        {ok, _, [[0]]} = count(<<"marches">>, F),
+        {ok, _, [[<<"idle">>, null]]} = slg_store_api:query(
+            <<"SELECT state, active_march_id FROM troops WHERE id = ?">>,
+            [maps:get(troop_id, F)])
+    after cleanup(F) end.
+
+completed_troop_can_march_again(_Config) ->
+    F = fixture("consecutive", 31, 12, 32, 12),
+    try
+        {ok, First} = start(F, command(F, "outbound"), plan(F)),
+        complete(F, First),
+        ReverseF = F#{sx := maps:get(tx, F), sy := maps:get(ty, F),
+            tx := maps:get(sx, F), ty := maps:get(sy, F),
+            source_partition := maps:get(target_partition, F),
+            target_partition := maps:get(source_partition, F),
+            source_owner := maps:get(target_owner, F),
+            target_owner := maps:get(source_owner, F)},
+        {ok, Second} = start(ReverseF, command(ReverseF, "return"), plan(ReverseF)),
+        complete(ReverseF, Second),
+        assert_completed(ReverseF),
+        {ok, _, [[2]]} = count(<<"marches">>, F),
+        {ok, _, [[4]]} = count(<<"tasks">>, F)
     after cleanup(F) end.
 
 fixture(Prefix, SX, SY, TX, TY) ->
