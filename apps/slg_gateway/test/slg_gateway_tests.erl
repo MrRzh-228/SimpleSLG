@@ -229,6 +229,25 @@ oversized_world_response_returns_stable_protocol_error_test() ->
     {ok, #{error_code := <<"response_encoding_failed">>, retryable := false}} =
         slg_protocol_api:decode_payload(error_response, ErrorPayload).
 
+map_view_buildings_are_projected_through_whitelist_test() ->
+    RequestId = <<"map-buildings-command">>,
+    Envelope = #{correlation_id => <<"map-buildings-correlation">>, command_id => RequestId},
+    State = #{authenticated => true, account_id => 3, player_id => 7,
+        auth_timer => undefined, metrics_counted => false,
+        pending_world_views => #{RequestId => {get_map_view_response, Envelope}}},
+    Building = #{building_id => 11, player_id => 9, x => 3, y => 2,
+        building_type => <<"fort">>, state => <<"constructing">>, finish_at => 220,
+        owner_epoch => 4, internal_only => true},
+    View = (view(3, 2))#{buildings => [Building]},
+    {[{binary, Frame}], _} = slg_gateway_ws_handler:websocket_info(
+        {world_view_result, RequestId, {ok, View}}, State),
+    {ok, #{payload := Payload}} = slg_protocol_api:decode_envelope(Frame),
+    {ok, #{buildings := [PublicBuilding]}} = slg_protocol_api:decode_payload(
+        get_map_view_response, Payload),
+    ?assertEqual(#{building_id => 11, player_id => 9, x => 3, y => 2,
+        building_type => <<"fort">>, state => <<"constructing">>, finish_at => 220},
+        PublicBuilding).
+
 -spec setup_dispatcher() -> ok.
 setup_dispatcher() ->
     ok = application:set_env(slg_gateway, world_client_module,
@@ -283,4 +302,4 @@ flush_world_messages() ->
 
 -spec view(non_neg_integer(), non_neg_integer()) -> map().
 view(X, Y) -> #{world_id => 1, center_x => X, center_y => Y,
-    min_x => X, min_y => Y, max_x => X, max_y => Y, tiles => []}.
+    min_x => X, min_y => Y, max_x => X, max_y => Y, tiles => [], buildings => []}.

@@ -389,8 +389,12 @@ valid_command_id(_CommandId) -> false.
 -spec map_view_payload(map()) -> map().
 map_view_payload(View = #{tiles := Tiles}) ->
     PublicTileFields = [x, y, terrain_type, passable, move_cost, version],
+    %% 领域返回 map 不等于协议公开字段；建筑同样逐项投影，防止内部字段意外穿透 WS。
+    PublicBuildingFields = [building_id, player_id, x, y, building_type, state, finish_at],
+    Buildings = maps:get(buildings, View, []),
     (maps:with([world_id, center_x, center_y, min_x, min_y, max_x, max_y], View))#{
-        tiles => [maps:with(PublicTileFields, Tile) || Tile <- Tiles]}.
+        tiles => [maps:with(PublicTileFields, Tile) || Tile <- Tiles],
+        buildings => [maps:with(PublicBuildingFields, Building) || Building <- Buildings]}.
 
 -spec cancel_timer(undefined | reference()) -> ok.
 cancel_timer(undefined) -> ok;

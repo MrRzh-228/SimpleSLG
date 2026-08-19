@@ -76,8 +76,11 @@ map_view_round_trip_test() ->
         slg_protocol_api:decode_payload(get_map_view_request, RequestBinary)),
     Tile = #{x => 31, y => 31, terrain_type => <<"plain">>, passable => true,
         move_cost => 1, version => 1},
+    Building = #{building_id => 7, player_id => 9, x => 31, y => 31,
+        building_type => <<"fort">>, state => <<"constructing">>, finish_at => 123456},
     Response = #{world_id => 1, center_x => 31, center_y => 31,
-        min_x => 29, min_y => 29, max_x => 33, max_y => 33, tiles => [Tile]},
+        min_x => 29, min_y => 29, max_x => 33, max_y => 33, tiles => [Tile],
+        buildings => [Building]},
     {ok, ResponseBinary} = slg_protocol_api:encode_payload(get_map_view_response, Response),
     ?assertEqual({ok, Response},
         slg_protocol_api:decode_payload(get_map_view_response, ResponseBinary)).

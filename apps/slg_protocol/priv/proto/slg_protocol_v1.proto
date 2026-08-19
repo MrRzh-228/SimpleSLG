@@ -86,6 +86,17 @@ message TileSnapshot {
   uint64 version = 6;
 }
 
+// 地形快照保持可按 version 缓存；可变的世界要塞占用单独随视野返回，避免污染 tile 缓存语义。
+message MapBuildingSnapshot {
+  uint64 building_id = 1;
+  uint64 player_id = 2;
+  uint32 x = 3;
+  uint32 y = 4;
+  string building_type = 5;
+  string state = 6;
+  uint64 finish_at = 7;
+}
+
 message GetMapViewResponse {
   uint64 world_id = 1;
   uint32 center_x = 2;
@@ -95,6 +106,7 @@ message GetMapViewResponse {
   uint32 max_x = 6;
   uint32 max_y = 7;
   repeated TileSnapshot tiles = 8;
+  repeated MapBuildingSnapshot buildings = 9;
 }
 
 message StartWorldBuildRequest {

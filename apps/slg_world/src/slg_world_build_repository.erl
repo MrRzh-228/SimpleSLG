@@ -2,7 +2,26 @@
 
 %% @doc 世界要塞 MySQL 权威事务。开始与完成的最后一条领域 DML 都直接 JOIN
 %% partition_leases，并以数据库 UTC 时间重验 owner/epoch/lease，先验检查只用于快速失败。
--export([start_fort/6, complete_fort/5]).
+-export([start_fort/6, complete_fort/5, map_buildings_in_rect/5]).
+
+%% @doc 视野中的要塞占用直接从 MySQL 读取。它是已提交的权威事实，不依赖可重建的
+%% Partition ETS 投影或写 lease；调用方已通过地图边界校验，使矩形行数有视野面积上界。
+-spec map_buildings_in_rect(pos_integer(), non_neg_integer(), non_neg_integer(),
+    non_neg_integer(), non_neg_integer()) -> {ok, [map()]} | {error, map()}.
+map_buildings_in_rect(WorldId, MinX, MinY, MaxX, MaxY)
+        when is_integer(WorldId), WorldId > 0,
+            is_integer(MinX), MinX >= 0, is_integer(MinY), MinY >= 0,
+            is_integer(MaxX), MaxX >= MinX, is_integer(MaxY), MaxY >= MinY ->
+    Sql = <<"SELECT id, player_id, x, y, building_type, state, "
+        "CAST(UNIX_TIMESTAMP(finish_at) AS UNSIGNED) FROM world_buildings "
+        "WHERE world_id = ? AND x BETWEEN ? AND ? AND y BETWEEN ? AND ?">>,
+    case slg_store_api:query(Sql, [WorldId, MinX, MaxX, MinY, MaxY]) of
+        {ok, _Columns, Rows} -> {ok, [map_building(Row) || Row <- Rows]};
+        {error, Error} -> {error, slg_world_error:from_store(Error)};
+        _ -> {error, slg_world_error:new(internal, map_buildings_query_failed, true)}
+    end;
+map_buildings_in_rect(_WorldId, _MinX, _MinY, _MaxX, _MaxY) ->
+    {error, slg_world_error:new(validation, invalid_map_buildings_bounds)}.
 
 -spec start_fort(pos_integer(), binary(), pos_integer(), map(), non_neg_integer(), map()) ->
     {ok, map()} | {error, map()}.
@@ -381,6 +400,16 @@ normalize({error, #{code := _} = Error}, _Fallback) -> {error, Error};
 normalize({error, StoreError}, _Fallback) when is_map(StoreError) ->
     {error, slg_world_error:from_store(StoreError)};
 normalize(_Other, Fallback) -> {error, slg_world_error:new(internal, Fallback)}.
+
+-spec map_building([term()]) -> map().
+map_building([Id, PlayerId, X, Y, Type, State, FinishAt]) ->
+    #{building_id => integer(Id), player_id => integer(PlayerId), x => integer(X),
+        y => integer(Y), building_type => to_binary(Type), state => to_binary(State),
+        finish_at => integer(FinishAt)}.
+
+-spec integer(term()) -> non_neg_integer().
+integer(Value) when is_integer(Value), Value >= 0 -> Value;
+integer(Value) when is_binary(Value) -> binary_to_integer(Value).
 
 -spec nullish(term()) -> boolean().
 nullish(null) -> true;

@@ -4,6 +4,7 @@
 -export([world_build_migration/1, migration_interrupted_recovery/1,
     migration_drift_rejected/1, concurrent_same_tile_single_winner/1,
     command_replay_and_atomicity/1, duplicate_completion/1,
+    map_building_query_tracks_lifecycle/1,
     lease_expiry_at_final_mutation/1, completion_fences_expired_claim/1,
     scheduler_to_owner_completion/1, old_epoch_new_owner/1,
     redis_task_index_recovery/1, status_query_is_player_scoped/1]).
@@ -11,6 +12,7 @@
 all() -> [world_build_migration, migration_interrupted_recovery,
     migration_drift_rejected, concurrent_same_tile_single_winner,
     command_replay_and_atomicity, duplicate_completion,
+    map_building_query_tracks_lifecycle,
     lease_expiry_at_final_mutation, completion_fences_expired_claim,
     scheduler_to_owner_completion, old_epoch_new_owner,
     redis_task_index_recovery, status_query_is_player_scoped].
@@ -129,6 +131,28 @@ duplicate_completion(_Config) ->
             <<"SELECT wb.state, wb.version, t.status FROM world_buildings wb "
                 "JOIN tasks t ON t.task_id = wb.task_id WHERE wb.id = ?">>, [BuildingId]),
         {ok, _, [[4]]} = count(<<"outbox_events">>, Fixture)
+    after cleanup(Fixture) end.
+
+%% 视野查询复用这一只读 repository；建造与完成仍经原有 MySQL 事务，确保返回的状态
+%% 是同一条 world_buildings 权威记录而不是测试专用投影。
+map_building_query_tracks_lifecycle(_Config) ->
+    Fixture = fixture("map-buildings", 12, 6, 13, 6),
+    try
+        {ok, #{building := #{building_id := BuildingId, task_id := TaskId}}} =
+            start(Fixture, command(Fixture, "map-buildings")),
+        {ok, [#{building_id := BuildingId, player_id := PlayerId,
+            x := 13, y := 6, building_type := <<"fort">>,
+            state := <<"constructing">>, finish_at := FinishAt}]} =
+            slg_world_build_repository:map_buildings_in_rect(1, 12, 5, 14, 7),
+        true = is_integer(PlayerId) andalso PlayerId > 0,
+        true = is_integer(FinishAt) andalso FinishAt > 0,
+        ok = make_due(TaskId, BuildingId),
+        SchedulerOwner = unique_id("map-buildings-scheduler"),
+        {ok, _} = slg_store_api:claim_task(TaskId, SchedulerOwner, 30),
+        {ok, #{outcome := completed}} = slg_world_build_repository:complete_fort(
+            TaskId, SchedulerOwner, maps:get(owner_id, Fixture), 1, BuildingId),
+        {ok, [#{building_id := BuildingId, state := <<"completed">>}]} =
+            slg_world_build_repository:map_buildings_in_rect(1, 12, 5, 14, 7)
     after cleanup(Fixture) end.
 
 lease_expiry_at_final_mutation(_Config) ->

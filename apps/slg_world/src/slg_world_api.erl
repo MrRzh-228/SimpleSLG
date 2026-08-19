@@ -131,15 +131,26 @@ get_validated_view(WorldId, CenterX, CenterY, Radius, World) ->
                 true ->
                     PartitionIds = slg_world_map:partitions_for_bounds(WorldId, Bounds, World),
                     case collect_tiles(PartitionIds, Bounds, []) of
-                        {ok, Tiles} -> {ok, Bounds#{world_id => WorldId,
-                            center_x => CenterX, center_y => CenterY,
-                            tiles => lists:sort(fun tile_before/2, Tiles)}};
+                        {ok, Tiles} -> add_map_buildings(WorldId, CenterX, CenterY,
+                            Bounds, lists:sort(fun tile_before/2, Tiles));
                         {error, _} -> failure(retryable, partition_unavailable, true)
                     end;
                 false -> failure(retryable, world_bootstrapping, true)
             end;
         {error, invalid_coordinate} -> failure(validation, invalid_coordinate, false);
         {error, invalid_view_radius} -> failure(validation, invalid_view_radius, false)
+    end.
+
+%% 占用漏画会让客户端把地块误判为空闲，因此存储暂不可用时明确失败并让客户端重试，
+%% 不能把错误静默降级为空 buildings；开始建造仍由 MySQL 唯一键作最终并发裁决。
+-spec add_map_buildings(pos_integer(), integer(), integer(), slg_world_map:bounds(), [map()]) ->
+    {ok, map()} | {error, map()}.
+add_map_buildings(WorldId, CenterX, CenterY,
+        Bounds = #{min_x := MinX, min_y := MinY, max_x := MaxX, max_y := MaxY}, Tiles) ->
+    case slg_world_build_repository:map_buildings_in_rect(WorldId, MinX, MinY, MaxX, MaxY) of
+        {ok, Buildings} -> {ok, Bounds#{world_id => WorldId,
+            center_x => CenterX, center_y => CenterY, tiles => Tiles, buildings => Buildings}};
+        {error, _} -> failure(retryable, world_store_unavailable, true)
     end.
 
 -spec collect_tiles([slg_world_map:partition_id()], slg_world_map:bounds(), [[map()]]) ->

@@ -2,11 +2,11 @@
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([persistent_map_bootstrap/1, partition_restart_rebuilds_projection/1,
-    database_projection_drift_is_not_overwritten/1]).
+    database_projection_drift_is_not_overwritten/1, map_view_returns_buildings/1]).
 
 -spec all() -> [atom()].
 all() -> [persistent_map_bootstrap, partition_restart_rebuilds_projection,
-    database_projection_drift_is_not_overwritten].
+    database_projection_drift_is_not_overwritten, map_view_returns_buildings].
 
 -spec init_per_suite(list()) -> list() | {skip, string()}.
 init_per_suite(Config) ->
@@ -92,6 +92,42 @@ database_projection_drift_is_not_overwritten(_Config) ->
             <<"UPDATE tiles SET version = 1 WHERE world_id = 1 AND x = 0 AND y = 0">>, [])
     end,
     ok = eventually(fun() -> maps:get(ready, slg_world_api:health(), false) end, 10000),
+    ok.
+
+%% map.view 读取与 tile 投影不同的可变占用事实；这里直接更新已提交的 MySQL 行，
+%% 验证不会依赖 Partition ETS 刷新，且 constructing/completed 状态均能随视野返回。
+-spec map_view_returns_buildings(list()) -> ok.
+map_view_returns_buildings(_Config) ->
+    Suffix = integer_to_binary(erlang:unique_integer([positive, monotonic])),
+    Base = 2000000000000 + erlang:unique_integer([positive, monotonic]) * 10,
+    AccountId = Base, PlayerId = Base + 1,
+    AccountName = <<"map-view-account-", Suffix/binary>>,
+    PlayerName = <<"map-view-player-", Suffix/binary>>,
+    TaskId = <<"map-view-task-", Suffix/binary>>,
+    X = 250, Y = 250,
+    ok = slg_store_api:query(<<"INSERT INTO accounts (id, account_name, password_hash) "
+        "VALUES (?, ?, ?)">>, [AccountId, AccountName, binary:copy(<<"x">>, 60)]),
+    ok = slg_store_api:query(<<"INSERT INTO players "
+        "(id, account_id, world_id, player_name, player_name_normalized) "
+        "VALUES (?, ?, 1, ?, ?)">>, [PlayerId, AccountId, PlayerName, PlayerName]),
+    try
+        ok = slg_store_api:query(<<"INSERT INTO world_buildings "
+            "(world_id, player_id, x, y, partition_x, partition_y, building_type, state, "
+            "task_id, owner_epoch, started_at, finish_at) VALUES "
+            "(1, ?, ?, ?, 7, 7, 'fort', 'constructing', ?, 1, UTC_TIMESTAMP(6), "
+            "DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 120 SECOND))">>, [PlayerId, X, Y, TaskId]),
+        {ok, #{buildings := [#{player_id := PlayerId, x := X, y := Y,
+            building_type := <<"fort">>, state := <<"constructing">>}]}} =
+            slg_world_api:get_map_view(1, X, Y, 0),
+        ok = slg_store_api:query(<<"UPDATE world_buildings SET state = 'completed' "
+            "WHERE task_id = ?">>, [TaskId]),
+        {ok, #{buildings := [#{state := <<"completed">>}]}} =
+            slg_world_api:get_map_view(1, X, Y, 0)
+    after
+        _ = slg_store_api:query(<<"DELETE FROM world_buildings WHERE task_id = ?">>, [TaskId]),
+        _ = slg_store_api:query(<<"DELETE FROM players WHERE id = ?">>, [PlayerId]),
+        _ = slg_store_api:query(<<"DELETE FROM accounts WHERE id = ?">>, [AccountId])
+    end,
     ok.
 
 -spec storage_ready() -> boolean().
