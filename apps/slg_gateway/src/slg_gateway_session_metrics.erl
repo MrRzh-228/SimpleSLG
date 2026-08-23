@@ -3,7 +3,7 @@
 
 %% @doc 监视已认证 WebSocket 并维护本节点 gauge；异常断开通过 DOWN 回收，不依赖 Cowboy terminate。
 
--export([start_link/0, authenticated/1, disconnected/1]).
+-export([start_link/0, authenticated/1, disconnected/1, scheduler_readiness/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -spec start_link() -> gen_server:start_ret().
@@ -20,7 +20,23 @@ init([]) ->
     _ = prometheus_gauge:declare([{name, slg_gateway_authenticated_websockets},
         {help, "Number of authenticated WebSocket connections on this gateway."}]),
     _ = prometheus_gauge:set(slg_gateway_authenticated_websockets, 0),
+    _ = prometheus_gauge:declare([{name, slg_gateway_scheduler_nodes},
+        {help, "Scheduler nodes visible to Gateway service discovery."}]),
+    _ = prometheus_gauge:declare([{name, slg_gateway_scheduler_ready},
+        {help, "Whether a scheduler passed the bounded deep readiness probe."}]),
     {ok, #{monitors => #{}}}.
+
+%% readiness 只输出低基数聚合值，节点名称和存储错误不进入 label。
+-spec scheduler_readiness(non_neg_integer(), boolean()) -> ok.
+scheduler_readiness(NodeCount, Ready) ->
+    try
+        _ = prometheus_gauge:set(slg_gateway_scheduler_nodes, NodeCount),
+        _ = prometheus_gauge:set(slg_gateway_scheduler_ready,
+            case Ready of true -> 1; false -> 0 end),
+        ok
+    catch
+        _:_ -> ok
+    end.
 
 -spec handle_call(term(), gen_server:from(), map()) -> {reply, term(), map()}.
 handle_call({authenticated, Pid}, _From, State = #{monitors := Monitors}) ->

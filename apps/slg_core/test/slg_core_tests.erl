@@ -4,6 +4,27 @@
 
 -export([utc_seconds/0]).
 
+production_secret_contract_is_role_scoped_test() ->
+    ?assertEqual([], slg_core_runtime_config:required_secrets(gateway)),
+    ?assertEqual(["SLG_MYSQL_PASSWORD", "SLG_REDIS_PASSWORD", "SLG_JWT_SECRET"],
+        slg_core_runtime_config:required_secrets(logic)),
+    ?assertEqual(["SLG_MYSQL_PASSWORD", "SLG_REDIS_PASSWORD"],
+        slg_core_runtime_config:required_secrets(scheduler)),
+    ?assertEqual(["SLG_MYSQL_PASSWORD"],
+        slg_core_runtime_config:required_secrets(migrate)),
+    ?assertEqual("slg_migrate", slg_core_runtime_config:expected_mysql_user(migrate)),
+    ?assertEqual("slg_app", slg_core_runtime_config:expected_mysql_user(world)).
+
+production_secret_contract_rejects_weak_and_placeholders_test() ->
+    ?assertEqual({error, weak}, slg_core_runtime_config:validate_secret("too-short")),
+    ?assertEqual({error, placeholder}, slg_core_runtime_config:validate_secret(
+        "replace-this-development-secret-000000000000")),
+    ?assertEqual(ok, slg_core_runtime_config:validate_secret(
+        "f3BqN8_uC6pR2wX9-vL4aM7zK5tD1sH0")),
+    %% 验证函数只返回分类，禁止把原值带入错误项。
+    ?assertNot(lists:member("too-short", tuple_to_list(
+        slg_core_runtime_config:validate_secret("too-short")))).
+
 valid_game_config_test() ->
     Config = valid_config(),
     ?assertEqual(ok, slg_core_config:validate(Config)).

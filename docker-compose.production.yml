@@ -1,0 +1,240 @@
+x-slg-secret-paths-validated: ${SLG_SECRET_PATHS_VALIDATED:?run ops/docker/compose-production.sh instead of docker compose directly}
+
+x-common-environment: &common-environment
+  SLG_RUNTIME_MODE: production
+  SLG_STORE_ENABLED: "true"
+  SLG_SECRET_DIR: /run/secrets
+  SLG_CLUSTER_SEEDS: slg_gateway@gateway,slg_logic_a@logic-a,slg_logic_b@logic-b,slg_world_a@world-a,slg_world_b@world-b,slg_scheduler_a@scheduler-a,slg_scheduler_b@scheduler-b
+  SLG_MYSQL_HOST: mysql
+  SLG_MYSQL_PORT: "3306"
+  SLG_MYSQL_DATABASE: ${SLG_MYSQL_DATABASE:-slg}
+  SLG_REDIS_HOST: redis
+  SLG_REDIS_PORT: "6379"
+  SLG_MYSQL_POOL_SIZE: ${SLG_MYSQL_POOL_SIZE:-4}
+  SLG_REDIS_POOL_SIZE: ${SLG_REDIS_POOL_SIZE:-2}
+  SLG_SCHEDULER_READINESS_TIMEOUT_MS: ${SLG_SCHEDULER_READINESS_TIMEOUT_MS:-200}
+
+x-app-node: &app-node
+  image: slg-server:production
+  build:
+    context: .
+    dockerfile: ops/docker/Dockerfile.prod
+  restart: unless-stopped
+  depends_on:
+    provision-db:
+      condition: service_completed_successfully
+  networks: [slg-private]
+  healthcheck:
+    test: ["CMD", "/usr/local/bin/slg-entrypoint", "health"]
+    interval: 10s
+    timeout: 5s
+    retries: 12
+    start_period: 20s
+
+x-app-secrets: &app-secrets
+  - source: slg_cookie
+    target: SLG_COOKIE
+  - source: slg_app_mysql_password
+    target: SLG_MYSQL_PASSWORD
+  - source: slg_redis_password
+    target: SLG_REDIS_PASSWORD
+
+x-logic-secrets: &logic-secrets
+  - source: slg_cookie
+    target: SLG_COOKIE
+  - source: slg_app_mysql_password
+    target: SLG_MYSQL_PASSWORD
+  - source: slg_redis_password
+    target: SLG_REDIS_PASSWORD
+  - source: slg_jwt_secret
+    target: SLG_JWT_SECRET
+
+services:
+  mysql:
+    image: mysql:8.4.10
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${SLG_MYSQL_DATABASE:-slg}
+      MYSQL_USER: slg_migrate
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_migrate_password
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+      TZ: UTC
+    secrets: [mysql_root_password, mysql_migrate_password]
+    volumes:
+      - slg-production-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$(cat /run/secrets/mysql_root_password) mysqladmin ping -h 127.0.0.1 -uroot --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [slg-private]
+
+  redis:
+    image: redis:8.2.8-alpine
+    restart: unless-stopped
+    secrets: [slg_redis_password]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        install -m 0700 -d /tmp/slg-redis
+        printf 'bind 0.0.0.0\nprotected-mode yes\nappendonly yes\nrequirepass %s\n' "$$(cat /run/secrets/slg_redis_password)" > /tmp/slg-redis/redis.conf
+        chmod 0600 /tmp/slg-redis/redis.conf
+        exec redis-server /tmp/slg-redis/redis.conf
+    volumes:
+      - slg-production-redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /run/secrets/slg_redis_password) redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [slg-private]
+
+  provision-db:
+    image: mysql:8.4.10
+    restart: "no"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      SLG_MYSQL_DATABASE: ${SLG_MYSQL_DATABASE:-slg}
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+      SLG_APP_PASSWORD_FILE: /run/secrets/slg_app_mysql_password
+    secrets: [mysql_root_password, slg_app_mysql_password]
+    entrypoint: ["/bin/sh", "/opt/slg/provision-db.sh"]
+    volumes:
+      - ./ops/docker/provision-db.sh:/opt/slg/provision-db.sh:ro
+    networks: [slg-private]
+
+  migrate:
+    image: slg-server:production
+    build:
+      context: .
+      dockerfile: ops/docker/Dockerfile.prod
+    restart: "no"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      <<: *common-environment
+      SLG_ROLE: migrate
+      SLG_NODE_BASENAME: slg_migrate
+      SLG_MYSQL_USER: slg_migrate
+    secrets:
+      - source: slg_cookie
+        target: SLG_COOKIE
+      - source: mysql_migrate_password
+        target: SLG_MYSQL_PASSWORD
+    networks: [slg-private]
+
+  gateway:
+    <<: *app-node
+    hostname: gateway
+    environment:
+      <<: *common-environment
+      SLG_ROLE: gateway
+      SLG_NODE_BASENAME: slg_gateway
+      SLG_STORE_ENABLED: "false"
+      SLG_HTTP_BIND: 0.0.0.0
+      SLG_HTTP_PORT: "8080"
+    secrets:
+      - source: slg_cookie
+        target: SLG_COOKIE
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health/ready >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+
+  logic-a: &logic-node
+    <<: *app-node
+    hostname: logic-a
+    environment:
+      <<: *common-environment
+      SLG_ROLE: logic
+      SLG_NODE_BASENAME: slg_logic_a
+      SLG_MYSQL_USER: slg_app
+    secrets: *logic-secrets
+
+  logic-b:
+    <<: *logic-node
+    hostname: logic-b
+    environment:
+      <<: *common-environment
+      SLG_ROLE: logic
+      SLG_NODE_BASENAME: slg_logic_b
+      SLG_MYSQL_USER: slg_app
+
+  world-a: &world-node
+    <<: *app-node
+    hostname: world-a
+    environment:
+      <<: *common-environment
+      SLG_ROLE: world
+      SLG_NODE_BASENAME: slg_world_a
+      SLG_MYSQL_USER: slg_app
+    secrets: *app-secrets
+
+  world-b:
+    <<: *world-node
+    hostname: world-b
+    environment:
+      <<: *common-environment
+      SLG_ROLE: world
+      SLG_NODE_BASENAME: slg_world_b
+      SLG_MYSQL_USER: slg_app
+
+  scheduler-a: &scheduler-node
+    <<: *app-node
+    hostname: scheduler-a
+    environment:
+      <<: *common-environment
+      SLG_ROLE: scheduler
+      SLG_NODE_BASENAME: slg_scheduler_a
+      SLG_MYSQL_USER: slg_app
+    secrets: *app-secrets
+
+  scheduler-b:
+    <<: *scheduler-node
+    hostname: scheduler-b
+    environment:
+      <<: *common-environment
+      SLG_ROLE: scheduler
+      SLG_NODE_BASENAME: slg_scheduler_b
+      SLG_MYSQL_USER: slg_app
+
+  frontend:
+    image: slg-web:production
+    build:
+      context: ../SLG_WEB
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      gateway:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SLG_PUBLIC_PORT:-8080}:8080"
+    networks: [slg-private]
+
+secrets:
+  slg_cookie:
+    file: ${SLG_COOKIE_FILE:?SLG_COOKIE_FILE is required}
+  mysql_root_password:
+    file: ${SLG_MYSQL_ROOT_PASSWORD_FILE:?SLG_MYSQL_ROOT_PASSWORD_FILE is required}
+  mysql_migrate_password:
+    file: ${SLG_MYSQL_MIGRATE_PASSWORD_FILE:?SLG_MYSQL_MIGRATE_PASSWORD_FILE is required}
+  slg_app_mysql_password:
+    file: ${SLG_MYSQL_APP_PASSWORD_FILE:?SLG_MYSQL_APP_PASSWORD_FILE is required}
+  slg_redis_password:
+    file: ${SLG_REDIS_PASSWORD_FILE:?SLG_REDIS_PASSWORD_FILE is required}
+  slg_jwt_secret:
+    file: ${SLG_JWT_SECRET_FILE:?SLG_JWT_SECRET_FILE is required}
+
+volumes:
+  slg-production-mysql-data:
+  slg-production-redis-data:
+
+networks:
+  slg-private:
+    driver: bridge
+    internal: true

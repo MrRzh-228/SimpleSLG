@@ -33,6 +33,82 @@ parallel_world_readiness_finds_ready_and_cleans_batch_test() ->
     receive after 20 -> ok end,
     ?assertEqual(MessagesBefore, element(2, process_info(self(), messages))).
 
+scheduler_readiness_rejects_unavailable_and_registry_drift_test() ->
+    ?assertNot(slg_gateway_scheduler_client:probe_nodes([], 25)),
+    %% 仅节点可达不代表 durable delivery worker 与存储路径可用。
+    ?assertNot(slg_gateway_scheduler_client:probe_nodes([node()], 50)).
+
+parallel_scheduler_readiness_finds_ready_and_cleans_batch_test() ->
+    MessagesBefore = element(2, process_info(self(), messages)),
+    Started = erlang:monotonic_time(millisecond),
+    Probe = fun
+        ('ready@probe', _Timeout) -> receive after 10 -> true end;
+        (_BadNode, Timeout) -> receive after Timeout + 100 -> false end
+    end,
+    ?assert(slg_gateway_scheduler_client:probe_nodes(
+        ['bad-one@probe', 'bad-two@probe', 'ready@probe'], 80, Probe)),
+    ?assert(erlang:monotonic_time(millisecond) - Started < 80),
+    receive after 20 -> ok end,
+    ?assertEqual(MessagesBefore, element(2, process_info(self(), messages))).
+
+scheduler_readiness_uses_one_bounded_deadline_test() ->
+    Started = erlang:monotonic_time(millisecond),
+    Slow = fun(_Node, Timeout) -> receive after Timeout + 100 -> false end end,
+    ?assertNot(slg_gateway_scheduler_client:probe_nodes(
+        ['slow-one@probe', 'slow-two@probe', 'slow-three@probe'], 40, Slow)),
+    ?assert(erlang:monotonic_time(millisecond) - Started < 140).
+
+scheduler_readiness_caps_and_rotates_large_candidate_sets_test() ->
+    Nodes = [list_to_atom("scheduler-probe-" ++ integer_to_list(N)) ||
+        N <- lists:seq(1, 20)],
+    {First, NextRotation} =
+        slg_gateway_scheduler_client:select_probe_nodes_for_test(Nodes, 0),
+    {Second, _} = slg_gateway_scheduler_client:select_probe_nodes_for_test(
+        Nodes, NextRotation),
+    ?assertEqual(8, length(First)),
+    ?assertEqual(8, length(Second)),
+    ?assertNotEqual(First, Second),
+    Parent = self(),
+    Probe = fun(Node, _Timeout) -> Parent ! {bounded_probe, Node}, false end,
+    ?assertNot(slg_gateway_scheduler_client:probe_nodes(Nodes, 100, Probe)),
+    ?assertEqual(8, length(collect_tagged_messages(bounded_probe, []))).
+
+scheduler_readiness_single_flight_and_dual_ttl_cache_test() ->
+    with_scheduler_client(fun() ->
+        Nodes = [list_to_atom("scheduler-cache-" ++ integer_to_list(N)) ||
+            N <- lists:seq(1, 16)],
+        Parent = self(),
+        SlowFailure = fun(Node, _Timeout) ->
+            Parent ! {failure_probe, Node},
+            receive after 30 -> false end
+        end,
+        Callers = [spawn(fun() ->
+            Parent ! {health_result, slg_gateway_scheduler_client:health_for_test(
+                Nodes, 100, SlowFailure)}
+        end) || _ <- lists:seq(1, 20)],
+        lists:foreach(fun(_Pid) ->
+            receive {health_result, #{scheduler_ready := false}} -> ok
+            after 1000 -> error(readiness_result_timeout)
+            end
+        end, Callers),
+        ?assertEqual(8, length(collect_tagged_messages(failure_probe, []))),
+        ?assertEqual(8, maps:get(rotation,
+            sys:get_state(slg_gateway_scheduler_client))),
+        ?assertMatch(#{scheduler_ready := false},
+            slg_gateway_scheduler_client:health_for_test(Nodes, 100, SlowFailure)),
+        ?assertEqual([], collect_tagged_messages(failure_probe, [])),
+        ok = slg_gateway_scheduler_client:reset_cache_for_eunit(),
+        Success = fun(Node, _Timeout) -> Parent ! {success_probe, Node}, true end,
+        ?assertMatch(#{scheduler_ready := true},
+            slg_gateway_scheduler_client:health_for_test(Nodes, 100, Success)),
+        %% 成功窗口必须保留；否则下一次成功 TTL 过期会轮到未知窗口并抖成 false。
+        ?assertEqual(0, maps:get(rotation,
+            sys:get_state(slg_gateway_scheduler_client))),
+        ?assertMatch(#{scheduler_ready := true},
+            slg_gateway_scheduler_client:health_for_test(Nodes, 100, Success)),
+        ?assert(length(collect_tagged_messages(success_probe, [])) =< 8)
+    end).
+
 bounded_async_world_admission_test() ->
     ok = setup_dispatcher(),
     try
@@ -626,6 +702,32 @@ flush_world_messages() ->
         {world_test_started, _} -> flush_world_messages();
         {world_view_result, _, _} -> flush_world_messages()
     after 0 -> ok
+    end.
+
+-spec collect_tagged_messages(atom(), [term()]) -> [term()].
+collect_tagged_messages(Tag, Acc) ->
+    receive
+        {Tag, Value} -> collect_tagged_messages(Tag, [Value | Acc])
+    after 20 -> lists:reverse(Acc)
+    end.
+
+-spec with_scheduler_client(fun(() -> term())) -> term().
+with_scheduler_client(Fun) ->
+    Owned = case whereis(slg_gateway_scheduler_client) of
+        undefined ->
+            {ok, StartedPid} = slg_gateway_scheduler_client:start_link(),
+            unlink(StartedPid),
+            {owned, StartedPid};
+        ExistingPid -> {shared, ExistingPid}
+    end,
+    ok = slg_gateway_scheduler_client:reset_cache_for_eunit(),
+    try Fun()
+    after
+        case Owned of
+            {owned, OwnedPid} -> exit(OwnedPid, shutdown),
+                wait_stopped(slg_gateway_scheduler_client, 500);
+            {shared, _SharedPid} -> ok
+        end
     end.
 
 -spec view(non_neg_integer(), non_neg_integer()) -> map().

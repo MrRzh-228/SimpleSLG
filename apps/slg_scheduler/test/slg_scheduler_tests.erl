@@ -9,6 +9,36 @@ health_facade_is_safe_without_workers_test() ->
     ?assertEqual(false, maps:get(running, maps:get(outbox_worker, Health))),
     ?assertEqual(false, maps:get(running, maps:get(delivery_worker, Health))).
 
+readiness_requires_delivery_worker_and_store_test() ->
+    ?assertEqual(#{ready => true, delivery_worker_ready => true,
+            delivery_store_ready => true},
+        slg_scheduler_api:readiness_from_health(#{
+            delivery_worker => #{running => true}, delivery_store => #{pending => 0}})),
+    ?assertMatch(#{ready := false, delivery_worker_ready := false,
+            delivery_store_ready := true},
+        slg_scheduler_api:readiness_from_health(#{
+            delivery_worker => #{running => false}, delivery_store => #{pending => 0}})),
+    ?assertMatch(#{ready := false, delivery_worker_ready := true,
+            delivery_store_ready := false},
+        slg_scheduler_api:readiness_from_health(#{
+            delivery_worker => #{running => true},
+            delivery_store => {error, #{code => store_unavailable}}})).
+
+readiness_accepts_only_successful_cheap_store_probe_test() ->
+    ?assertMatch(#{ready := true, delivery_store_ready := true},
+        slg_scheduler_api:readiness_from_dependencies(#{running => true},
+            {ok, [<<"1">>], [[1]]})),
+    ?assertMatch(#{ready := false, delivery_store_ready := false},
+        slg_scheduler_api:readiness_from_dependencies(#{running => true},
+            {error, #{code => store_busy}})),
+    ?assertMatch(#{ready := false, delivery_worker_ready := false},
+        slg_scheduler_api:readiness_from_dependencies(#{running => false},
+            {ok, [<<"1">>], [[1]]})).
+
+readiness_reserves_remote_return_budget_test() ->
+    ?assertEqual(175, slg_scheduler_api:readiness_store_timeout_for_test(200)),
+    ?assertEqual(1, slg_scheduler_api:readiness_store_timeout_for_test(10)).
+
 task_bus_rejects_non_pid_test() ->
     ?assertEqual({error, invalid_subscriber}, slg_scheduler_api:subscribe_tasks(not_a_pid)),
     ?assertEqual({error, invalid_subscriber}, slg_scheduler_api:subscribe_events(not_a_pid)),

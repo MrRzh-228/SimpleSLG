@@ -27,9 +27,12 @@ health(live) -> {200, public_health()};
 health(ready) ->
     Health = public_health(),
     WorldHealth = slg_gateway_world_client:health(),
-    ReadyHealth = maps:merge(Health, WorldHealth),
+    SchedulerHealth = slg_gateway_scheduler_client:health(),
+    ReadyHealth = maps:merge(maps:merge(Health, WorldHealth), SchedulerHealth),
     DeliveryRunning = maps:get(running, maps:get(delivery_admission, Health), false),
-    SchedulerReady = maps:get(scheduler_nodes, Health, 0) > 0,
+    SchedulerNodes = maps:get(scheduler_nodes, SchedulerHealth, 0),
+    SchedulerReady = maps:get(scheduler_ready, SchedulerHealth, false),
+    ok = slg_gateway_session_metrics:scheduler_readiness(SchedulerNodes, SchedulerReady),
     case {slg_gateway_account_client:health(), maps:get(world_ready, WorldHealth),
             DeliveryRunning, SchedulerReady} of
         {{ok, #{ready := true}}, true, true, true} ->

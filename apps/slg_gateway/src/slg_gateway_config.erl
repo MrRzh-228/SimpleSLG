@@ -6,6 +6,7 @@
     account_call_timeout_ms/0, websocket_auth_timeout_ms/0,
     websocket_idle_timeout_ms/0, world_call_timeout_ms/0,
     world_readiness_timeout_ms/0, world_max_in_flight/0,
+    scheduler_readiness_timeout_ms/0,
     delivery_ack_timeout_ms/0, delivery_per_connection_limit/0,
     delivery_node_limit/0, delivery_mailbox_limit/0]).
 
@@ -42,6 +43,12 @@ world_call_timeout_ms() ->
 -spec world_readiness_timeout_ms() -> pos_integer().
 world_readiness_timeout_ms() ->
     integer_env("SLG_WORLD_READINESS_TIMEOUT_MS", world_readiness_timeout_ms, 200, 25, 1000).
+
+%% readiness 是负载均衡器高频探测路径，所有 scheduler 候选共享同一个短 deadline。
+-spec scheduler_readiness_timeout_ms() -> pos_integer().
+scheduler_readiness_timeout_ms() ->
+    integer_env("SLG_SCHEDULER_READINESS_TIMEOUT_MS",
+        scheduler_readiness_timeout_ms, 200, 25, 1000).
 
 -spec world_max_in_flight() -> pos_integer().
 world_max_in_flight() ->

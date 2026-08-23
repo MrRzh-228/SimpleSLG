@@ -83,6 +83,7 @@ all_applications_start(_Config) ->
             slg_world_bootstrap_sup,
             slg_world_bootstrap,
             slg_gateway_session_metrics,
+            slg_gateway_scheduler_client,
             slg_gateway_auth_limiter,
             slg_gateway_delivery_admission,
             slg_gateway_world_request_sup,
@@ -131,7 +132,8 @@ gateway_operational_routes(_Config) ->
     true = SchedulerNodes >= 1,
     %% 测试配置禁用真实存储，因此 liveness 正常但 readiness 必须失败关闭。
     {503, _ReadyHeaders, ReadyBody} = get(Port, "/health/ready"),
-    #{<<"world_nodes">> := WorldNodes, <<"world_ready">> := true} = json:decode(ReadyBody),
+    #{<<"world_nodes">> := WorldNodes, <<"world_ready">> := true,
+        <<"scheduler_ready">> := false} = json:decode(ReadyBody),
     true = WorldNodes >= 1,
     {200, MetricHeaders, _MetricBody} = get(Port, "/metrics"),
     true = lists:prefix("text/plain", header_value("content-type", MetricHeaders)),
@@ -161,6 +163,7 @@ gateway_readiness_requires_scheduler(_Config) ->
         end, 5000),
         {503, _Headers, Body} = get(Port, "/health/ready"),
         #{<<"status">> := <<"not_ready">>, <<"scheduler_nodes">> := 0,
+            <<"scheduler_ready">> := false,
             <<"delivery_admission">> := #{<<"running">> := true}} = json:decode(Body)
     after
         ok = ensure_started(slg_scheduler),

@@ -4,7 +4,8 @@
 %% @doc 数据存储的有界准入控制器。
 %% 每个底层连接同一时刻只发放一个 lease，容量耗尽立即返回 busy，避免请求堆积到驱动 mailbox。
 
--export([start_link/0, checkout_mysql/0, checkout_redis/0, connection/1, release/1, health/0]).
+-export([start_link/0, checkout_mysql/0, checkout_mysql/1, checkout_redis/0,
+    connection/1, release/1, release/2, health/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 -opaque lease() :: {slg_store_lease, mysql | redis, pid(), reference()}.
@@ -27,6 +28,10 @@ start_link() -> gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 -spec checkout_mysql() -> {ok, lease()} | {error, unavailable | busy}.
 checkout_mysql() -> checkout(mysql).
 
+-spec checkout_mysql(pos_integer()) -> {ok, lease()} | {error, unavailable | busy}.
+checkout_mysql(TimeoutMs) when is_integer(TimeoutMs), TimeoutMs > 0 ->
+    checkout(mysql, TimeoutMs).
+
 -spec checkout_redis() -> {ok, lease()} | {error, unavailable | busy}.
 checkout_redis() -> checkout(redis).
 
@@ -36,6 +41,11 @@ connection({slg_store_lease, _Backend, Connection, _LeaseRef}) -> Connection.
 -spec release(lease()) -> ok.
 release({slg_store_lease, _Backend, _Connection, LeaseRef}) ->
     safe_call({release, LeaseRef}, ok).
+
+-spec release(lease(), pos_integer()) -> ok.
+release({slg_store_lease, _Backend, _Connection, LeaseRef}, TimeoutMs)
+        when is_integer(TimeoutMs), TimeoutMs > 0 ->
+    safe_call({release, LeaseRef}, ok, TimeoutMs).
 
 -spec health() -> map().
 health() ->
@@ -93,9 +103,17 @@ terminate(_Reason, State) ->
 -spec checkout(mysql | redis) -> {ok, lease()} | {error, unavailable | busy}.
 checkout(Backend) -> safe_call({checkout, Backend}, {error, unavailable}).
 
+-spec checkout(mysql | redis, pos_integer()) -> {ok, lease()} | {error, unavailable | busy}.
+checkout(Backend, TimeoutMs) ->
+    safe_call({checkout, Backend}, {error, unavailable}, TimeoutMs).
+
 -spec safe_call(term(), term()) -> term().
 safe_call(Request, Default) ->
-    try gen_server:call(?MODULE, Request, 1000)
+    safe_call(Request, Default, 1000).
+
+-spec safe_call(term(), term(), pos_integer()) -> term().
+safe_call(Request, Default, TimeoutMs) ->
+    try gen_server:call(?MODULE, Request, TimeoutMs)
     catch
         exit:_ -> Default
     end.

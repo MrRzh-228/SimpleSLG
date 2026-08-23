@@ -4,7 +4,8 @@
 %% 调用在进入驱动 mailbox 前必须先取得有界 lease；连接异常统一转换为可分类错误，
 %% 领域进程不应看到驱动 PID、退出信号或内部错误 term。
 
--export([health/0, mysql_pool_capacity/0, query/2, query/3, transaction/1, redis/1, migrate/0,
+-export([health/0, mysql_pool_capacity/0, mysql_readiness/1,
+    query/2, query/3, transaction/1, redis/1, migrate/0,
     enqueue_outbox/2, enqueue_task/2, claim_task/3, complete_task/3, retry_task/3,
     recover_tasks/1, due_task_ids/1, active_tasks_for_index/2,
     task_index_add/2, task_index_remove/1, task_candidates/2, rebuild_task_index/0,
@@ -44,6 +45,23 @@ health() ->
 %% 上层后台任务可据此保留前台查询容量；实际可用性仍以每次 checkout 结果为准。
 -spec mysql_pool_capacity() -> pos_integer().
 mysql_pool_capacity() -> slg_store_config:mysql_pool_size().
+
+%% @doc 在调用者的总时限内完成准入、SELECT 1 和 lease 释放。该入口只供
+%% readiness 使用，避免远端 erpc 超时后仍以普通查询时限占用连接。
+-spec mysql_readiness(pos_integer()) -> query_result() | {error, store_error()}.
+mysql_readiness(TimeoutMs) when is_integer(TimeoutMs), TimeoutMs > 0 ->
+    Deadline = erlang:monotonic_time(millisecond) + TimeoutMs,
+    case slg_store_pool:checkout_mysql(TimeoutMs) of
+        {ok, Lease} ->
+            try
+                Remaining = max(1, Deadline - erlang:monotonic_time(millisecond)),
+                execute_query(slg_store_pool:connection(Lease), <<"SELECT 1">>, [], Remaining)
+            after
+                ReleaseBudget = max(1, Deadline - erlang:monotonic_time(millisecond)),
+                slg_store_pool:release(Lease, ReleaseBudget)
+            end;
+        {error, Reason} -> {error, checkout_error(mysql, Reason)}
+    end.
 
 -spec query(iodata(), [term()]) -> query_result() | {error, store_error()}.
 query(Sql, Params) ->
@@ -224,8 +242,13 @@ age_partition_route(Route) -> slg_store_partition_lease:age_route(Route).
 
 -spec execute_query(pid(), iodata(), [term()]) -> query_result() | {error, store_error()}.
 execute_query(Connection, Sql, Params) ->
+    execute_query(Connection, Sql, Params, slg_store_config:query_timeout()).
+
+-spec execute_query(pid(), iodata(), [term()], pos_integer()) ->
+    query_result() | {error, store_error()}.
+execute_query(Connection, Sql, Params, TimeoutMs) ->
     Started = erlang:monotonic_time(),
-    Result = try mysql:query(Connection, Sql, Params, slg_store_config:query_timeout()) of
+    Result = try mysql:query(Connection, Sql, Params, TimeoutMs) of
         ok -> ok;
         {ok, Columns, Rows} -> {ok, Columns, Rows};
         {error, Reason} -> {error, slg_store_error:mysql(Reason)}

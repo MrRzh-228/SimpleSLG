@@ -3,6 +3,10 @@ _build/
 .idea/
 .agents/
 .env
+.env.production
+.env.production.*
+!.env.production.example
+secrets/
 *.iml
 *.beam
 erl_crash.dump

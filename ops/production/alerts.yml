@@ -1,0 +1,29 @@
+groups:
+  - name: slg-production-readiness
+    rules:
+      - alert: SlgGatewaySchedulerDiscoveryEmpty
+        expr: max(slg_gateway_scheduler_nodes) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Gateway cannot discover any Scheduler node
+          description: Check BEAM distribution, the private network, and Scheduler registration.
+
+      - alert: SlgGatewaySchedulerDeepReadinessFailed
+        expr: max(slg_gateway_scheduler_nodes) > 0 and max(slg_gateway_scheduler_ready) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Scheduler nodes are visible but none passes deep readiness
+          description: Check the durable delivery worker and the Scheduler MySQL path.
+
+      - alert: SlgGatewayReadinessMetricsMissing
+        expr: absent(slg_gateway_scheduler_ready)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Gateway Scheduler readiness metrics are absent
+          description: Check the Gateway scrape target and /health/ready probing.

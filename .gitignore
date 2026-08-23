@@ -1,5 +1,9 @@
 /_build/
 /.env
+/.env.production
+/.env.production.*
+!/.env.production.example
+/secrets/
 /.rebar3/
 /rebar3.crashdump
 /erl_crash.dump

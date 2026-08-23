@@ -41,6 +41,13 @@ disabled_store_health_test() ->
         restore_env(enabled, Previous)
     end.
 
+migration_role_starts_only_mysql_and_admission_test() ->
+    ?assertEqual([slg_store_mysql_pool_sup, slg_store_pool],
+        slg_store_sup:child_ids_for_role("migrate", true)),
+    ?assertEqual([slg_store_mysql_pool_sup, slg_store_redis_pool_sup, slg_store_pool],
+        slg_store_sup:child_ids_for_role("scheduler", true)),
+    ?assertEqual([], slg_store_sup:child_ids_for_role("migrate", false)).
+
 disabled_store_facades_return_unavailable_test() ->
     Previous = application:get_env(slg_store, enabled),
     ok = application:set_env(slg_store, enabled, false),
