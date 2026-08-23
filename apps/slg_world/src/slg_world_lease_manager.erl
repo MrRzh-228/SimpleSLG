@@ -9,7 +9,7 @@
 
 -type partition_id() :: slg_world_map:partition_id().
 
--spec start_link() -> gen_server:startlink_ret().
+-spec start_link() -> gen_server:start_ret().
 start_link() -> gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
 %% 调用者 PID 只用于节点内监督投影，不进入 facade 参数、MySQL、Redis 或跨节点消息。

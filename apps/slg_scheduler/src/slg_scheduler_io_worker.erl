@@ -8,7 +8,8 @@
 -export([start_link/3]).
 -export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2]).
 
--type operation() :: {task_cycle, binary(), boolean()} | {outbox_cycle, binary()}.
+-type operation() :: {task_cycle, binary(), boolean()} | {outbox_cycle, binary()} |
+    {ws_delivery_cycle, binary()}.
 
 -spec start_link(pid(), reference(), operation()) -> gen_server:start_ret().
 start_link(OwnerPid, Ref, Operation) ->
@@ -56,4 +57,5 @@ execute(Operation) ->
 -spec run(operation()) -> term().
 run({task_cycle, OwnerId, PreferMysql}) ->
     slg_scheduler_task_job:run(OwnerId, PreferMysql);
-run({outbox_cycle, OwnerId}) -> slg_scheduler_outbox_job:run(OwnerId).
+run({outbox_cycle, OwnerId}) -> slg_scheduler_outbox_job:run(OwnerId);
+run({ws_delivery_cycle, OwnerId}) -> slg_scheduler_ws_delivery_job:run(OwnerId).

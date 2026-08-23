@@ -86,6 +86,17 @@ message TileSnapshot {
   uint64 version = 6;
 }
 
+// 地形快照保持可按 version 缓存；可变的世界要塞占用单独随视野返回，避免污染 tile 缓存语义。
+message MapBuildingSnapshot {
+  uint64 building_id = 1;
+  uint64 player_id = 2;
+  uint32 x = 3;
+  uint32 y = 4;
+  string building_type = 5;
+  string state = 6;
+  uint64 finish_at = 7;
+}
+
 message GetMapViewResponse {
   uint64 world_id = 1;
   uint32 center_x = 2;
@@ -95,6 +106,7 @@ message GetMapViewResponse {
   uint32 max_x = 6;
   uint32 max_y = 7;
   repeated TileSnapshot tiles = 8;
+  repeated MapBuildingSnapshot buildings = 9;
 }
 
 message StartWorldBuildRequest {
@@ -248,4 +260,25 @@ message PlayerSnapshotResponse {
 
 message SessionReplaced {
   uint64 player_id = 1;
+}
+
+// delivery_id 是客户端 ACK 与服务端幂等重放的稳定游标；payload 保留领域事件的
+// Protobuf bytes，不能把 MySQL JSON 或 Erlang term 直接暴露到线协议。
+message WsDelivery {
+  uint64 delivery_id = 1;
+  string event_id = 2;
+  string event_type = 3;
+  string correlation_id = 4;
+  bytes payload = 5;
+  uint32 payload_version = 6;
+  uint64 occurred_at = 7;
+}
+
+message AckWsDeliveriesRequest {
+  repeated uint64 delivery_ids = 1;
+}
+
+message AckWsDeliveriesResponse {
+  uint32 acked = 1;
+  uint32 already_acked = 2;
 }

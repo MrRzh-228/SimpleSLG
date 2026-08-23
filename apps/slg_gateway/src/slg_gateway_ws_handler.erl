@@ -12,7 +12,8 @@
 
 init(Req, _Options) ->
     State = #{authenticated => false, account_id => 0, player_id => 0,
-        auth_timer => undefined, metrics_counted => false, pending_world_views => #{}},
+        auth_timer => undefined, metrics_counted => false, pending_world_views => #{},
+        session_incarnation => <<>>, replaced => false},
     %% 帧大小与协议层保持 64 KiB 上限，文本帧一律拒绝，避免双协议解析面。
     WsOptions = #{idle_timeout => slg_gateway_config:websocket_idle_timeout_ms(),
         max_frame_size => 65536, validate_utf8 => true},
@@ -25,8 +26,18 @@ websocket_init(State) ->
 
 websocket_handle({binary, Binary}, State = #{authenticated := false}) ->
     authenticate(Binary, State);
+websocket_handle({binary, _Binary}, State = #{authenticated := true, replaced := true}) ->
+    %% 顶号线性化后旧连接即使已有客户端帧排队，也不能再提交命令或 ACK；
+    %% Cowboy 的 close command 最终关闭 socket，这里封住关闭完成前的竞态窗口。
+    {[{close, ?CLOSE_POLICY, <<"session replaced">>}], State};
 websocket_handle({binary, Binary}, State = #{authenticated := true}) ->
-    handle_authenticated(Binary, State);
+    %% The check and command run in the same websocket process turn.  A new
+    %% login cannot become visible until this process subsequently handles the
+    %% synchronous fence, so an already admitted command linearizes first.
+    case current_authenticated_session(State) of
+        true -> handle_authenticated(Binary, State);
+        false -> session_replaced(State)
+    end;
 websocket_handle({text, _Text}, State) ->
     {[{close, ?CLOSE_UNSUPPORTED, <<"binary protobuf required">>}], State};
 websocket_handle(ping, State) -> {[], State};
@@ -36,14 +47,26 @@ websocket_handle(_Frame, State) -> {[], State}.
 websocket_info(auth_timeout, State = #{authenticated := false}) ->
     {[{close, ?CLOSE_POLICY, <<"authentication timeout">>}], State};
 websocket_info(auth_timeout, State) -> {[], State};
+websocket_info({slg_ws_delivery, Incarnation, _DeliveryId, Frame},
+        State = #{authenticated := true, session_incarnation := Incarnation,
+            replaced := false}) when is_binary(Frame) ->
+    {[{binary, Frame}], State};
+websocket_info({slg_ws_delivery, _Incarnation, _DeliveryId, _Frame}, State) ->
+    %% 顶号线性化后或 stale incarnation 的 mailbox 消息不得穿透旧 socket。
+    {[], State};
+websocket_info({slg_session_fence, Fencer, Ref, PlayerId},
+        State = #{player_id := PlayerId}) when is_pid(Fencer), is_reference(Ref) ->
+    %% This callback cannot process another command before returning the fenced
+    %% state.  Only then is the registration caller released to publish itself.
+    Result = session_replaced(State),
+    Fencer ! {slg_session_fenced, Ref, self()},
+    Result;
 websocket_info({slg_session_replaced, PlayerId}, State = #{player_id := PlayerId}) ->
-    case response(session_replaced,
-            #{correlation_id => generated_correlation_id(), command_id => <<>>},
-            PlayerId, #{player_id => PlayerId}) of
-        {ok, Event} ->
-            {[{binary, Event}, {close, ?CLOSE_POLICY, <<"session replaced">>}], State};
-        {error, _} -> protocol_encoding_close(State)
-    end;
+    session_replaced(State);
+websocket_info({world_view_result, _RequestId, _Result}, State = #{replaced := true}) ->
+    %% A world worker may finish after the connection was fenced.  Its result
+    %% belongs to the old incarnation and must never cross the replacement.
+    {[], State};
 websocket_info({world_view_result, RequestId, Result}, State) ->
     Pending = maps:get(pending_world_views, State, #{}),
     case maps:take(RequestId, Pending) of
@@ -57,6 +80,18 @@ websocket_info({world_view_result, RequestId, Result}, State) ->
         error -> {[], State}
     end;
 websocket_info(_Info, State) -> {[], State}.
+
+-spec session_replaced(map()) -> {cowboy_websocket:commands(), map()}.
+session_replaced(State = #{player_id := PlayerId}) ->
+    ReplacedState = State#{replaced => true, pending_world_views => #{}},
+    case response(session_replaced,
+            #{correlation_id => generated_correlation_id(), command_id => <<>>},
+            PlayerId, #{player_id => PlayerId}) of
+        {ok, Event} ->
+            {[{binary, Event}, {close, ?CLOSE_POLICY, <<"session replaced">>}],
+                ReplacedState};
+        {error, _} -> protocol_encoding_close(ReplacedState)
+    end.
 
 terminate(_Reason, _Req, State) ->
     cancel_timer(maps:get(auth_timer, State, undefined)),
@@ -120,6 +155,16 @@ handle_authenticated(Binary, State = #{player_id := PlayerId}) ->
                         server_time_ms => erlang:system_time(millisecond)},
                     reply(pong_response, Envelope, PlayerId, Pong, State);
                 {error, _} -> protocol_error(invalid_ping_payload, Envelope, State)
+            end;
+        {ok, Envelope = #{message_type := <<"ws.delivery.ack.request.v1">>,
+                command_id := CommandId, payload := Payload}} ->
+            case valid_command_id(CommandId) andalso
+                    slg_protocol_api:decode_payload(ack_ws_deliveries_request, Payload) of
+                {ok, #{delivery_ids := DeliveryIds}} ->
+                    acknowledge_deliveries(DeliveryIds, Envelope, State);
+                false -> protocol_error(invalid_command_id, Envelope, State);
+                {ok, _} -> protocol_error(invalid_delivery_ack_payload, Envelope, State);
+                {error, _} -> protocol_error(invalid_delivery_ack_payload, Envelope, State)
             end;
         {ok, Envelope = #{message_type := <<"player.snapshot.request.v1">>,
                 command_id := CommandId, payload := Payload}} ->
@@ -330,16 +375,22 @@ attach_player(AccountId, Envelope, State) ->
     case slg_gateway_player_client:attach_account(AccountId, self()) of
         {ok, #{player_id := PlayerId}} ->
             cancel_timer(maps:get(auth_timer, State)),
-            ok = replace_gateway_session(PlayerId),
-            ok = slg_gateway_session_metrics:authenticated(self()),
-            Payload = #{authenticated => true, account_id => AccountId,
-                player_id => PlayerId, error_code => <<>>, retryable => false},
-            AuthenticatedState = State#{authenticated := true,
-                account_id := AccountId, player_id := PlayerId, auth_timer := undefined,
-                metrics_counted => true},
-            case response(ws_auth_response, Envelope, PlayerId, Payload) of
-                {ok, Response} -> {[{binary, Response}], AuthenticatedState};
-                {error, _} -> protocol_encoding_close(AuthenticatedState)
+            case slg_gateway_api:register_session(PlayerId, self()) of
+                {ok, Incarnation} ->
+                    ok = slg_gateway_session_metrics:authenticated(self()),
+                    Payload = #{authenticated => true, account_id => AccountId,
+                        player_id => PlayerId, error_code => <<>>, retryable => false},
+                    AuthenticatedState = State#{authenticated := true,
+                        account_id := AccountId, player_id := PlayerId,
+                        session_incarnation := Incarnation, replaced := false,
+                        auth_timer := undefined, metrics_counted => true},
+                    case response(ws_auth_response, Envelope, PlayerId, Payload) of
+                        {ok, Response} -> {[{binary, Response}], AuthenticatedState};
+                        {error, _} -> protocol_encoding_close(AuthenticatedState)
+                    end;
+                {error, _Reason} ->
+                    ok = slg_gateway_player_client:detach(PlayerId, self()),
+                    auth_failure(gateway_session_unavailable, true, Envelope, State)
             end;
         {error, Error} ->
             auth_failure(maps:get(code, Error, player_service_unavailable),
@@ -353,33 +404,46 @@ generated_correlation_id() -> binary:encode_hex(crypto:strong_rand_bytes(16), lo
 protocol_encoding_close(State) ->
     {[{close, ?CLOSE_INTERNAL, <<"protocol encoding failed">>}], State}.
 
--spec replace_gateway_session(pos_integer()) -> ok.
-replace_gateway_session(PlayerId) ->
-    Name = session_name(PlayerId),
-    case global:whereis_name(Name) of
-        OldPid when is_pid(OldPid), OldPid =/= self() ->
-            OldPid ! {slg_session_replaced, PlayerId},
-            ok;
-        _ -> ok
-    end,
-    %% global 名称只定位当前连接；角色、令牌和玩家快照仍由 MySQL/领域进程权威管理。
-    yes = global:re_register_name(Name, self()),
-    ok.
-
 -spec unregister_gateway_session(map()) -> ok.
 unregister_gateway_session(State) ->
-    case maps:get(player_id, State, 0) of
-        PlayerId when PlayerId > 0 ->
-            Name = session_name(PlayerId),
-            case global:whereis_name(Name) of
-                Pid when Pid =:= self() -> global:unregister_name(Name);
-                _ -> ok
-            end;
+    case {maps:get(player_id, State, 0), maps:get(session_incarnation, State, <<>>)} of
+        {PlayerId, Incarnation} when PlayerId > 0, byte_size(Incarnation) > 0 ->
+            slg_gateway_api:unregister_session(PlayerId, self(), Incarnation);
         _ -> ok
     end.
 
--spec session_name(pos_integer()) -> {slg_gateway_session, pos_integer()}.
-session_name(PlayerId) -> {slg_gateway_session, PlayerId}.
+-spec current_authenticated_session(map()) -> boolean().
+current_authenticated_session(State) ->
+    case {maps:get(player_id, State, 0),
+            maps:get(session_incarnation, State, <<>>)} of
+        {PlayerId, Incarnation} when PlayerId > 0, byte_size(Incarnation) > 0 ->
+            slg_gateway_api:current_session(PlayerId, self(), Incarnation);
+        _ -> false
+    end.
+
+-spec acknowledge_deliveries(term(), map(), map()) -> {cowboy_websocket:commands(), map()}.
+acknowledge_deliveries(DeliveryIds, Envelope,
+        State = #{player_id := PlayerId, session_incarnation := Incarnation}) ->
+    case valid_delivery_ids(DeliveryIds) of
+        false -> protocol_error(invalid_delivery_ack_payload, Envelope, State);
+        true ->
+            case slg_gateway_scheduler_client:ack_ws_deliveries(PlayerId, DeliveryIds) of
+                {ok, #{acked := Acked, already_acked := AlreadyAcked}} ->
+                    %% 先有 MySQL player-fenced ACK，才允许释放当前 incarnation 的节点 credit。
+                    ok = slg_gateway_api:acknowledge_deliveries(
+                        PlayerId, Incarnation, DeliveryIds),
+                    reply(ack_ws_deliveries_response, Envelope, PlayerId,
+                        #{acked => Acked, already_acked => AlreadyAcked}, State);
+                {error, Error} ->
+                    protocol_error(maps:get(code, Error, ws_delivery_ack_failed),
+                        maps:get(retryable, Error, true), Envelope, State)
+            end
+    end.
+
+-spec valid_delivery_ids(term()) -> boolean().
+valid_delivery_ids(Ids) when is_list(Ids), Ids =/= [], length(Ids) =< 32 ->
+    lists:all(fun(Id) -> is_integer(Id) andalso Id > 0 end, Ids);
+valid_delivery_ids(_Ids) -> false.
 
 -spec valid_command_id(binary()) -> boolean().
 valid_command_id(CommandId) when byte_size(CommandId) >= 8, byte_size(CommandId) =< 64 ->

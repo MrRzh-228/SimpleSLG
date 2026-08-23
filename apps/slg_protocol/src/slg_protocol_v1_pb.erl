@@ -308,9 +308,28 @@
       #{player_id               => non_neg_integer() % = 1, optional, 64 bits
        }.
 
--export_type(['Envelope'/0, 'WsAuthRequest'/0, 'WsAuthResponse'/0, 'PingRequest'/0, 'PongResponse'/0, 'ErrorResponse'/0, 'GetPlayerSnapshotRequest'/0, 'ResourceSnapshot'/0, 'BuildingSnapshot'/0, 'UpgradeCityBuildingRequest'/0, 'UpgradeCityBuildingResponse'/0, 'GetMapViewRequest'/0, 'TileSnapshot'/0, 'MapBuildingSnapshot'/0, 'GetMapViewResponse'/0, 'StartWorldBuildRequest'/0, 'WorldBuildingSnapshot'/0, 'StartWorldBuildResponse'/0, 'GetWorldBuildingStatusRequest'/0, 'GetWorldBuildingStatusResponse'/0, 'StartMarchRequest'/0, 'PathPoint'/0, 'MarchSnapshot'/0, 'StartMarchResponse'/0, 'GetMarchStatusRequest'/0, 'GetMarchStatusResponse'/0, 'GetTaskStatusRequest'/0, 'TaskSnapshot'/0, 'GetTaskStatusResponse'/0, 'MarchChanged'/0, 'TileChanged'/0, 'TaskChanged'/0, 'TroopSnapshot'/0, 'PlayerSnapshotResponse'/0, 'SessionReplaced'/0]).
--type '$msg_name'() :: 'Envelope' | 'WsAuthRequest' | 'WsAuthResponse' | 'PingRequest' | 'PongResponse' | 'ErrorResponse' | 'GetPlayerSnapshotRequest' | 'ResourceSnapshot' | 'BuildingSnapshot' | 'UpgradeCityBuildingRequest' | 'UpgradeCityBuildingResponse' | 'GetMapViewRequest' | 'TileSnapshot' | 'MapBuildingSnapshot' | 'GetMapViewResponse' | 'StartWorldBuildRequest' | 'WorldBuildingSnapshot' | 'StartWorldBuildResponse' | 'GetWorldBuildingStatusRequest' | 'GetWorldBuildingStatusResponse' | 'StartMarchRequest' | 'PathPoint' | 'MarchSnapshot' | 'StartMarchResponse' | 'GetMarchStatusRequest' | 'GetMarchStatusResponse' | 'GetTaskStatusRequest' | 'TaskSnapshot' | 'GetTaskStatusResponse' | 'MarchChanged' | 'TileChanged' | 'TaskChanged' | 'TroopSnapshot' | 'PlayerSnapshotResponse' | 'SessionReplaced'.
--type '$msg'() :: 'Envelope'() | 'WsAuthRequest'() | 'WsAuthResponse'() | 'PingRequest'() | 'PongResponse'() | 'ErrorResponse'() | 'GetPlayerSnapshotRequest'() | 'ResourceSnapshot'() | 'BuildingSnapshot'() | 'UpgradeCityBuildingRequest'() | 'UpgradeCityBuildingResponse'() | 'GetMapViewRequest'() | 'TileSnapshot'() | 'MapBuildingSnapshot'() | 'GetMapViewResponse'() | 'StartWorldBuildRequest'() | 'WorldBuildingSnapshot'() | 'StartWorldBuildResponse'() | 'GetWorldBuildingStatusRequest'() | 'GetWorldBuildingStatusResponse'() | 'StartMarchRequest'() | 'PathPoint'() | 'MarchSnapshot'() | 'StartMarchResponse'() | 'GetMarchStatusRequest'() | 'GetMarchStatusResponse'() | 'GetTaskStatusRequest'() | 'TaskSnapshot'() | 'GetTaskStatusResponse'() | 'MarchChanged'() | 'TileChanged'() | 'TaskChanged'() | 'TroopSnapshot'() | 'PlayerSnapshotResponse'() | 'SessionReplaced'().
+-type 'WsDelivery'() ::
+      #{delivery_id             => non_neg_integer(), % = 1, optional, 64 bits
+        event_id                => unicode:chardata(), % = 2, optional
+        event_type              => unicode:chardata(), % = 3, optional
+        correlation_id          => unicode:chardata(), % = 4, optional
+        payload                 => iodata(),        % = 5, optional
+        payload_version         => non_neg_integer(), % = 6, optional, 32 bits
+        occurred_at             => non_neg_integer() % = 7, optional, 64 bits
+       }.
+
+-type 'AckWsDeliveriesRequest'() ::
+      #{delivery_ids            => [non_neg_integer()] % = 1, repeated, 64 bits
+       }.
+
+-type 'AckWsDeliveriesResponse'() ::
+      #{acked                   => non_neg_integer(), % = 1, optional, 32 bits
+        already_acked           => non_neg_integer() % = 2, optional, 32 bits
+       }.
+
+-export_type(['Envelope'/0, 'WsAuthRequest'/0, 'WsAuthResponse'/0, 'PingRequest'/0, 'PongResponse'/0, 'ErrorResponse'/0, 'GetPlayerSnapshotRequest'/0, 'ResourceSnapshot'/0, 'BuildingSnapshot'/0, 'UpgradeCityBuildingRequest'/0, 'UpgradeCityBuildingResponse'/0, 'GetMapViewRequest'/0, 'TileSnapshot'/0, 'MapBuildingSnapshot'/0, 'GetMapViewResponse'/0, 'StartWorldBuildRequest'/0, 'WorldBuildingSnapshot'/0, 'StartWorldBuildResponse'/0, 'GetWorldBuildingStatusRequest'/0, 'GetWorldBuildingStatusResponse'/0, 'StartMarchRequest'/0, 'PathPoint'/0, 'MarchSnapshot'/0, 'StartMarchResponse'/0, 'GetMarchStatusRequest'/0, 'GetMarchStatusResponse'/0, 'GetTaskStatusRequest'/0, 'TaskSnapshot'/0, 'GetTaskStatusResponse'/0, 'MarchChanged'/0, 'TileChanged'/0, 'TaskChanged'/0, 'TroopSnapshot'/0, 'PlayerSnapshotResponse'/0, 'SessionReplaced'/0, 'WsDelivery'/0, 'AckWsDeliveriesRequest'/0, 'AckWsDeliveriesResponse'/0]).
+-type '$msg_name'() :: 'Envelope' | 'WsAuthRequest' | 'WsAuthResponse' | 'PingRequest' | 'PongResponse' | 'ErrorResponse' | 'GetPlayerSnapshotRequest' | 'ResourceSnapshot' | 'BuildingSnapshot' | 'UpgradeCityBuildingRequest' | 'UpgradeCityBuildingResponse' | 'GetMapViewRequest' | 'TileSnapshot' | 'MapBuildingSnapshot' | 'GetMapViewResponse' | 'StartWorldBuildRequest' | 'WorldBuildingSnapshot' | 'StartWorldBuildResponse' | 'GetWorldBuildingStatusRequest' | 'GetWorldBuildingStatusResponse' | 'StartMarchRequest' | 'PathPoint' | 'MarchSnapshot' | 'StartMarchResponse' | 'GetMarchStatusRequest' | 'GetMarchStatusResponse' | 'GetTaskStatusRequest' | 'TaskSnapshot' | 'GetTaskStatusResponse' | 'MarchChanged' | 'TileChanged' | 'TaskChanged' | 'TroopSnapshot' | 'PlayerSnapshotResponse' | 'SessionReplaced' | 'WsDelivery' | 'AckWsDeliveriesRequest' | 'AckWsDeliveriesResponse'.
+-type '$msg'() :: 'Envelope'() | 'WsAuthRequest'() | 'WsAuthResponse'() | 'PingRequest'() | 'PongResponse'() | 'ErrorResponse'() | 'GetPlayerSnapshotRequest'() | 'ResourceSnapshot'() | 'BuildingSnapshot'() | 'UpgradeCityBuildingRequest'() | 'UpgradeCityBuildingResponse'() | 'GetMapViewRequest'() | 'TileSnapshot'() | 'MapBuildingSnapshot'() | 'GetMapViewResponse'() | 'StartWorldBuildRequest'() | 'WorldBuildingSnapshot'() | 'StartWorldBuildResponse'() | 'GetWorldBuildingStatusRequest'() | 'GetWorldBuildingStatusResponse'() | 'StartMarchRequest'() | 'PathPoint'() | 'MarchSnapshot'() | 'StartMarchResponse'() | 'GetMarchStatusRequest'() | 'GetMarchStatusResponse'() | 'GetTaskStatusRequest'() | 'TaskSnapshot'() | 'GetTaskStatusResponse'() | 'MarchChanged'() | 'TileChanged'() | 'TaskChanged'() | 'TroopSnapshot'() | 'PlayerSnapshotResponse'() | 'SessionReplaced'() | 'WsDelivery'() | 'AckWsDeliveriesRequest'() | 'AckWsDeliveriesResponse'().
 -export_type(['$msg_name'/0, '$msg'/0]).
 
 -if(?OTP_RELEASE >= 24).
@@ -361,7 +380,10 @@ encode_msg(Msg, MsgName, Opts) ->
         'TaskChanged' -> encode_msg_TaskChanged(id(Msg, TrUserData), TrUserData);
         'TroopSnapshot' -> encode_msg_TroopSnapshot(id(Msg, TrUserData), TrUserData);
         'PlayerSnapshotResponse' -> encode_msg_PlayerSnapshotResponse(id(Msg, TrUserData), TrUserData);
-        'SessionReplaced' -> encode_msg_SessionReplaced(id(Msg, TrUserData), TrUserData)
+        'SessionReplaced' -> encode_msg_SessionReplaced(id(Msg, TrUserData), TrUserData);
+        'WsDelivery' -> encode_msg_WsDelivery(id(Msg, TrUserData), TrUserData);
+        'AckWsDeliveriesRequest' -> encode_msg_AckWsDeliveriesRequest(id(Msg, TrUserData), TrUserData);
+        'AckWsDeliveriesResponse' -> encode_msg_AckWsDeliveriesResponse(id(Msg, TrUserData), TrUserData)
     end.
 
 
@@ -2056,6 +2078,123 @@ encode_msg_SessionReplaced(#{} = M, Bin, TrUserData) ->
         _ -> Bin
     end.
 
+encode_msg_WsDelivery(Msg, TrUserData) -> encode_msg_WsDelivery(Msg, <<>>, TrUserData).
+
+
+encode_msg_WsDelivery(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{delivery_id := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     if TrF1 =:= 0 -> Bin;
+                        true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    B2 = case M of
+             #{event_id := F2} ->
+                 begin
+                     TrF2 = id(F2, TrUserData),
+                     case is_empty_string(TrF2) of
+                         true -> B1;
+                         false -> e_type_string(TrF2, <<B1/binary, 18>>, TrUserData)
+                     end
+                 end;
+             _ -> B1
+         end,
+    B3 = case M of
+             #{event_type := F3} ->
+                 begin
+                     TrF3 = id(F3, TrUserData),
+                     case is_empty_string(TrF3) of
+                         true -> B2;
+                         false -> e_type_string(TrF3, <<B2/binary, 26>>, TrUserData)
+                     end
+                 end;
+             _ -> B2
+         end,
+    B4 = case M of
+             #{correlation_id := F4} ->
+                 begin
+                     TrF4 = id(F4, TrUserData),
+                     case is_empty_string(TrF4) of
+                         true -> B3;
+                         false -> e_type_string(TrF4, <<B3/binary, 34>>, TrUserData)
+                     end
+                 end;
+             _ -> B3
+         end,
+    B5 = case M of
+             #{payload := F5} ->
+                 begin
+                     TrF5 = id(F5, TrUserData),
+                     case iolist_size(TrF5) of
+                         0 -> B4;
+                         _ -> e_type_bytes(TrF5, <<B4/binary, 42>>, TrUserData)
+                     end
+                 end;
+             _ -> B4
+         end,
+    B6 = case M of
+             #{payload_version := F6} ->
+                 begin
+                     TrF6 = id(F6, TrUserData),
+                     if TrF6 =:= 0 -> B5;
+                        true -> e_varint(TrF6, <<B5/binary, 48>>, TrUserData)
+                     end
+                 end;
+             _ -> B5
+         end,
+    case M of
+        #{occurred_at := F7} ->
+            begin
+                TrF7 = id(F7, TrUserData),
+                if TrF7 =:= 0 -> B6;
+                   true -> e_varint(TrF7, <<B6/binary, 56>>, TrUserData)
+                end
+            end;
+        _ -> B6
+    end.
+
+encode_msg_AckWsDeliveriesRequest(Msg, TrUserData) -> encode_msg_AckWsDeliveriesRequest(Msg, <<>>, TrUserData).
+
+
+encode_msg_AckWsDeliveriesRequest(#{} = M, Bin, TrUserData) ->
+    case M of
+        #{delivery_ids := F1} ->
+            TrF1 = id(F1, TrUserData),
+            if TrF1 == [] -> Bin;
+               true -> e_field_AckWsDeliveriesRequest_delivery_ids(TrF1, Bin, TrUserData)
+            end;
+        _ -> Bin
+    end.
+
+encode_msg_AckWsDeliveriesResponse(Msg, TrUserData) -> encode_msg_AckWsDeliveriesResponse(Msg, <<>>, TrUserData).
+
+
+encode_msg_AckWsDeliveriesResponse(#{} = M, Bin, TrUserData) ->
+    B1 = case M of
+             #{acked := F1} ->
+                 begin
+                     TrF1 = id(F1, TrUserData),
+                     if TrF1 =:= 0 -> Bin;
+                        true -> e_varint(TrF1, <<Bin/binary, 8>>, TrUserData)
+                     end
+                 end;
+             _ -> Bin
+         end,
+    case M of
+        #{already_acked := F2} ->
+            begin
+                TrF2 = id(F2, TrUserData),
+                if TrF2 =:= 0 -> B1;
+                   true -> e_varint(TrF2, <<B1/binary, 16>>, TrUserData)
+                end
+            end;
+        _ -> B1
+    end.
+
 e_mfield_UpgradeCityBuildingResponse_building(Msg, Bin, TrUserData) ->
     SubBin = encode_msg_BuildingSnapshot(Msg, <<>>, TrUserData),
     Bin2 = e_varint(byte_size(SubBin), Bin),
@@ -2173,6 +2312,18 @@ e_field_PlayerSnapshotResponse_troops([Elem | Rest], Bin, TrUserData) ->
     Bin3 = e_mfield_PlayerSnapshotResponse_troops(id(Elem, TrUserData), Bin2, TrUserData),
     e_field_PlayerSnapshotResponse_troops(Rest, Bin3, TrUserData);
 e_field_PlayerSnapshotResponse_troops([], Bin, _TrUserData) -> Bin.
+
+e_field_AckWsDeliveriesRequest_delivery_ids(Elems, Bin, TrUserData) when Elems =/= [] ->
+    SubBin = e_pfield_AckWsDeliveriesRequest_delivery_ids(Elems, <<>>, TrUserData),
+    Bin2 = <<Bin/binary, 10>>,
+    Bin3 = e_varint(byte_size(SubBin), Bin2),
+    <<Bin3/binary, SubBin/binary>>;
+e_field_AckWsDeliveriesRequest_delivery_ids([], Bin, _TrUserData) -> Bin.
+
+e_pfield_AckWsDeliveriesRequest_delivery_ids([Value | Rest], Bin, TrUserData) ->
+    Bin2 = e_varint(id(Value, TrUserData), Bin, TrUserData),
+    e_pfield_AckWsDeliveriesRequest_delivery_ids(Rest, Bin2, TrUserData);
+e_pfield_AckWsDeliveriesRequest_delivery_ids([], Bin, _TrUserData) -> Bin.
 
 -compile({nowarn_unused_function,e_type_sint/3}).
 e_type_sint(Value, Bin, _TrUserData) when Value >= 0 -> e_varint(Value * 2, Bin);
@@ -2337,7 +2488,10 @@ decode_msg_2_doit('TileChanged', Bin, TrUserData) -> id(decode_msg_TileChanged(B
 decode_msg_2_doit('TaskChanged', Bin, TrUserData) -> id(decode_msg_TaskChanged(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('TroopSnapshot', Bin, TrUserData) -> id(decode_msg_TroopSnapshot(Bin, TrUserData), TrUserData);
 decode_msg_2_doit('PlayerSnapshotResponse', Bin, TrUserData) -> id(decode_msg_PlayerSnapshotResponse(Bin, TrUserData), TrUserData);
-decode_msg_2_doit('SessionReplaced', Bin, TrUserData) -> id(decode_msg_SessionReplaced(Bin, TrUserData), TrUserData).
+decode_msg_2_doit('SessionReplaced', Bin, TrUserData) -> id(decode_msg_SessionReplaced(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('WsDelivery', Bin, TrUserData) -> id(decode_msg_WsDelivery(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('AckWsDeliveriesRequest', Bin, TrUserData) -> id(decode_msg_AckWsDeliveriesRequest(Bin, TrUserData), TrUserData);
+decode_msg_2_doit('AckWsDeliveriesResponse', Bin, TrUserData) -> id(decode_msg_AckWsDeliveriesResponse(Bin, TrUserData), TrUserData).
 
 
 
@@ -5052,6 +5206,209 @@ skip_32_SessionReplaced(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> d
 
 skip_64_SessionReplaced(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_SessionReplaced(Rest, Z1, Z2, F, F@_1, TrUserData).
 
+decode_msg_WsDelivery(Bin, TrUserData) -> dfp_read_field_def_WsDelivery(Bin, 0, 0, 0, id(0, TrUserData), id(<<>>, TrUserData), id(<<>>, TrUserData), id(<<>>, TrUserData), id(<<>>, TrUserData), id(0, TrUserData), id(0, TrUserData), TrUserData).
+
+dfp_read_field_def_WsDelivery(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) -> d_field_WsDelivery_delivery_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+dfp_read_field_def_WsDelivery(<<18, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) -> d_field_WsDelivery_event_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+dfp_read_field_def_WsDelivery(<<26, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) -> d_field_WsDelivery_event_type(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+dfp_read_field_def_WsDelivery(<<34, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) -> d_field_WsDelivery_correlation_id(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+dfp_read_field_def_WsDelivery(<<42, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) -> d_field_WsDelivery_payload(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+dfp_read_field_def_WsDelivery(<<48, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) -> d_field_WsDelivery_payload_version(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+dfp_read_field_def_WsDelivery(<<56, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) -> d_field_WsDelivery_occurred_at(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+dfp_read_field_def_WsDelivery(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, _) -> #{delivery_id => F@_1, event_id => F@_2, event_type => F@_3, correlation_id => F@_4, payload => F@_5, payload_version => F@_6, occurred_at => F@_7};
+dfp_read_field_def_WsDelivery(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) -> dg_read_field_def_WsDelivery(Other, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData).
+
+dg_read_field_def_WsDelivery(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) when N < 32 - 7 ->
+    dg_read_field_def_WsDelivery(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+dg_read_field_def_WsDelivery(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_WsDelivery_delivery_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+        18 -> d_field_WsDelivery_event_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+        26 -> d_field_WsDelivery_event_type(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+        34 -> d_field_WsDelivery_correlation_id(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+        42 -> d_field_WsDelivery_payload(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+        48 -> d_field_WsDelivery_payload_version(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+        56 -> d_field_WsDelivery_occurred_at(Rest, 0, 0, 0, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_WsDelivery(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+                1 -> skip_64_WsDelivery(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+                2 -> skip_length_delimited_WsDelivery(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+                3 -> skip_group_WsDelivery(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+                5 -> skip_32_WsDelivery(Rest, 0, 0, Key bsr 3, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData)
+            end
+    end;
+dg_read_field_def_WsDelivery(<<>>, 0, 0, _, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, _) -> #{delivery_id => F@_1, event_id => F@_2, event_type => F@_3, correlation_id => F@_4, payload => F@_5, payload_version => F@_6, occurred_at => F@_7}.
+
+d_field_WsDelivery_delivery_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) when N < 57 ->
+    d_field_WsDelivery_delivery_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+d_field_WsDelivery_delivery_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_WsDelivery(RestF, 0, 0, F, NewFValue, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData).
+
+d_field_WsDelivery_event_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) when N < 57 -> d_field_WsDelivery_event_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+d_field_WsDelivery_event_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_WsDelivery(RestF, 0, 0, F, F@_1, NewFValue, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData).
+
+d_field_WsDelivery_event_type(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) when N < 57 ->
+    d_field_WsDelivery_event_type(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+d_field_WsDelivery_event_type(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, _, F@_4, F@_5, F@_6, F@_7, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_WsDelivery(RestF, 0, 0, F, F@_1, F@_2, NewFValue, F@_4, F@_5, F@_6, F@_7, TrUserData).
+
+d_field_WsDelivery_correlation_id(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) when N < 57 ->
+    d_field_WsDelivery_correlation_id(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+d_field_WsDelivery_correlation_id(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, _, F@_5, F@_6, F@_7, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_WsDelivery(RestF, 0, 0, F, F@_1, F@_2, F@_3, NewFValue, F@_5, F@_6, F@_7, TrUserData).
+
+d_field_WsDelivery_payload(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) when N < 57 -> d_field_WsDelivery_payload(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+d_field_WsDelivery_payload(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, _, F@_6, F@_7, TrUserData) ->
+    {NewFValue, RestF} = begin Len = X bsl N + Acc, <<Bytes:Len/binary, Rest2/binary>> = Rest, Bytes2 = binary:copy(Bytes), {id(Bytes2, TrUserData), Rest2} end,
+    dfp_read_field_def_WsDelivery(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, NewFValue, F@_6, F@_7, TrUserData).
+
+d_field_WsDelivery_payload_version(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) when N < 57 ->
+    d_field_WsDelivery_payload_version(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+d_field_WsDelivery_payload_version(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, _, F@_7, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_WsDelivery(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, NewFValue, F@_7, TrUserData).
+
+d_field_WsDelivery_occurred_at(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) when N < 57 ->
+    d_field_WsDelivery_occurred_at(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+d_field_WsDelivery_occurred_at(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_WsDelivery(RestF, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, NewFValue, TrUserData).
+
+skip_varint_WsDelivery(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) -> skip_varint_WsDelivery(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+skip_varint_WsDelivery(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) -> dfp_read_field_def_WsDelivery(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData).
+
+skip_length_delimited_WsDelivery(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) when N < 57 ->
+    skip_length_delimited_WsDelivery(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData);
+skip_length_delimited_WsDelivery(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_WsDelivery(Rest2, 0, 0, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData).
+
+skip_group_WsDelivery(Bin, _, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_WsDelivery(Rest, 0, Z2, FNum, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData).
+
+skip_32_WsDelivery(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) -> dfp_read_field_def_WsDelivery(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData).
+
+skip_64_WsDelivery(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData) -> dfp_read_field_def_WsDelivery(Rest, Z1, Z2, F, F@_1, F@_2, F@_3, F@_4, F@_5, F@_6, F@_7, TrUserData).
+
+decode_msg_AckWsDeliveriesRequest(Bin, TrUserData) -> dfp_read_field_def_AckWsDeliveriesRequest(Bin, 0, 0, 0, id([], TrUserData), TrUserData).
+
+dfp_read_field_def_AckWsDeliveriesRequest(<<10, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> d_pfield_AckWsDeliveriesRequest_delivery_ids(Rest, Z1, Z2, F, F@_1, TrUserData);
+dfp_read_field_def_AckWsDeliveriesRequest(<<8, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> d_field_AckWsDeliveriesRequest_delivery_ids(Rest, Z1, Z2, F, F@_1, TrUserData);
+dfp_read_field_def_AckWsDeliveriesRequest(<<>>, 0, 0, _, R1, TrUserData) -> #{delivery_ids => lists_reverse(R1, TrUserData)};
+dfp_read_field_def_AckWsDeliveriesRequest(Other, Z1, Z2, F, F@_1, TrUserData) -> dg_read_field_def_AckWsDeliveriesRequest(Other, Z1, Z2, F, F@_1, TrUserData).
+
+dg_read_field_def_AckWsDeliveriesRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 32 - 7 -> dg_read_field_def_AckWsDeliveriesRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+dg_read_field_def_AckWsDeliveriesRequest(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        10 -> d_pfield_AckWsDeliveriesRequest_delivery_ids(Rest, 0, 0, 0, F@_1, TrUserData);
+        8 -> d_field_AckWsDeliveriesRequest_delivery_ids(Rest, 0, 0, 0, F@_1, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_AckWsDeliveriesRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                1 -> skip_64_AckWsDeliveriesRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                2 -> skip_length_delimited_AckWsDeliveriesRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                3 -> skip_group_AckWsDeliveriesRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData);
+                5 -> skip_32_AckWsDeliveriesRequest(Rest, 0, 0, Key bsr 3, F@_1, TrUserData)
+            end
+    end;
+dg_read_field_def_AckWsDeliveriesRequest(<<>>, 0, 0, _, R1, TrUserData) -> #{delivery_ids => lists_reverse(R1, TrUserData)}.
+
+d_field_AckWsDeliveriesRequest_delivery_ids(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> d_field_AckWsDeliveriesRequest_delivery_ids(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+d_field_AckWsDeliveriesRequest_delivery_ids(<<0:1, X:7, Rest/binary>>, N, Acc, F, Prev, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    dfp_read_field_def_AckWsDeliveriesRequest(RestF, 0, 0, F, cons(NewFValue, Prev, TrUserData), TrUserData).
+
+d_pfield_AckWsDeliveriesRequest_delivery_ids(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> d_pfield_AckWsDeliveriesRequest_delivery_ids(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+d_pfield_AckWsDeliveriesRequest_delivery_ids(<<0:1, X:7, Rest/binary>>, N, Acc, F, E, TrUserData) ->
+    Len = X bsl N + Acc,
+    <<PackedBytes:Len/binary, Rest2/binary>> = Rest,
+    NewSeq = d_packed_field_AckWsDeliveriesRequest_delivery_ids(PackedBytes, 0, 0, F, E, TrUserData),
+    dfp_read_field_def_AckWsDeliveriesRequest(Rest2, 0, 0, F, NewSeq, TrUserData).
+
+d_packed_field_AckWsDeliveriesRequest_delivery_ids(<<1:1, X:7, Rest/binary>>, N, Acc, F, AccSeq, TrUserData) when N < 57 -> d_packed_field_AckWsDeliveriesRequest_delivery_ids(Rest, N + 7, X bsl N + Acc, F, AccSeq, TrUserData);
+d_packed_field_AckWsDeliveriesRequest_delivery_ids(<<0:1, X:7, Rest/binary>>, N, Acc, F, AccSeq, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 18446744073709551615, TrUserData), Rest},
+    d_packed_field_AckWsDeliveriesRequest_delivery_ids(RestF, 0, 0, F, [NewFValue | AccSeq], TrUserData);
+d_packed_field_AckWsDeliveriesRequest_delivery_ids(<<>>, 0, 0, _, AccSeq, _) -> AccSeq.
+
+skip_varint_AckWsDeliveriesRequest(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> skip_varint_AckWsDeliveriesRequest(Rest, Z1, Z2, F, F@_1, TrUserData);
+skip_varint_AckWsDeliveriesRequest(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_AckWsDeliveriesRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_length_delimited_AckWsDeliveriesRequest(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) when N < 57 -> skip_length_delimited_AckWsDeliveriesRequest(Rest, N + 7, X bsl N + Acc, F, F@_1, TrUserData);
+skip_length_delimited_AckWsDeliveriesRequest(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_AckWsDeliveriesRequest(Rest2, 0, 0, F, F@_1, TrUserData).
+
+skip_group_AckWsDeliveriesRequest(Bin, _, Z2, FNum, F@_1, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_AckWsDeliveriesRequest(Rest, 0, Z2, FNum, F@_1, TrUserData).
+
+skip_32_AckWsDeliveriesRequest(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_AckWsDeliveriesRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+skip_64_AckWsDeliveriesRequest(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, TrUserData) -> dfp_read_field_def_AckWsDeliveriesRequest(Rest, Z1, Z2, F, F@_1, TrUserData).
+
+decode_msg_AckWsDeliveriesResponse(Bin, TrUserData) -> dfp_read_field_def_AckWsDeliveriesResponse(Bin, 0, 0, 0, id(0, TrUserData), id(0, TrUserData), TrUserData).
+
+dfp_read_field_def_AckWsDeliveriesResponse(<<8, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> d_field_AckWsDeliveriesResponse_acked(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData);
+dfp_read_field_def_AckWsDeliveriesResponse(<<16, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> d_field_AckWsDeliveriesResponse_already_acked(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData);
+dfp_read_field_def_AckWsDeliveriesResponse(<<>>, 0, 0, _, F@_1, F@_2, _) -> #{acked => F@_1, already_acked => F@_2};
+dfp_read_field_def_AckWsDeliveriesResponse(Other, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dg_read_field_def_AckWsDeliveriesResponse(Other, Z1, Z2, F, F@_1, F@_2, TrUserData).
+
+dg_read_field_def_AckWsDeliveriesResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) when N < 32 - 7 -> dg_read_field_def_AckWsDeliveriesResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, TrUserData);
+dg_read_field_def_AckWsDeliveriesResponse(<<0:1, X:7, Rest/binary>>, N, Acc, _, F@_1, F@_2, TrUserData) ->
+    Key = X bsl N + Acc,
+    case Key of
+        8 -> d_field_AckWsDeliveriesResponse_acked(Rest, 0, 0, 0, F@_1, F@_2, TrUserData);
+        16 -> d_field_AckWsDeliveriesResponse_already_acked(Rest, 0, 0, 0, F@_1, F@_2, TrUserData);
+        _ ->
+            case Key band 7 of
+                0 -> skip_varint_AckWsDeliveriesResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData);
+                1 -> skip_64_AckWsDeliveriesResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData);
+                2 -> skip_length_delimited_AckWsDeliveriesResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData);
+                3 -> skip_group_AckWsDeliveriesResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData);
+                5 -> skip_32_AckWsDeliveriesResponse(Rest, 0, 0, Key bsr 3, F@_1, F@_2, TrUserData)
+            end
+    end;
+dg_read_field_def_AckWsDeliveriesResponse(<<>>, 0, 0, _, F@_1, F@_2, _) -> #{acked => F@_1, already_acked => F@_2}.
+
+d_field_AckWsDeliveriesResponse_acked(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) when N < 57 -> d_field_AckWsDeliveriesResponse_acked(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, TrUserData);
+d_field_AckWsDeliveriesResponse_acked(<<0:1, X:7, Rest/binary>>, N, Acc, F, _, F@_2, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_AckWsDeliveriesResponse(RestF, 0, 0, F, NewFValue, F@_2, TrUserData).
+
+d_field_AckWsDeliveriesResponse_already_acked(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) when N < 57 -> d_field_AckWsDeliveriesResponse_already_acked(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, TrUserData);
+d_field_AckWsDeliveriesResponse_already_acked(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, _, TrUserData) ->
+    {NewFValue, RestF} = {id((X bsl N + Acc) band 4294967295, TrUserData), Rest},
+    dfp_read_field_def_AckWsDeliveriesResponse(RestF, 0, 0, F, F@_1, NewFValue, TrUserData).
+
+skip_varint_AckWsDeliveriesResponse(<<1:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> skip_varint_AckWsDeliveriesResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData);
+skip_varint_AckWsDeliveriesResponse(<<0:1, _:7, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dfp_read_field_def_AckWsDeliveriesResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData).
+
+skip_length_delimited_AckWsDeliveriesResponse(<<1:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) when N < 57 -> skip_length_delimited_AckWsDeliveriesResponse(Rest, N + 7, X bsl N + Acc, F, F@_1, F@_2, TrUserData);
+skip_length_delimited_AckWsDeliveriesResponse(<<0:1, X:7, Rest/binary>>, N, Acc, F, F@_1, F@_2, TrUserData) ->
+    Length = X bsl N + Acc,
+    <<_:Length/binary, Rest2/binary>> = Rest,
+    dfp_read_field_def_AckWsDeliveriesResponse(Rest2, 0, 0, F, F@_1, F@_2, TrUserData).
+
+skip_group_AckWsDeliveriesResponse(Bin, _, Z2, FNum, F@_1, F@_2, TrUserData) ->
+    {_, Rest} = read_group(Bin, FNum),
+    dfp_read_field_def_AckWsDeliveriesResponse(Rest, 0, Z2, FNum, F@_1, F@_2, TrUserData).
+
+skip_32_AckWsDeliveriesResponse(<<_:32, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dfp_read_field_def_AckWsDeliveriesResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData).
+
+skip_64_AckWsDeliveriesResponse(<<_:64, Rest/binary>>, Z1, Z2, F, F@_1, F@_2, TrUserData) -> dfp_read_field_def_AckWsDeliveriesResponse(Rest, Z1, Z2, F, F@_1, F@_2, TrUserData).
+
 read_group(Bin, FieldNum) ->
     {NumBytes, EndTagLen} = read_gr_b(Bin, 0, 0, 0, 0, FieldNum),
     <<Group:NumBytes/binary, _:EndTagLen/binary, Rest/binary>> = Bin,
@@ -5149,7 +5506,10 @@ merge_msgs(Prev, New, MsgName, Opts) ->
         'TaskChanged' -> merge_msg_TaskChanged(Prev, New, TrUserData);
         'TroopSnapshot' -> merge_msg_TroopSnapshot(Prev, New, TrUserData);
         'PlayerSnapshotResponse' -> merge_msg_PlayerSnapshotResponse(Prev, New, TrUserData);
-        'SessionReplaced' -> merge_msg_SessionReplaced(Prev, New, TrUserData)
+        'SessionReplaced' -> merge_msg_SessionReplaced(Prev, New, TrUserData);
+        'WsDelivery' -> merge_msg_WsDelivery(Prev, New, TrUserData);
+        'AckWsDeliveriesRequest' -> merge_msg_AckWsDeliveriesRequest(Prev, New, TrUserData);
+        'AckWsDeliveriesResponse' -> merge_msg_AckWsDeliveriesResponse(Prev, New, TrUserData)
     end.
 
 -compile({nowarn_unused_function,merge_msg_Envelope/3}).
@@ -6055,6 +6415,69 @@ merge_msg_SessionReplaced(PMsg, NMsg, _) ->
         _ -> S1
     end.
 
+-compile({nowarn_unused_function,merge_msg_WsDelivery/3}).
+merge_msg_WsDelivery(PMsg, NMsg, _) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{delivery_id := NFdelivery_id}} -> S1#{delivery_id => NFdelivery_id};
+             {#{delivery_id := PFdelivery_id}, _} -> S1#{delivery_id => PFdelivery_id};
+             _ -> S1
+         end,
+    S3 = case {PMsg, NMsg} of
+             {_, #{event_id := NFevent_id}} -> S2#{event_id => NFevent_id};
+             {#{event_id := PFevent_id}, _} -> S2#{event_id => PFevent_id};
+             _ -> S2
+         end,
+    S4 = case {PMsg, NMsg} of
+             {_, #{event_type := NFevent_type}} -> S3#{event_type => NFevent_type};
+             {#{event_type := PFevent_type}, _} -> S3#{event_type => PFevent_type};
+             _ -> S3
+         end,
+    S5 = case {PMsg, NMsg} of
+             {_, #{correlation_id := NFcorrelation_id}} -> S4#{correlation_id => NFcorrelation_id};
+             {#{correlation_id := PFcorrelation_id}, _} -> S4#{correlation_id => PFcorrelation_id};
+             _ -> S4
+         end,
+    S6 = case {PMsg, NMsg} of
+             {_, #{payload := NFpayload}} -> S5#{payload => NFpayload};
+             {#{payload := PFpayload}, _} -> S5#{payload => PFpayload};
+             _ -> S5
+         end,
+    S7 = case {PMsg, NMsg} of
+             {_, #{payload_version := NFpayload_version}} -> S6#{payload_version => NFpayload_version};
+             {#{payload_version := PFpayload_version}, _} -> S6#{payload_version => PFpayload_version};
+             _ -> S6
+         end,
+    case {PMsg, NMsg} of
+        {_, #{occurred_at := NFoccurred_at}} -> S7#{occurred_at => NFoccurred_at};
+        {#{occurred_at := PFoccurred_at}, _} -> S7#{occurred_at => PFoccurred_at};
+        _ -> S7
+    end.
+
+-compile({nowarn_unused_function,merge_msg_AckWsDeliveriesRequest/3}).
+merge_msg_AckWsDeliveriesRequest(PMsg, NMsg, TrUserData) ->
+    S1 = #{},
+    case {PMsg, NMsg} of
+        {#{delivery_ids := PFdelivery_ids}, #{delivery_ids := NFdelivery_ids}} -> S1#{delivery_ids => 'erlang_++'(PFdelivery_ids, NFdelivery_ids, TrUserData)};
+        {_, #{delivery_ids := NFdelivery_ids}} -> S1#{delivery_ids => NFdelivery_ids};
+        {#{delivery_ids := PFdelivery_ids}, _} -> S1#{delivery_ids => PFdelivery_ids};
+        {_, _} -> S1
+    end.
+
+-compile({nowarn_unused_function,merge_msg_AckWsDeliveriesResponse/3}).
+merge_msg_AckWsDeliveriesResponse(PMsg, NMsg, _) ->
+    S1 = #{},
+    S2 = case {PMsg, NMsg} of
+             {_, #{acked := NFacked}} -> S1#{acked => NFacked};
+             {#{acked := PFacked}, _} -> S1#{acked => PFacked};
+             _ -> S1
+         end,
+    case {PMsg, NMsg} of
+        {_, #{already_acked := NFalready_acked}} -> S2#{already_acked => NFalready_acked};
+        {#{already_acked := PFalready_acked}, _} -> S2#{already_acked => PFalready_acked};
+        _ -> S2
+    end.
+
 
 verify_msg(Msg, MsgName) when is_atom(MsgName) -> verify_msg(Msg, MsgName, []).
 
@@ -6096,6 +6519,9 @@ verify_msg(Msg, MsgName, Opts) ->
         'TroopSnapshot' -> v_msg_TroopSnapshot(Msg, [MsgName], TrUserData);
         'PlayerSnapshotResponse' -> v_msg_PlayerSnapshotResponse(Msg, [MsgName], TrUserData);
         'SessionReplaced' -> v_msg_SessionReplaced(Msg, [MsgName], TrUserData);
+        'WsDelivery' -> v_msg_WsDelivery(Msg, [MsgName], TrUserData);
+        'AckWsDeliveriesRequest' -> v_msg_AckWsDeliveriesRequest(Msg, [MsgName], TrUserData);
+        'AckWsDeliveriesResponse' -> v_msg_AckWsDeliveriesResponse(Msg, [MsgName], TrUserData);
         _ -> mk_type_error(not_a_known_message, Msg, [])
     end.
 
@@ -7274,6 +7700,91 @@ v_msg_SessionReplaced(#{} = M, Path, TrUserData) ->
 v_msg_SessionReplaced(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'SessionReplaced'}, M, Path);
 v_msg_SessionReplaced(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'SessionReplaced'}, X, Path).
 
+-compile({nowarn_unused_function,v_msg_WsDelivery/3}).
+-dialyzer({nowarn_function,v_msg_WsDelivery/3}).
+v_msg_WsDelivery(#{} = M, Path, TrUserData) ->
+    case M of
+        #{delivery_id := F1} -> v_type_uint64(F1, [delivery_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{event_id := F2} -> v_type_string(F2, [event_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{event_type := F3} -> v_type_string(F3, [event_type | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{correlation_id := F4} -> v_type_string(F4, [correlation_id | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{payload := F5} -> v_type_bytes(F5, [payload | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{payload_version := F6} -> v_type_uint32(F6, [payload_version | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{occurred_at := F7} -> v_type_uint64(F7, [occurred_at | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (delivery_id) -> ok;
+                      (event_id) -> ok;
+                      (event_type) -> ok;
+                      (correlation_id) -> ok;
+                      (payload) -> ok;
+                      (payload_version) -> ok;
+                      (occurred_at) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_WsDelivery(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'WsDelivery'}, M, Path);
+v_msg_WsDelivery(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'WsDelivery'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_AckWsDeliveriesRequest/3}).
+-dialyzer({nowarn_function,v_msg_AckWsDeliveriesRequest/3}).
+v_msg_AckWsDeliveriesRequest(#{} = M, Path, TrUserData) ->
+    case M of
+        #{delivery_ids := F1} ->
+            if is_list(F1) ->
+                   _ = [v_type_uint64(Elem, [delivery_ids | Path], TrUserData) || Elem <- F1],
+                   ok;
+               true -> mk_type_error({invalid_list_of, uint64}, F1, [delivery_ids | Path])
+            end;
+        _ -> ok
+    end,
+    lists:foreach(fun (delivery_ids) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_AckWsDeliveriesRequest(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'AckWsDeliveriesRequest'}, M, Path);
+v_msg_AckWsDeliveriesRequest(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'AckWsDeliveriesRequest'}, X, Path).
+
+-compile({nowarn_unused_function,v_msg_AckWsDeliveriesResponse/3}).
+-dialyzer({nowarn_function,v_msg_AckWsDeliveriesResponse/3}).
+v_msg_AckWsDeliveriesResponse(#{} = M, Path, TrUserData) ->
+    case M of
+        #{acked := F1} -> v_type_uint32(F1, [acked | Path], TrUserData);
+        _ -> ok
+    end,
+    case M of
+        #{already_acked := F2} -> v_type_uint32(F2, [already_acked | Path], TrUserData);
+        _ -> ok
+    end,
+    lists:foreach(fun (acked) -> ok;
+                      (already_acked) -> ok;
+                      (OtherKey) -> mk_type_error({extraneous_key, OtherKey}, M, Path)
+                  end,
+                  maps:keys(M)),
+    ok;
+v_msg_AckWsDeliveriesResponse(M, Path, _TrUserData) when is_map(M) -> mk_type_error({missing_fields, [] -- maps:keys(M), 'AckWsDeliveriesResponse'}, M, Path);
+v_msg_AckWsDeliveriesResponse(X, Path, _TrUserData) -> mk_type_error({expected_msg, 'AckWsDeliveriesResponse'}, X, Path).
+
 -compile({nowarn_unused_function,v_type_uint32/3}).
 -dialyzer({nowarn_function,v_type_uint32/3}).
 v_type_uint32(N, _Path, _TrUserData) when is_integer(N), 0 =< N, N =< 4294967295 -> ok;
@@ -7514,7 +8025,17 @@ get_msg_defs() ->
        #{name => resources, fnum => 11, rnum => 12, type => {msg, 'ResourceSnapshot'}, occurrence => repeated, opts => []},
        #{name => buildings, fnum => 12, rnum => 13, type => {msg, 'BuildingSnapshot'}, occurrence => repeated, opts => []},
        #{name => troops, fnum => 13, rnum => 14, type => {msg, 'TroopSnapshot'}, occurrence => repeated, opts => []}]},
-     {{msg, 'SessionReplaced'}, [#{name => player_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}]}].
+     {{msg, 'SessionReplaced'}, [#{name => player_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}]},
+     {{msg, 'WsDelivery'},
+      [#{name => delivery_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+       #{name => event_id, fnum => 2, rnum => 3, type => string, occurrence => optional, opts => []},
+       #{name => event_type, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
+       #{name => correlation_id, fnum => 4, rnum => 5, type => string, occurrence => optional, opts => []},
+       #{name => payload, fnum => 5, rnum => 6, type => bytes, occurrence => optional, opts => []},
+       #{name => payload_version, fnum => 6, rnum => 7, type => uint32, occurrence => optional, opts => []},
+       #{name => occurred_at, fnum => 7, rnum => 8, type => uint64, occurrence => optional, opts => []}]},
+     {{msg, 'AckWsDeliveriesRequest'}, [#{name => delivery_ids, fnum => 1, rnum => 2, type => uint64, occurrence => repeated, opts => [packed]}]},
+     {{msg, 'AckWsDeliveriesResponse'}, [#{name => acked, fnum => 1, rnum => 2, type => uint32, occurrence => optional, opts => []}, #{name => already_acked, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []}]}].
 
 
 get_msg_names() ->
@@ -7552,7 +8073,10 @@ get_msg_names() ->
      'TaskChanged',
      'TroopSnapshot',
      'PlayerSnapshotResponse',
-     'SessionReplaced'].
+     'SessionReplaced',
+     'WsDelivery',
+     'AckWsDeliveriesRequest',
+     'AckWsDeliveriesResponse'].
 
 
 get_group_names() -> [].
@@ -7593,7 +8117,10 @@ get_msg_or_group_names() ->
      'TaskChanged',
      'TroopSnapshot',
      'PlayerSnapshotResponse',
-     'SessionReplaced'].
+     'SessionReplaced',
+     'WsDelivery',
+     'AckWsDeliveriesRequest',
+     'AckWsDeliveriesResponse'].
 
 
 get_enum_names() -> [].
@@ -7776,6 +8303,16 @@ find_msg_def('PlayerSnapshotResponse') ->
      #{name => buildings, fnum => 12, rnum => 13, type => {msg, 'BuildingSnapshot'}, occurrence => repeated, opts => []},
      #{name => troops, fnum => 13, rnum => 14, type => {msg, 'TroopSnapshot'}, occurrence => repeated, opts => []}];
 find_msg_def('SessionReplaced') -> [#{name => player_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []}];
+find_msg_def('WsDelivery') ->
+    [#{name => delivery_id, fnum => 1, rnum => 2, type => uint64, occurrence => optional, opts => []},
+     #{name => event_id, fnum => 2, rnum => 3, type => string, occurrence => optional, opts => []},
+     #{name => event_type, fnum => 3, rnum => 4, type => string, occurrence => optional, opts => []},
+     #{name => correlation_id, fnum => 4, rnum => 5, type => string, occurrence => optional, opts => []},
+     #{name => payload, fnum => 5, rnum => 6, type => bytes, occurrence => optional, opts => []},
+     #{name => payload_version, fnum => 6, rnum => 7, type => uint32, occurrence => optional, opts => []},
+     #{name => occurred_at, fnum => 7, rnum => 8, type => uint64, occurrence => optional, opts => []}];
+find_msg_def('AckWsDeliveriesRequest') -> [#{name => delivery_ids, fnum => 1, rnum => 2, type => uint64, occurrence => repeated, opts => [packed]}];
+find_msg_def('AckWsDeliveriesResponse') -> [#{name => acked, fnum => 1, rnum => 2, type => uint32, occurrence => optional, opts => []}, #{name => already_acked, fnum => 2, rnum => 3, type => uint32, occurrence => optional, opts => []}];
 find_msg_def(_) -> error.
 
 
@@ -7869,6 +8406,9 @@ fqbin_to_msg_name(<<"slg.protocol.v1.TaskChanged">>) -> 'TaskChanged';
 fqbin_to_msg_name(<<"slg.protocol.v1.TroopSnapshot">>) -> 'TroopSnapshot';
 fqbin_to_msg_name(<<"slg.protocol.v1.PlayerSnapshotResponse">>) -> 'PlayerSnapshotResponse';
 fqbin_to_msg_name(<<"slg.protocol.v1.SessionReplaced">>) -> 'SessionReplaced';
+fqbin_to_msg_name(<<"slg.protocol.v1.WsDelivery">>) -> 'WsDelivery';
+fqbin_to_msg_name(<<"slg.protocol.v1.AckWsDeliveriesRequest">>) -> 'AckWsDeliveriesRequest';
+fqbin_to_msg_name(<<"slg.protocol.v1.AckWsDeliveriesResponse">>) -> 'AckWsDeliveriesResponse';
 fqbin_to_msg_name(E) -> error({gpb_error, {badmsg, E}}).
 
 
@@ -7907,6 +8447,9 @@ msg_name_to_fqbin('TaskChanged') -> <<"slg.protocol.v1.TaskChanged">>;
 msg_name_to_fqbin('TroopSnapshot') -> <<"slg.protocol.v1.TroopSnapshot">>;
 msg_name_to_fqbin('PlayerSnapshotResponse') -> <<"slg.protocol.v1.PlayerSnapshotResponse">>;
 msg_name_to_fqbin('SessionReplaced') -> <<"slg.protocol.v1.SessionReplaced">>;
+msg_name_to_fqbin('WsDelivery') -> <<"slg.protocol.v1.WsDelivery">>;
+msg_name_to_fqbin('AckWsDeliveriesRequest') -> <<"slg.protocol.v1.AckWsDeliveriesRequest">>;
+msg_name_to_fqbin('AckWsDeliveriesResponse') -> <<"slg.protocol.v1.AckWsDeliveriesResponse">>;
 msg_name_to_fqbin(E) -> error({gpb_error, {badmsg, E}}).
 
 
@@ -7946,7 +8489,9 @@ get_all_proto_names() -> ["slg_protocol_v1"].
 
 
 get_msg_containment("slg_protocol_v1") ->
-    ['BuildingSnapshot',
+    ['AckWsDeliveriesRequest',
+     'AckWsDeliveriesResponse',
+     'BuildingSnapshot',
      'Envelope',
      'ErrorResponse',
      'GetMapViewRequest',
@@ -7980,7 +8525,8 @@ get_msg_containment("slg_protocol_v1") ->
      'UpgradeCityBuildingResponse',
      'WorldBuildingSnapshot',
      'WsAuthRequest',
-     'WsAuthResponse'];
+     'WsAuthResponse',
+     'WsDelivery'];
 get_msg_containment(P) -> error({gpb_error, {badproto, P}}).
 
 
@@ -8000,41 +8546,44 @@ get_enum_containment("slg_protocol_v1") -> [];
 get_enum_containment(P) -> error({gpb_error, {badproto, P}}).
 
 
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMarchStatusRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartWorldBuildRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetWorldBuildingStatusRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMapViewRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetWorldBuildingStatusResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PlayerSnapshotResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PongResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.UpgradeCityBuildingResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.ErrorResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartMarchResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetPlayerSnapshotRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TroopSnapshot">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WorldBuildingSnapshot">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.MarchChanged">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WsAuthResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.MapBuildingSnapshot">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.UpgradeCityBuildingRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.Envelope">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetTaskStatusRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PingRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMarchStatusResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartWorldBuildResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TileChanged">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TaskSnapshot">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetTaskStatusResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.ResourceSnapshot">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.SessionReplaced">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartMarchRequest">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMapViewResponse">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PathPoint">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TileSnapshot">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.MarchSnapshot">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.BuildingSnapshot">>) -> "slg_protocol_v1";
-get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WsAuthRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WsAuthResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.ResourceSnapshot">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TaskChanged">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetWorldBuildingStatusResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartMarchResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WorldBuildingSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TileChanged">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMapViewRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetWorldBuildingStatusRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TaskSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.MapBuildingSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetTaskStatusRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.AckWsDeliveriesRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMapViewResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartMarchRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMarchStatusResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.UpgradeCityBuildingRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartWorldBuildRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.SessionReplaced">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.ErrorResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetMarchStatusRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.Envelope">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WsAuthRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.AckWsDeliveriesResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.WsDelivery">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetPlayerSnapshotRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.GetTaskStatusResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TroopSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.UpgradeCityBuildingResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PongResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.TileSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PingRequest">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PlayerSnapshotResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.BuildingSnapshot">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.StartWorldBuildResponse">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.PathPoint">>) -> "slg_protocol_v1";
+get_proto_by_msg_name_as_fqbin(<<"slg.protocol.v1.MarchChanged">>) -> "slg_protocol_v1";
 get_proto_by_msg_name_as_fqbin(E) -> error({gpb_error, {badmsg, E}}).
 
 

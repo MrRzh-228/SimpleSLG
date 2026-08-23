@@ -9,6 +9,8 @@
     recover_tasks/1, due_task_ids/1, active_tasks_for_index/2,
     task_index_add/2, task_index_remove/1, task_candidates/2, rebuild_task_index/0,
     task_state/1, claim_outbox/3, mark_outbox_published/2, retry_outbox/3,
+    project_ws_delivery/2, claim_ws_deliveries/3, release_ws_delivery/3,
+    fail_ws_delivery/3, ack_ws_deliveries/2, ws_delivery_health/0,
     acquire_partition_lease/3, renew_partition_lease/4, partition_write_fence/3,
     partition_route/1, rebuild_partition_routes/2, age_partition_route/1]).
 
@@ -164,6 +166,33 @@ mark_outbox_published(EventId, OwnerId) -> slg_store_outbox:mark_published(Event
 
 -spec retry_outbox(binary(), binary(), term()) -> {ok, pending | failed} | {error, map()}.
 retry_outbox(EventId, OwnerId, Reason) -> slg_store_outbox:retry(EventId, OwnerId, Reason).
+
+%% @doc 从权威 outbox 行投影 delivery，并在同一事务最后执行 outbox claim fence。
+-spec project_ws_delivery(binary(), binary()) -> {ok, map()} | {error, map()}.
+project_ws_delivery(EventId, OwnerId) -> slg_store_ws_delivery:project(EventId, OwnerId).
+
+-spec claim_ws_deliveries(binary(), pos_integer(), pos_integer()) ->
+    {ok, [map()]} | {error, map()}.
+claim_ws_deliveries(OwnerId, LeaseSeconds, Limit) ->
+    slg_store_ws_delivery:claim(OwnerId, LeaseSeconds, Limit).
+
+%% 临时离线、背压或网络失败只释放 claim 并有界退避，不消耗为永久 failed。
+-spec release_ws_delivery(pos_integer(), binary(), term()) ->
+    {ok, pending | acked | failed} | {error, map()}.
+release_ws_delivery(DeliveryId, OwnerId, Reason) ->
+    slg_store_ws_delivery:release(DeliveryId, OwnerId, Reason).
+
+-spec fail_ws_delivery(pos_integer(), binary(), term()) ->
+    {ok, failed | acked} | {error, map()}.
+fail_ws_delivery(DeliveryId, OwnerId, Reason) ->
+    slg_store_ws_delivery:fail(DeliveryId, OwnerId, Reason).
+
+%% Client ACK 不依赖发送 claim 仍有效；认证 player_id 是跨断线/接管后的权限 fence。
+-spec ack_ws_deliveries(pos_integer(), [pos_integer()]) -> {ok, map()} | {error, map()}.
+ack_ws_deliveries(PlayerId, DeliveryIds) -> slg_store_ws_delivery:ack(PlayerId, DeliveryIds).
+
+-spec ws_delivery_health() -> map() | {error, map()}.
+ws_delivery_health() -> slg_store_ws_delivery:health().
 
 %% Partition facade 只接受稳定三元 ID、可序列化 owner incarnation 与 epoch。
 -spec acquire_partition_lease(partition_id(), binary(), pos_integer()) ->

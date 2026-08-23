@@ -11,6 +11,24 @@ invalid_outbox_event_test() ->
     Event = (valid_event())#{event_id => <<>>, payload_version => 0},
     ?assertEqual({error, [event_id, payload_version]}, slg_store_outbox:validate(Event)).
 
+outbox_ws_recipient_is_explicit_and_optional_test() ->
+    ?assertEqual(ok, slg_store_outbox:validate(valid_event())),
+    ?assertEqual(ok, slg_store_outbox:validate(
+        (valid_event())#{recipient_player_id => 42})),
+    ?assertEqual({error, [recipient_player_id]}, slg_store_outbox:validate(
+        (valid_event())#{recipient_player_id => 0})).
+
+ws_delivery_bounds_and_backoff_test() ->
+    ?assertEqual(ok, slg_store_ws_delivery:validate_claim(<<"delivery-owner">>, 30, 32)),
+    ?assertMatch({error, #{code := invalid_ws_delivery_claim}},
+        slg_store_ws_delivery:validate_claim(<<>>, 30, 32)),
+    ?assertEqual({ok, [1, 2]}, slg_store_ws_delivery:validate_ack(7, [2, 1, 2])),
+    ?assertMatch({error, #{code := invalid_ws_delivery_ack}},
+        slg_store_ws_delivery:validate_ack(7, lists:seq(1, 33))),
+    ?assertEqual(1, slg_store_ws_delivery:backoff_seconds(1, 300)),
+    ?assertEqual(8, slg_store_ws_delivery:backoff_seconds(4, 300)),
+    ?assertEqual(300, slg_store_ws_delivery:backoff_seconds(20, 300)).
+
 disabled_store_health_test() ->
     Previous = application:get_env(slg_store, enabled),
     ok = application:set_env(slg_store, enabled, false),
@@ -175,6 +193,40 @@ migration_025_and_026_split_foreign_key_rebind_test() ->
         <<"ADD CONSTRAINT fk_troops_active_march FOREIGN KEY">>,
         <<"ON DELETE RESTRICT ON UPDATE RESTRICT">>
     ]).
+
+ws_delivery_migrations_have_complete_canonical_shapes_test() ->
+    OutboxColumns = slg_store_migrator:canonical_columns(27),
+    DeliveryColumns = slg_store_migrator:canonical_columns(28),
+    ?assertEqual(18, length(OutboxColumns)),
+    ?assertEqual(17, length(DeliveryColumns)),
+    ?assertMatch([<<"recipient_player_id">>, <<"bigint unsigned">>, <<"YES">>, null, <<>>],
+        lists:nth(5, OutboxColumns)),
+    ?assertMatch([<<"delivery_id">>, <<"bigint unsigned">>, <<"NO">>, null,
+        <<"auto_increment">>], hd(DeliveryColumns)),
+    PrivDirectory = code:priv_dir(slg_store),
+    MigrationDirectory = filename:join(PrivDirectory, "migrations"),
+    {ok, RecipientSql} = file:read_file(filename:join(MigrationDirectory,
+        "027_add_outbox_ws_recipient.sql")),
+    {ok, DeliverySql} = file:read_file(filename:join(MigrationDirectory,
+        "028_create_websocket_deliveries.sql")),
+    ?assertEqual(1, length(binary:matches(RecipientSql, <<"ALTER TABLE outbox_events">>))),
+    ?assertMatch({_, _}, binary:match(RecipientSql, <<"recipient_player_id">>)),
+    ?assertEqual(1, length(binary:matches(DeliverySql,
+        <<"CREATE TABLE websocket_deliveries">>))),
+    ?assertMatch({_, _}, binary:match(DeliverySql,
+        <<"UNIQUE KEY uk_websocket_deliveries_event_player">>)).
+
+ws_delivery_check_contract_normalizes_mysql_parentheses_test() ->
+    ?assertEqual(
+        slg_store_migrator:canonical_check_clause(
+            <<"(claim_owner IS NULL) = (claim_until IS NULL)">>),
+        slg_store_migrator:canonical_check_clause(
+            <<"((`claim_owner` is null) = (`claim_until` is null))">>)),
+    ?assertEqual(
+        slg_store_migrator:canonical_check_clause(
+            <<"acked_at IS NULL OR failed_at IS NULL">>),
+        slg_store_migrator:canonical_check_clause(
+            <<"((`acked_at` is null) or (`failed_at` is null))">>)).
 
 partition_lease_decision_and_epoch_test() ->
     OwnerA = <<"owner-a">>,

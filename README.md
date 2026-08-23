@@ -2,7 +2,7 @@
 
 基于 Erlang/OTP 29 与 rebar3 的分布式 MMO-SLG 服务端 MVP。仓库采用“Gateway、玩家逻辑、世界分区、持久任务调度”分离的 OTP application 架构；MySQL 保存权威状态，Redis 仅承担缓存、路由提示与到期扫描加速，ETS 仅保存可重建的节点内热状态。
 
-> 当前进度：第 1～12 阶段的 MVP 纵向切片与本地网页测试客户端已在仓库中实现。在线 WebSocket durable event relay、断线补发、完整候选发布演练和正式生产发布属于第 13～14 阶段，**尚未完成**。因此本 README 的 Docker 流程用于本地集成、开发和人工验收，不应作为生产发布手册。
+> 当前进度：第 1～13 阶段的 MVP 纵向切片已实现，包含 durable WebSocket event relay、ACK、断线补发和候选故障演练。第 13 阶段原定 30 分钟容量门禁按用户指令缩短为 10 分钟观察，不能视为正式容量验收；生产发布、升级/回滚和该容量门禁仍属于第 14 阶段收口范围。因此本文 Docker 流程仍用于本地集成、开发和人工验收，不是生产发布手册。
 
 ## 当前可用能力
 
@@ -13,6 +13,7 @@
 - MySQL Partition lease、epoch fencing、要塞建造、地块唯一占用和可恢复完成任务。
 - 四方向 A* 行军、跨 Partition 到达/源确认状态机，以及 MySQL 权威的行军、建筑、任务状态查询。
 - MySQL 权威 deadline task、Redis ZSet 加速、重试恢复及 transactional outbox。
+- MySQL 权威 WebSocket delivery、在线定向推送、客户端 ACK、断线重放和单账号顶号 fencing。
 - 本地网页测试客户端：注册、登录、WS 鉴权、玩家快照、城建、地图、要塞、行军及状态轮询。
 
 不在 MVP 范围：战斗、征兵、武将、联盟、聊天、领地扩张战、赛季、跨服、动态扩缩容、Kubernetes 和正式跨机房部署。

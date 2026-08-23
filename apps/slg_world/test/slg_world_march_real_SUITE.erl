@@ -29,7 +29,7 @@ init_per_suite(Config) ->
             {ok, _} = application:ensure_all_started(slg_store),
             ok = eventually(fun storage_ready/0, 10000),
             ok = ensure_stage12_baseline(),
-            {ok, [22, 23, 24, 25, 26] = Applied} = slg_store_api:migrate(),
+            {ok, [22, 23, 24, 25, 26, 27, 28] = Applied} = slg_store_api:migrate(),
             ok = ensure_world(), [{applied_stage12_migrations, Applied} | Config];
         {"true", _, _} -> {skip, "set identical SLG_STAGE12_SCHEMA and SLG_MYSQL_DATABASE"};
         _ -> {skip, "set SLG_REAL_DB_TESTS=true and isolated stage12 schema"}
@@ -38,8 +38,9 @@ init_per_suite(Config) ->
 end_per_suite(_Config) -> _ = application:stop(slg_store), ok.
 
 march_migrations(Config) ->
-    [22, 23, 24, 25, 26] = proplists:get_value(applied_stage12_migrations, Config),
-    {ok, _, [[22], [23], [24], [25], [26]]} = slg_store_api:query(
+    [22, 23, 24, 25, 26, 27, 28] =
+        proplists:get_value(applied_stage12_migrations, Config),
+    {ok, _, [[22], [23], [24], [25], [26], [27], [28]]} = slg_store_api:query(
         <<"SELECT version FROM schema_migrations WHERE version >= 22 ORDER BY version">>, []),
     {ok, _, [[30]]} = slg_store_api:query(
         <<"SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() "
@@ -321,10 +322,13 @@ assert_completed(F) ->
         [maps:get(troop_id, F), maps:get(troop_id, F)]), ok.
 
 assert_outbox_count(MarchId, Expected) ->
-    {ok, _, [[Expected, Expected]]} = slg_store_api:query(
-        <<"SELECT COUNT(*), COUNT(DISTINCT event_id) FROM outbox_events "
+    {ok, _, [[Expected, Expected, Expected]]} = slg_store_api:query(
+        <<"SELECT COUNT(*), COUNT(DISTINCT event_id), "
+            "SUM(recipient_player_id = (SELECT player_id FROM marches WHERE id = ?)) "
+            "FROM outbox_events "
             "WHERE aggregate_id = ? AND event_type IN ('march.started.v1', "
-            "'march.arrived.v1', 'march.completed.v1', 'task.changed.v1')">>, [MarchId]), ok.
+            "'march.arrived.v1', 'march.completed.v1', 'task.changed.v1')">>,
+        [MarchId, MarchId]), ok.
 
 count(<<"marches">>, F) -> slg_store_api:query(
     <<"SELECT COUNT(*) FROM marches WHERE troop_id = ?">>, [maps:get(troop_id, F)]);

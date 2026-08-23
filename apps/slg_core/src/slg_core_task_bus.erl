@@ -89,7 +89,7 @@ dispatch_members([Pid | Rest], Task, Deadline, PerCandidate, _PreviousReason) ->
             end
     end.
 
--spec deliver(pid(), map(), pos_integer()) -> accepted | {retry, term()} | {error, term()}.
+-spec deliver(pid(), map(), pos_integer()) -> term().
 deliver(Pid, Task, TimeoutMs) ->
     try gen_server:call(Pid, {slg_task_delivery, Task}, TimeoutMs) of
         Reply -> Reply

@@ -92,6 +92,55 @@ task_bus_rotates_window_by_attempt_test() ->
         lists:foreach(fun(Pid) -> exit(Pid, kill) end, Handlers), stop_test_pg(Pg)
     end.
 
+delivery_bus_uses_one_total_deadline_test() ->
+    Pg = ensure_test_pg(),
+    Handlers = [spawn(fun stuck_delivery_handler/0) || _ <- lists:seq(1, 32)],
+    try
+        lists:foreach(fun(Pid) -> ok = slg_core_delivery_bus:subscribe(Pid) end, Handlers),
+        Started = erlang:monotonic_time(millisecond),
+        {error, timeout} = slg_core_delivery_bus:dispatch(
+            #{delivery_id => 1001, attempts => 1}, 96),
+        Elapsed = erlang:monotonic_time(millisecond) - Started,
+        ?assert(Elapsed < 500)
+    after
+        lists:foreach(fun(Pid) -> exit(Pid, kill) end, Handlers), stop_test_pg(Pg)
+    end.
+
+delivery_bus_rotates_bounded_window_test() ->
+    Pg = ensure_test_pg(), Parent = self(),
+    Handlers = [spawn(fun() -> delivery_handler(Parent, {retry, busy}) end)
+        || _ <- lists:seq(1, 64)],
+    DeliveryId = 1002,
+    try
+        lists:foreach(fun(Pid) -> ok = slg_core_delivery_bus:subscribe(Pid) end, Handlers),
+        #{max_supported_members := 320, delivery_window_size := 32, healthy := true} =
+            slg_core_delivery_bus:health(),
+        Members = slg_core_delivery_bus:members(),
+        Base = erlang:phash2(DeliveryId, length(Members)),
+        Rotated = lists:nthtail(Base, Members) ++ lists:sublist(Members, Base),
+        Owner = lists:nth(33, Rotated),
+        Owner ! {set_response, accepted},
+        {error, busy} = slg_core_delivery_bus:dispatch(
+            #{delivery_id => DeliveryId, attempts => 1}, 500),
+        {ok, Owner} = slg_core_delivery_bus:dispatch(
+            #{delivery_id => DeliveryId, attempts => 2}, 500)
+    after
+        lists:foreach(fun(Pid) -> exit(Pid, kill) end, Handlers), stop_test_pg(Pg)
+    end.
+
+delivery_bus_fails_closed_over_capacity_test() ->
+    Pg = ensure_test_pg(), Handlers = [spawn(fun stuck_delivery_handler/0)
+        || _ <- lists:seq(1, 321)],
+    try
+        lists:foreach(fun(Pid) -> ok = pg:join(slg_core_pg,
+            {slg_core, delivery_handlers, v1}, Pid) end, Handlers),
+        #{members := 321, healthy := false} = slg_core_delivery_bus:health(),
+        ?assertEqual({error, handler_capacity_exceeded},
+            slg_core_delivery_bus:dispatch(#{delivery_id => 1003}, 100))
+    after
+        lists:foreach(fun(Pid) -> exit(Pid, kill) end, Handlers), stop_test_pg(Pg)
+    end.
+
 max_view_radius_protocol_boundary_test() ->
     Config0 = valid_config(),
     World0 = maps:get(<<"world">>, Config0),
@@ -210,6 +259,20 @@ rotating_task_handler(Parent, Response) ->
             Parent ! {task_delivery, self(), Task},
             gen_server:reply(From, Response),
             rotating_task_handler(Parent, Response)
+    end.
+
+stuck_delivery_handler() ->
+    receive
+        {'$gen_call', _From, {slg_ws_delivery, _Delivery}} -> stuck_delivery_handler()
+    end.
+
+delivery_handler(Parent, Response) ->
+    receive
+        {set_response, NewResponse} -> delivery_handler(Parent, NewResponse);
+        {'$gen_call', From, {slg_ws_delivery, Delivery}} ->
+            Parent ! {ws_delivery, self(), Delivery},
+            gen_server:reply(From, Response),
+            delivery_handler(Parent, Response)
     end.
 
 -spec restore_env(atom(), atom(), undefined | {ok, term()}) -> ok.

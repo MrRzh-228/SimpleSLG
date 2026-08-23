@@ -92,6 +92,9 @@ message_type(march_changed) -> <<"march.changed.v1">>;
 message_type(tile_changed) -> <<"tile.changed.v1">>;
 message_type(task_changed) -> <<"task.changed.v1">>;
 message_type(session_replaced) -> <<"session.replaced.v1">>;
+message_type(ws_delivery) -> <<"ws.delivery.v1">>;
+message_type(ack_ws_deliveries_request) -> <<"ws.delivery.ack.request.v1">>;
+message_type(ack_ws_deliveries_response) -> <<"ws.delivery.ack.response.v1">>;
 message_type(error_response) -> <<"error.response.v1">>.
 
 -spec with_message(atom(), fun((atom()) -> term())) -> term().
@@ -119,6 +122,9 @@ with_message(march_changed, Fun) -> Fun('MarchChanged');
 with_message(tile_changed, Fun) -> Fun('TileChanged');
 with_message(task_changed, Fun) -> Fun('TaskChanged');
 with_message(session_replaced, Fun) -> Fun('SessionReplaced');
+with_message(ws_delivery, Fun) -> Fun('WsDelivery');
+with_message(ack_ws_deliveries_request, Fun) -> Fun('AckWsDeliveriesRequest');
+with_message(ack_ws_deliveries_response, Fun) -> Fun('AckWsDeliveriesResponse');
 with_message(error_response, Fun) -> Fun('ErrorResponse');
 with_message(_Type, _Fun) -> failure(unknown_message_type).
 

@@ -24,7 +24,11 @@ init([]) ->
         #{id => slg_scheduler_outbox_worker,
             start => {slg_scheduler_outbox_worker, start_link, []},
             restart => permanent, shutdown => 5000, type => worker,
-            modules => [slg_scheduler_outbox_worker]}
+            modules => [slg_scheduler_outbox_worker]},
+        #{id => slg_scheduler_ws_delivery_worker,
+            start => {slg_scheduler_ws_delivery_worker, start_link, []},
+            restart => permanent, shutdown => 5000, type => worker,
+            modules => [slg_scheduler_ws_delivery_worker]}
     ],
     %% I/O supervisor 重启时同时重启其后的 owner，避免遗留的 in-flight 结果回到旧状态机。
     {ok, {#{strategy => rest_for_one, intensity => 5, period => 10}, Children}}.

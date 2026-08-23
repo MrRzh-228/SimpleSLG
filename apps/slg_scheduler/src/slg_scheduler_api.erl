@@ -4,6 +4,7 @@
 
 -export([health/0, schedule_task/1, enqueue_task/2, claim_task/3, complete_task/3,
     retry_task/3, rebuild_task_index/0, run_task_once/0, run_outbox_once/0,
+    run_ws_delivery_once/0, ack_ws_deliveries/2,
     subscribe_tasks/1, unsubscribe_tasks/1, subscribe_tasks/2, unsubscribe_tasks/2,
     subscribe_events/1, unsubscribe_events/1,
     ack_outbox_event/2]).
@@ -12,7 +13,10 @@
 health() ->
     (slg_core_api:health())#{application => slg_scheduler,
         task_worker => slg_scheduler_task_worker:health(),
-        outbox_worker => slg_scheduler_outbox_worker:health()}.
+        outbox_worker => slg_scheduler_outbox_worker:health(),
+        delivery_worker => slg_scheduler_ws_delivery_worker:health(),
+        delivery_bus => slg_core_delivery_bus:health(),
+        delivery_store => slg_store_api:ws_delivery_health()}.
 
 %% @doc 独立调度任务的便捷入口。领域事务需要和其他权威变更原子提交时，
 %% 使用 enqueue_task/2 把同一个 tx 传入；Redis 索引失败只记录告警，不能回滚 MySQL。
@@ -48,6 +52,15 @@ run_task_once() -> slg_scheduler_task_worker:run_once().
 
 -spec run_outbox_once() -> {ok, map()} | {error, term()}.
 run_outbox_once() -> slg_scheduler_outbox_worker:run_once().
+
+-spec run_ws_delivery_once() -> {ok, map()} | {error, term()}.
+run_ws_delivery_once() -> slg_scheduler_ws_delivery_worker:run_once().
+
+%% @doc Gateway 只能把已认证 player 与稳定 delivery ID 传入；store 执行 player fence，
+%% 不接受连接 PID、session 名称或客户端声明的 player。
+-spec ack_ws_deliveries(pos_integer(), [pos_integer()]) -> {ok, map()} | {error, map()}.
+ack_ws_deliveries(PlayerId, DeliveryIds) ->
+    slg_store_api:ack_ws_deliveries(PlayerId, DeliveryIds).
 
 -spec subscribe_tasks(pid()) -> ok | {error, term()}.
 subscribe_tasks(Pid) -> slg_scheduler_bus:subscribe_tasks(Pid).

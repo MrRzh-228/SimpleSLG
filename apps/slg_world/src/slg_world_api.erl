@@ -147,11 +147,23 @@ get_validated_view(WorldId, CenterX, CenterY, Radius, World) ->
     {ok, map()} | {error, map()}.
 add_map_buildings(WorldId, CenterX, CenterY,
         Bounds = #{min_x := MinX, min_y := MinY, max_x := MaxX, max_y := MaxY}, Tiles) ->
-    case slg_world_build_repository:map_buildings_in_rect(WorldId, MinX, MinY, MaxX, MaxY) of
-        {ok, Buildings} -> {ok, Bounds#{world_id => WorldId,
-            center_x => CenterX, center_y => CenterY, tiles => Tiles, buildings => Buildings}};
-        {error, _} -> failure(retryable, world_store_unavailable, true)
+    case slg_world_config:bootstrap_mode() of
+        %% generated 是无外部存储的确定性测试模式；它没有可查询的建筑权威表。
+        generated -> map_view(WorldId, CenterX, CenterY, Bounds, Tiles, []);
+        persistent ->
+            case slg_world_build_repository:map_buildings_in_rect(
+                    WorldId, MinX, MinY, MaxX, MaxY) of
+                {ok, Buildings} ->
+                    map_view(WorldId, CenterX, CenterY, Bounds, Tiles, Buildings);
+                {error, _} -> failure(retryable, world_store_unavailable, true)
+            end
     end.
+
+-spec map_view(pos_integer(), integer(), integer(), slg_world_map:bounds(), [map()], [map()]) ->
+    {ok, map()}.
+map_view(WorldId, CenterX, CenterY, Bounds, Tiles, Buildings) ->
+    {ok, Bounds#{world_id => WorldId, center_x => CenterX, center_y => CenterY,
+        tiles => Tiles, buildings => Buildings}}.
 
 -spec collect_tiles([slg_world_map:partition_id()], slg_world_map:bounds(), [[map()]]) ->
     {ok, [map()]} | {error, unavailable}.

@@ -2,11 +2,13 @@
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([task_claim_complete_and_recovery/1, redis_index_rebuild/1,
-    mysql_scan_recovers_missing_redis_member/1, outbox_requires_durable_ack/1]).
+    mysql_scan_recovers_missing_redis_member/1, outbox_requires_durable_ack/1,
+    targeted_outbox_and_delivery_lifecycle/1]).
 
 -spec all() -> [atom()].
 all() -> [task_claim_complete_and_recovery, redis_index_rebuild,
-    mysql_scan_recovers_missing_redis_member, outbox_requires_durable_ack].
+    mysql_scan_recovers_missing_redis_member, outbox_requires_durable_ack,
+    targeted_outbox_and_delivery_lifecycle].
 
 -spec init_per_suite(list()) -> list() | {skip, string()}.
 init_per_suite(Config) ->
@@ -75,7 +77,10 @@ mysql_scan_recovers_missing_redis_member(_Config) ->
         {ok, MissingTaskId} = slg_scheduler_api:enqueue_task(Tx, task(MissingTaskId, Deadline)),
         {ok, ok}
     end),
-    ok = slg_scheduler_api:subscribe_tasks(self()),
+    Parent = self(),
+    Handler = spawn(fun() -> task_handler_loop(Parent) end),
+    TaskType = <<"test.task">>,
+    ok = slg_scheduler_api:subscribe_tasks(TaskType, Handler),
     try
         {ok, #{candidates := Candidates}} = slg_scheduler_api:run_task_once(),
         true = Candidates >= 2,
@@ -87,7 +92,8 @@ mysql_scan_recovers_missing_redis_member(_Config) ->
         {ok, running} = task_status(IndexedTaskId),
         {ok, running} = task_status(MissingTaskId)
     after
-        ok = slg_scheduler_api:unsubscribe_tasks(self()),
+        ok = slg_scheduler_api:unsubscribe_tasks(TaskType, Handler),
+        exit(Handler, shutdown),
         cleanup_task(IndexedTaskId),
         cleanup_task(MissingTaskId)
     end,
@@ -119,6 +125,7 @@ outbox_requires_durable_ack(_Config) ->
         {ok, #{delivered := 1}} = slg_scheduler_api:run_outbox_once(),
         {ok, DeliveredEvent} = receive_crashed_delivery(EventId, RelayPid, RelayMonitor, 5000),
         EventId = maps:get(event_id, DeliveredEvent),
+        null = maps:get(recipient_player_id, DeliveredEvent),
         {ok, _Columns, [[0]]} = slg_store_api:query(
             <<"SELECT COUNT(*) FROM outbox_events WHERE event_id = ? AND published_at IS NOT NULL">>,
             [EventId]),
@@ -137,6 +144,104 @@ outbox_requires_durable_ack(_Config) ->
         ok = slg_scheduler_api:unsubscribe_events(self()),
         ok = slg_store_api:query(<<"DELETE FROM outbox_events WHERE event_id = ?">>, [EventId])
     end,
+    ok.
+
+%% 该 case 只使用 fake admission handler 验证 scheduler/store 边界；二进制 WS 证据属于 A3。
+-spec targeted_outbox_and_delivery_lifecycle(list()) -> ok | {skip, string()}.
+targeted_outbox_and_delivery_lifecycle(_Config) ->
+    case stage13_schema_selected() of
+        false -> {skip, "set matching non-default SLG_STAGE13_SCHEMA for Stage 13 delivery CT"};
+        true -> targeted_outbox_and_delivery_lifecycle()
+    end.
+
+targeted_outbox_and_delivery_lifecycle() ->
+    Fixture = delivery_fixture(),
+    ok = insert_delivery_player(Fixture),
+    EventId = maps:get(event_id, Fixture), PlayerId = maps:get(player_id, Fixture),
+    Parent = self(), Handler = spawn(fun() -> delivery_handler(Parent) end),
+    try
+        ok = enqueue_targeted_event(Fixture),
+        {ok, #{projected := 1}} = slg_scheduler_api:run_outbox_once(),
+        {ok, _, [[1, 1]]} = slg_store_api:query(
+            <<"SELECT o.published_at IS NOT NULL, COUNT(d.delivery_id) "
+                "FROM outbox_events o LEFT JOIN websocket_deliveries d "
+                "ON d.event_id = o.event_id WHERE o.event_id = ? GROUP BY o.id">>, [EventId]),
+        ok = slg_scheduler_bus:subscribe_deliveries(Handler),
+        {ok, #{accepted := 1}} = slg_scheduler_api:run_ws_delivery_once(),
+        DeliveryId = receive
+            {delivery_admitted, #{delivery_id := Id, player_id := PlayerId}} -> Id
+        after 5000 -> ct:fail(delivery_not_admitted)
+        end,
+        {ok, _, [[0]]} = slg_store_api:query(
+            <<"SELECT acked_at IS NOT NULL FROM websocket_deliveries WHERE delivery_id = ?">>,
+            [DeliveryId]),
+        {ok, #{acked := 1}} = slg_scheduler_api:ack_ws_deliveries(PlayerId, [DeliveryId]),
+        {ok, _, [[1]]} = slg_store_api:query(
+            <<"SELECT acked_at IS NOT NULL FROM websocket_deliveries WHERE delivery_id = ?">>,
+            [DeliveryId])
+    after
+        _ = slg_scheduler_bus:unsubscribe_deliveries(Handler),
+        exit(Handler, kill),
+        ok = cleanup_delivery_fixture(Fixture)
+    end,
+    ok.
+
+stage13_schema_selected() ->
+    case {os:getenv("SLG_STAGE13_SCHEMA"), os:getenv("SLG_MYSQL_DATABASE")} of
+        {Schema, Schema} when Schema =/= false, Schema =/= "", Schema =/= "slg" -> true;
+        _ -> false
+    end.
+
+delivery_fixture() ->
+    Base = erlang:unique_integer([positive]),
+    #{world_id => 830000000 + Base, account_id => 840000000 + Base,
+        player_id => 850000000 + Base, event_id => unique_id("scheduler-delivery")}.
+
+insert_delivery_player(#{world_id := WorldId, account_id := AccountId,
+        player_id := PlayerId}) ->
+    Suffix = integer_to_binary(PlayerId),
+    ok = slg_store_api:query(
+        <<"INSERT INTO worlds (id, world_name, width, height) VALUES (?, ?, 64, 64)">>,
+        [WorldId, <<"s13-scheduler-", Suffix/binary>>]),
+    ok = slg_store_api:query(
+        <<"INSERT INTO accounts (id, account_name, password_hash) VALUES (?, ?, ?)">>,
+        [AccountId, <<"s13-sa-", Suffix/binary>>,
+            <<"000000000000000000000000000000000000000000000000000000000000">>]),
+    slg_store_api:query(
+        <<"INSERT INTO players (id, account_id, world_id, player_name, "
+            "player_name_normalized) VALUES (?, ?, ?, ?, ?)">>,
+        [PlayerId, AccountId, WorldId, <<"s13-sp-", Suffix/binary>>,
+            <<"s13-sp-", Suffix/binary>>]).
+
+enqueue_targeted_event(#{event_id := EventId, player_id := PlayerId}) ->
+    Event = #{event_id => EventId, aggregate_type => <<"task">>, aggregate_id => PlayerId,
+        recipient_player_id => PlayerId, event_type => <<"task.changed.v1">>,
+        correlation_id => unique_id("scheduler-correlation"),
+        payload => #{task_id => EventId, status => <<"pending">>}, payload_version => 1},
+    {ok, ok} = slg_store_api:transaction(fun(Tx) ->
+        case slg_store_api:enqueue_outbox(Tx, Event) of
+            ok -> {ok, ok};
+            {error, Reason} -> {error, Reason}
+        end
+    end),
+    ok.
+
+delivery_handler(Parent) ->
+    receive
+        {'$gen_call', From, {slg_ws_delivery, Delivery}} ->
+            Parent ! {delivery_admitted, Delivery},
+            gen_server:reply(From, accepted),
+            delivery_handler(Parent)
+    end.
+
+cleanup_delivery_fixture(#{event_id := EventId, player_id := PlayerId,
+        account_id := AccountId, world_id := WorldId}) ->
+    _ = slg_store_api:query(
+        <<"DELETE FROM websocket_deliveries WHERE event_id = ?">>, [EventId]),
+    _ = slg_store_api:query(<<"DELETE FROM outbox_events WHERE event_id = ?">>, [EventId]),
+    _ = slg_store_api:query(<<"DELETE FROM players WHERE id = ?">>, [PlayerId]),
+    _ = slg_store_api:query(<<"DELETE FROM accounts WHERE id = ?">>, [AccountId]),
+    _ = slg_store_api:query(<<"DELETE FROM worlds WHERE id = ?">>, [WorldId]),
     ok.
 
 -spec receive_crashed_delivery(binary(), pid(), reference(), non_neg_integer()) ->
@@ -167,6 +272,15 @@ receive_task(Remaining) ->
         {slg_task, Task} -> {ok, Task};
         _Other -> receive_task(Remaining - elapsed(Started))
     after Remaining -> {error, timeout}
+    end.
+
+-spec task_handler_loop(pid()) -> no_return().
+task_handler_loop(Parent) ->
+    receive
+        {'$gen_call', From, {slg_task_delivery, Task}} ->
+            gen_server:reply(From, accepted),
+            Parent ! {slg_task, Task},
+            task_handler_loop(Parent)
     end.
 
 -spec receive_event(binary(), non_neg_integer()) -> {ok, map()} | {error, timeout}.

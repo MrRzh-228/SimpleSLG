@@ -53,6 +53,35 @@ session_replaced_round_trip_test() ->
     ?assertEqual({ok, #{player_id => 7}},
         slg_protocol_api:decode_payload(session_replaced, Binary)).
 
+ws_delivery_and_ack_round_trip_test() ->
+    {ok, EventPayload} = slg_protocol_api:encode_payload(march_changed,
+        #{march_id => 9, troop_id => 7, world_id => 1, state => <<"completed">>,
+            x => 32, y => 2, task_id => <<>>}),
+    Delivery = #{delivery_id => 42, event_id => <<"event-00000042">>,
+        event_type => <<"march.changed.v1">>, correlation_id => <<"corr-42">>,
+        payload => EventPayload, payload_version => 1, occurred_at => 1700000000},
+    {ok, DeliveryBinary} = slg_protocol_api:encode_payload(ws_delivery, Delivery),
+    ?assertEqual({ok, Delivery},
+        slg_protocol_api:decode_payload(ws_delivery, DeliveryBinary)),
+    ?assertEqual(<<"ws.delivery.v1">>, slg_protocol_api:message_type(ws_delivery)),
+    Ids = lists:seq(1, 32),
+    {ok, AckRequest} = slg_protocol_api:encode_payload(
+        ack_ws_deliveries_request, #{delivery_ids => Ids}),
+    ?assertEqual({ok, #{delivery_ids => Ids}},
+        slg_protocol_api:decode_payload(ack_ws_deliveries_request, AckRequest)),
+    {ok, AckResponse} = slg_protocol_api:encode_payload(
+        ack_ws_deliveries_response, #{acked => 30, already_acked => 2}),
+    ?assertEqual({ok, #{acked => 30, already_acked => 2}},
+        slg_protocol_api:decode_payload(ack_ws_deliveries_response, AckResponse)).
+
+published_envelope_field_numbers_remain_stable_test() ->
+    %% 直接用 generated codec 构造已发布字段，防止追加 message 意外改写 Envelope 1..7。
+    Envelope = #{schema_version => 1, message_type => <<"ws.delivery.v1">>,
+        correlation_id => <<"corr">>, command_id => <<"command-1234">>, actor_id => 7,
+        payload => <<1, 2, 3>>, sent_at_ms => 99},
+    ?assertEqual(Envelope, slg_protocol_v1_pb:decode_msg(
+        slg_protocol_v1_pb:encode_msg(Envelope, 'Envelope'), 'Envelope')).
+
 building_upgrade_round_trip_test() ->
     {ok, RequestBinary} = slg_protocol_api:encode_payload(upgrade_city_building_request,
         #{building_id => 11}),

@@ -5,7 +5,9 @@
 
 -export([poll_interval_ms/0, batch_size/0, task_lease_seconds/0,
     task_dispatch_timeout_ms/0, task_cycle_timeout_ms/0,
-    outbox_lease_seconds/0, max_backoff_seconds/0]).
+    outbox_lease_seconds/0, outbox_cycle_timeout_ms/0,
+    delivery_lease_seconds/0, delivery_dispatch_timeout_ms/0,
+    delivery_cycle_timeout_ms/0, max_backoff_seconds/0]).
 
 -define(MAX_BATCH_SIZE, 1000).
 
@@ -33,6 +35,28 @@ task_cycle_timeout_ms() ->
 
 -spec outbox_lease_seconds() -> pos_integer().
 outbox_lease_seconds() -> bounded_env("SLG_SCHEDULER_OUTBOX_LEASE_SECONDS", outbox_lease_seconds, 30, 1, 3600).
+
+-spec outbox_cycle_timeout_ms() -> pos_integer().
+outbox_cycle_timeout_ms() ->
+    Configured = bounded_env("SLG_SCHEDULER_OUTBOX_CYCLE_TIMEOUT_MS",
+        outbox_cycle_timeout_ms, 5000, 20, 60000),
+    min(Configured, max(20, outbox_lease_seconds() * 1000 div 2)).
+
+-spec delivery_lease_seconds() -> pos_integer().
+delivery_lease_seconds() -> bounded_env("SLG_SCHEDULER_DELIVERY_LEASE_SECONDS",
+    delivery_lease_seconds, 30, 1, 3600).
+
+-spec delivery_dispatch_timeout_ms() -> pos_integer().
+delivery_dispatch_timeout_ms() ->
+    Configured = bounded_env("SLG_SCHEDULER_DELIVERY_DISPATCH_TIMEOUT_MS",
+        delivery_dispatch_timeout_ms, 1000, 10, 10000),
+    min(Configured, max(10, delivery_lease_seconds() * 1000 div 4)).
+
+-spec delivery_cycle_timeout_ms() -> pos_integer().
+delivery_cycle_timeout_ms() ->
+    Configured = bounded_env("SLG_SCHEDULER_DELIVERY_CYCLE_TIMEOUT_MS",
+        delivery_cycle_timeout_ms, 5000, 20, 60000),
+    min(Configured, max(20, delivery_lease_seconds() * 1000 div 2)).
 
 -spec max_backoff_seconds() -> pos_integer().
 max_backoff_seconds() -> bounded_env("SLG_SCHEDULER_MAX_BACKOFF_SECONDS", max_backoff_seconds, 300, 1, 86400).

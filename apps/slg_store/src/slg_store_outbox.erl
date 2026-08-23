@@ -14,14 +14,16 @@ enqueue(Tx, Event) ->
             %% 必须使用传入的 tx，禁止在此开启新连接，否则会破坏“状态与事件原子提交”。
             Payload = iolist_to_binary(json:encode(maps:get(payload, Event))),
             Sql = <<"INSERT INTO outbox_events "
-                "(event_id, aggregate_type, aggregate_id, event_type, correlation_id, payload, "
-                "payload_version, occurred_at, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?, ?, "
+                "(event_id, aggregate_type, aggregate_id, recipient_player_id, event_type, "
+                "correlation_id, payload, payload_version, occurred_at, next_attempt_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, "
                 "UTC_TIMESTAMP(6), "
                 "UTC_TIMESTAMP(6))">>,
             Params = [
                 maps:get(event_id, Event),
                 maps:get(aggregate_type, Event),
                 maps:get(aggregate_id, Event),
+                maps:get(recipient_player_id, Event, null),
                 maps:get(event_type, Event),
                 maps:get(correlation_id, Event),
                 Payload,
@@ -41,13 +43,17 @@ validate(Event) when is_map(Event) ->
         {event_id, fun valid_identifier/1},
         {aggregate_type, fun valid_name/1},
         {aggregate_id, fun(Value) -> is_integer(Value) andalso Value > 0 end},
+        {recipient_player_id, fun valid_recipient/1},
         {event_type, fun valid_name/1},
         {correlation_id, fun valid_correlation_id/1},
         {payload, fun is_map/1},
         {payload_version, fun(Value) -> is_integer(Value) andalso Value > 0 end}
     ],
     Errors = [Key || {Key, Validator} <- Checks,
-        not Validator(maps:get(Key, Event, undefined))],
+        not Validator(case Key of
+            recipient_player_id -> maps:get(Key, Event, null);
+            _ -> maps:get(Key, Event, undefined)
+        end)],
     case Errors of [] -> ok; _ -> {error, Errors} end;
 validate(_Event) -> {error, [event]}.
 
@@ -94,7 +100,7 @@ backoff_seconds(Attempts, Maximum) when is_integer(Attempts), Attempts > 0,
 -spec claim_pending_tx(slg_store_api:tx(), binary(), pos_integer(), pos_integer()) ->
     {ok, [map()]} | {error, term()}.
 claim_pending_tx(Tx, OwnerId, LeaseSeconds, Limit) ->
-    Select = <<"SELECT id, event_id, aggregate_type, aggregate_id, event_type, "
+    Select = <<"SELECT id, event_id, aggregate_type, aggregate_id, recipient_player_id, event_type, "
         "correlation_id, CAST(payload AS CHAR), payload_version, attempts, max_attempts "
         "FROM outbox_events WHERE published_at IS NULL AND failed_at IS NULL "
         "AND next_attempt_at <= UTC_TIMESTAMP(6) "
@@ -211,10 +217,11 @@ load_claim(Tx, EventId) ->
     end.
 
 -spec event_from_row(list(), binary()) -> map().
-event_from_row([Id, EventId, AggregateType, AggregateId, EventType, CorrelationId,
+event_from_row([Id, EventId, AggregateType, AggregateId, RecipientPlayerId, EventType, CorrelationId,
         Payload, PayloadVersion, Attempts, MaxAttempts], OwnerId) ->
     #{id => to_integer(Id), event_id => to_binary(EventId),
         aggregate_type => to_binary(AggregateType), aggregate_id => to_integer(AggregateId),
+        recipient_player_id => nullable_integer(RecipientPlayerId),
         event_type => to_binary(EventType), correlation_id => to_binary(CorrelationId),
         payload => decode_payload(Payload), payload_version => to_integer(PayloadVersion),
         attempts => to_integer(Attempts) + 1, max_attempts => to_integer(MaxAttempts),
@@ -260,7 +267,16 @@ valid_identifier(Value) -> is_binary(Value) andalso byte_size(Value) > 0 andalso
 -spec valid_name(term()) -> boolean().
 valid_name(Value) -> is_binary(Value) andalso byte_size(Value) > 0 andalso byte_size(Value) =< 128.
 
+-spec valid_recipient(term()) -> boolean().
+valid_recipient(null) -> true;
+valid_recipient(Value) -> is_integer(Value) andalso Value > 0.
+
 -spec valid_correlation_id(term()) -> boolean().
 valid_correlation_id(Value) ->
     is_binary(Value) andalso byte_size(Value) > 0 andalso byte_size(Value) =< 64 andalso
         re:run(Value, <<"^[A-Za-z0-9._:-]+$">>, [{capture, none}]) =:= match.
+
+-spec nullable_integer(term()) -> null | integer().
+nullable_integer(null) -> null;
+nullable_integer(undefined) -> null;
+nullable_integer(Value) -> to_integer(Value).

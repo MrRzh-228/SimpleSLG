@@ -7,7 +7,7 @@
 
 -ifdef(TEST).
 -export([canonical_columns/1, canonical_foreign_key_rules/2,
-    validate_baseline_versions/2]).
+    validate_baseline_versions/2, canonical_check_clause/1]).
 -endif.
 
 -type migration() :: #{version := non_neg_integer(), name := binary(), path := file:filename_all()}.
@@ -203,7 +203,8 @@ apply_one(Connection, Migration, Sql, Checksum) ->
 -spec record_when_effect_valid(pid(), migration(), binary()) -> ok | {error, term()}.
 record_when_effect_valid(Connection, Migration = #{version := Version}, Checksum)
         when Version =:= 19; Version =:= 20; Version =:= 21; Version =:= 22;
-            Version =:= 23; Version =:= 25; Version =:= 26 ->
+            Version =:= 23; Version =:= 25; Version =:= 26; Version =:= 27;
+            Version =:= 28 ->
     case migration_effect_present(Connection, Version) of
         true -> record_applied(Connection, Migration, Checksum);
         false -> {error, migration_effect_mismatch}
@@ -440,6 +441,56 @@ migration_effect_present(Connection, 26) ->
             <<"chk_troops_state">>)}
     ],
     migration_checks(26, Checks);
+migration_effect_present(Connection, 27) ->
+    Checks = [
+        {columns, table_columns_match(Connection, <<"outbox_events">>, canonical_columns(27))},
+        {primary_key, primary_key_matches(Connection, <<"outbox_events">>, <<"id">>)},
+        {event_unique, unique_index_matches(Connection, <<"outbox_events">>,
+            <<"uk_outbox_event_id">>, <<"event_id">>)},
+        {pending_index, index_matches(Connection, <<"outbox_events">>,
+            <<"idx_outbox_pending">>, <<"published_at,next_attempt_at,id">>)},
+        {aggregate_index, index_matches(Connection, <<"outbox_events">>,
+            <<"idx_outbox_aggregate">>, <<"aggregate_type,aggregate_id,id">>)},
+        {correlation_index, index_matches(Connection, <<"outbox_events">>,
+            <<"idx_outbox_correlation">>, <<"correlation_id">>)},
+        {claim_index, index_matches(Connection, <<"outbox_events">>,
+            <<"idx_outbox_claim">>,
+            <<"published_at,failed_at,next_attempt_at,claim_until,id">>)},
+        {recipient_index, index_matches(Connection, <<"outbox_events">>,
+            <<"idx_outbox_ws_recipient">>, <<"recipient_player_id,published_at,id">>)},
+        {recipient_foreign_key, foreign_key_matches(Connection, <<"outbox_events">>,
+            <<"fk_outbox_ws_recipient_player">>, <<"recipient_player_id">>,
+            <<"players">>, <<"id">>, <<"RESTRICT">>, <<"RESTRICT">>)},
+        {attempts_check, check_constraint_matches(Connection, <<"outbox_events">>,
+            <<"chk_outbox_attempts">>)},
+        {max_attempts_check, check_constraint_matches(Connection, <<"outbox_events">>,
+            <<"chk_outbox_max_attempts">>)}
+    ],
+    migration_checks(27, Checks);
+migration_effect_present(Connection, 28) ->
+    Checks = [
+        {columns, table_columns_match(Connection, <<"websocket_deliveries">>,
+            canonical_columns(28))},
+        {primary_key, primary_key_matches(Connection, <<"websocket_deliveries">>,
+            <<"delivery_id">>)},
+        {event_player_unique, unique_index_matches(Connection, <<"websocket_deliveries">>,
+            <<"uk_websocket_deliveries_event_player">>, <<"event_id,player_id">>)},
+        {claim_index, index_matches(Connection, <<"websocket_deliveries">>,
+            <<"idx_websocket_deliveries_claim">>,
+            <<"acked_at,failed_at,next_attempt_at,claim_until,delivery_id">>)},
+        {player_index, index_matches(Connection, <<"websocket_deliveries">>,
+            <<"idx_websocket_deliveries_player">>, <<"player_id,acked_at,delivery_id">>)},
+        {player_foreign_key, foreign_key_matches(Connection, <<"websocket_deliveries">>,
+            <<"fk_websocket_deliveries_player">>, <<"player_id">>, <<"players">>, <<"id">>,
+            <<"RESTRICT">>, <<"RESTRICT">>)},
+        {payload_version_check, check_constraint_matches(Connection,
+            <<"websocket_deliveries">>, <<"chk_websocket_deliveries_payload_version">>)},
+        {claim_pair_check, check_constraint_matches(Connection, <<"websocket_deliveries">>,
+            <<"chk_websocket_deliveries_claim_pair">>)},
+        {terminal_check, check_constraint_matches(Connection, <<"websocket_deliveries">>,
+            <<"chk_websocket_deliveries_terminal">>)}
+    ],
+    migration_checks(28, Checks);
 migration_effect_present(_Connection, _Version) -> false.
 
 -spec migration_checks(non_neg_integer(), [{atom(), boolean()}]) -> boolean().
@@ -450,9 +501,9 @@ migration_checks(Version, Checks) ->
             failed_contracts => Failed}), false
     end.
 
-%% 022/023/025/026 的 effect contract 比“列存在”更严格：顺序、unsigned、nullable、默认值与
+%% 022/023/025/026/027/028 的 effect contract 比“列存在”更严格：顺序、unsigned、nullable、默认值与
 %% generated 属性共同决定运行时 SQL 和中断补账本是否安全。
--spec canonical_columns(22 | 23 | 25 | 26) -> [[term()]].
+-spec canonical_columns(22 | 23 | 25 | 26 | 27 | 28) -> [[term()]].
 canonical_columns(22) -> [
     [<<"id">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
     [<<"command_id">>, <<"varchar(64)">>, <<"NO">>, null, <<>>],
@@ -489,7 +540,48 @@ canonical_columns(22) -> [
 ];
 canonical_columns(23) -> troop_columns(<<"YES">>);
 canonical_columns(25) -> troop_columns(<<"YES">>);
-canonical_columns(26) -> troop_columns(<<"NO">>).
+canonical_columns(26) -> troop_columns(<<"NO">>);
+canonical_columns(27) -> [
+    [<<"id">>, <<"bigint unsigned">>, <<"NO">>, null, <<"auto_increment">>],
+    [<<"event_id">>, <<"varchar(36)">>, <<"NO">>, null, <<>>],
+    [<<"aggregate_type">>, <<"varchar(128)">>, <<"NO">>, null, <<>>],
+    [<<"aggregate_id">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+    [<<"recipient_player_id">>, <<"bigint unsigned">>, <<"YES">>, null, <<>>],
+    [<<"event_type">>, <<"varchar(128)">>, <<"NO">>, null, <<>>],
+    [<<"correlation_id">>, <<"varchar(64)">>, <<"NO">>, <<"legacy">>, <<>>],
+    [<<"payload">>, <<"json">>, <<"NO">>, null, <<>>],
+    [<<"payload_version">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+    [<<"occurred_at">>, <<"datetime(6)">>, <<"NO">>, null, <<>>],
+    [<<"published_at">>, <<"datetime(6)">>, <<"YES">>, null, <<>>],
+    [<<"attempts">>, <<"int unsigned">>, <<"NO">>, <<"0">>, <<>>],
+    [<<"max_attempts">>, <<"int unsigned">>, <<"NO">>, <<"10">>, <<>>],
+    [<<"claim_owner">>, <<"varchar(255)">>, <<"YES">>, null, <<>>],
+    [<<"claim_until">>, <<"datetime(6)">>, <<"YES">>, null, <<>>],
+    [<<"failed_at">>, <<"datetime(6)">>, <<"YES">>, null, <<>>],
+    [<<"next_attempt_at">>, <<"datetime(6)">>, <<"NO">>, null, <<>>],
+    [<<"last_error">>, <<"varchar(512)">>, <<"YES">>, null, <<>>]
+];
+canonical_columns(28) -> [
+    [<<"delivery_id">>, <<"bigint unsigned">>, <<"NO">>, null, <<"auto_increment">>],
+    [<<"event_id">>, <<"varchar(36)">>, <<"NO">>, null, <<>>],
+    [<<"player_id">>, <<"bigint unsigned">>, <<"NO">>, null, <<>>],
+    [<<"event_type">>, <<"varchar(128)">>, <<"NO">>, null, <<>>],
+    [<<"correlation_id">>, <<"varchar(64)">>, <<"NO">>, null, <<>>],
+    [<<"payload">>, <<"json">>, <<"NO">>, null, <<>>],
+    [<<"payload_version">>, <<"int unsigned">>, <<"NO">>, null, <<>>],
+    [<<"occurred_at">>, <<"datetime(6)">>, <<"NO">>, null, <<>>],
+    [<<"attempts">>, <<"int unsigned">>, <<"NO">>, <<"0">>, <<>>],
+    [<<"next_attempt_at">>, <<"datetime(6)">>, <<"NO">>, null, <<>>],
+    [<<"claim_owner">>, <<"varchar(255)">>, <<"YES">>, null, <<>>],
+    [<<"claim_until">>, <<"datetime(6)">>, <<"YES">>, null, <<>>],
+    [<<"acked_at">>, <<"datetime(6)">>, <<"YES">>, null, <<>>],
+    [<<"failed_at">>, <<"datetime(6)">>, <<"YES">>, null, <<>>],
+    [<<"last_error">>, <<"varchar(512)">>, <<"YES">>, null, <<>>],
+    [<<"created_at">>, <<"datetime(6)">>, <<"NO">>, <<"current_timestamp(6)">>,
+        <<"default_generated">>],
+    [<<"updated_at">>, <<"datetime(6)">>, <<"NO">>, <<"current_timestamp(6)">>,
+        <<"default_generated on update current_timestamp(6)">>]
+].
 
 -spec troop_columns(binary()) -> [[term()]].
 troop_columns(PositionNullable) -> [
@@ -776,6 +868,21 @@ check_constraint_matches(Connection, Table, Constraint) ->
             check_clause_semantically_equal(Clause0, <<"version > 0">>);
         {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_troops_state">> ->
             check_clause_semantically_equal(Clause0, <<"state IN ('idle', 'marching')">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_outbox_attempts">> ->
+            check_clause_semantically_equal(Clause0, <<"attempts <= max_attempts">>);
+        {ok, _Columns, [[Clause0]]} when Constraint =:= <<"chk_outbox_max_attempts">> ->
+            check_clause_semantically_equal(Clause0, <<"max_attempts BETWEEN 1 AND 10">>);
+        {ok, _Columns, [[Clause0]]}
+                when Constraint =:= <<"chk_websocket_deliveries_payload_version">> ->
+            check_clause_semantically_equal(Clause0, <<"payload_version > 0">>);
+        {ok, _Columns, [[Clause0]]}
+                when Constraint =:= <<"chk_websocket_deliveries_claim_pair">> ->
+            check_clause_semantically_equal(Clause0,
+                <<"(claim_owner IS NULL) = (claim_until IS NULL)">>);
+        {ok, _Columns, [[Clause0]]}
+                when Constraint =:= <<"chk_websocket_deliveries_terminal">> ->
+            check_clause_semantically_equal(Clause0,
+                <<"acked_at IS NULL OR failed_at IS NULL">>);
         _ -> false
     end.
 
@@ -801,7 +908,11 @@ canonical_check_clause(Clause0) ->
     Atomic = re:replace(Booleans,
         <<"\\(([a-z_][a-z0-9_]*(?:=|<>|!=|<=|>=|<|>)(?:[a-z_][a-z0-9_]*|[0-9]+))\\)">>,
         <<"\\1">>, [global, {return, binary}]),
-    strip_outer_parentheses(Atomic).
+    %% MySQL 也会给 IS NULL 原子谓词增加括号；只移除原子层括号，保留 OR/AND 分组。
+    NullAtomic = re:replace(Atomic,
+        <<"\\(([a-z_][a-z0-9_]*(?:isnull|isnotnull))\\)">>, <<"\\1">>,
+        [global, {return, binary}]),
+    strip_outer_parentheses(NullAtomic).
 
 -spec strip_outer_parentheses(binary()) -> binary().
 strip_outer_parentheses(<<"(", Rest/binary>>) when byte_size(Rest) > 0 ->

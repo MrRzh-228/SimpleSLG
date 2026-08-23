@@ -9,7 +9,7 @@
 -spec start_link() -> gen_server:start_ret().
 start_link() -> gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
--spec request(pid(), binary(), [term()]) -> ok | {error, busy | unavailable}.
+-spec request(pid(), binary(), term()) -> ok | {error, busy | unavailable}.
 request(ReplyTo, RequestId, Args) ->
     try gen_server:call(?MODULE, {request, ReplyTo, RequestId, Args}, 100) of
         Reply -> Reply

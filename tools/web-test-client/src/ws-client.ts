@@ -38,8 +38,22 @@ const payloadTypes: Record<string, string> = {
   "world.march.status.response.v1": "GetMarchStatusResponse",
   "world.task.status.request.v1": "GetTaskStatusRequest",
   "world.task.status.response.v1": "GetTaskStatusResponse",
+  "ws.delivery.v1": "WsDelivery",
+  "ws.delivery.ack.request.v1": "AckWsDeliveriesRequest",
+  "ws.delivery.ack.response.v1": "AckWsDeliveriesResponse",
   "session.replaced.v1": "SessionReplaced",
 };
+
+const eventPayloadTypes: Record<string, string> = {
+  "march.changed.v1": "MarchChanged",
+  "march.started.v1": "MarchChanged",
+  "march.arrived.v1": "MarchChanged",
+  "march.completed.v1": "MarchChanged",
+  "tile.changed.v1": "TileChanged",
+  "task.changed.v1": "TaskChanged",
+};
+
+const deliveryDedupeLimit = 4096;
 
 /** WebSocket 只传输 Envelope，调用方无需了解二进制编码和超时清理细节。 */
 export class GameSocket {
@@ -47,6 +61,10 @@ export class GameSocket {
   private readonly pending = new Map<string, PendingRequest>();
   private closedByClient = false;
   private authenticated = false;
+  private readonly pendingDeliveryAcks = new Set<string>();
+  private readonly seenDeliveryIds = new Set<string>();
+  private ackTimer?: number;
+  private ackInFlight = false;
 
   constructor(
     private readonly protocol: Protocol,
@@ -55,7 +73,7 @@ export class GameSocket {
   ) {}
 
   async connect(accessToken: string): Promise<ServerMessage> {
-    this.close();
+    this.closeInternal(false);
     this.closedByClient = false;
     this.onState("connecting");
     const scheme = window.location.protocol === "https:" ? "wss" : "ws";
@@ -75,12 +93,13 @@ export class GameSocket {
         this.send("ws.auth.request.v1", { accessToken }, commandId, "0");
       };
       socket.onerror = () => {
+        if (socket !== this.socket) return;
         window.clearTimeout(openTimer);
         reject(new Error("WebSocket 连接失败，请确认 Gateway 已启动"));
       };
     });
 
-    socket.onmessage = (event) => this.receive(event.data);
+    socket.onmessage = (event) => this.receive(socket, event.data);
     socket.onclose = (event) => {
       // 重新认证时旧连接的 close 事件可能稍后到达；不得把新连接误判为断线。
       if (socket !== this.socket) return;
@@ -97,6 +116,7 @@ export class GameSocket {
     }
     this.authenticated = true;
     this.onState("connected");
+    this.scheduleAck();
     return result;
   }
 
@@ -124,13 +144,23 @@ export class GameSocket {
   }
 
   close(): void {
-    this.closedByClient = true;
+    this.closeInternal(true);
+    this.onState("closed");
+  }
+
+  private closeInternal(byClient: boolean): void {
+    this.closedByClient = byClient;
     this.authenticated = false;
+    if (this.ackTimer !== undefined) window.clearTimeout(this.ackTimer);
+    this.ackTimer = undefined;
+    if (byClient) {
+      this.pendingDeliveryAcks.clear();
+      this.seenDeliveryIds.clear();
+    }
     this.rejectAll(new Error("客户端已断开"));
     const current = this.socket;
     this.socket = undefined;
     current?.close(1000, "client closed");
-    this.onState("closed");
   }
 
   private send(messageType: string, body: JsonRecord, commandId: string, actorId: string): void {
@@ -149,7 +179,8 @@ export class GameSocket {
     this.socket?.send(frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength) as ArrayBuffer);
   }
 
-  private receive(frame: unknown): void {
+  private receive(source: WebSocket, frame: unknown): void {
+    if (source !== this.socket) return;
     if (!(frame instanceof ArrayBuffer)) return;
     try {
       const envelope = this.protocol.decodeEnvelope(frame);
@@ -163,6 +194,10 @@ export class GameSocket {
         actorId: String(envelope.actorId || "0"),
         payload: this.protocol.decode(payloadType, envelope.payload),
       };
+      if (messageType === "ws.delivery.v1") {
+        this.receiveDelivery(message);
+        return;
+      }
       const pending = this.pending.get(message.commandId);
       if (messageType === "error.response.v1" && pending) {
         const code = String(message.payload.errorCode || "服务器拒绝请求");
@@ -175,7 +210,60 @@ export class GameSocket {
       }
       this.onMessage(message);
     } catch (error) {
-      this.onState("closed", `协议解码失败：${asError(error).message}`);
+      if (source === this.socket) {
+        source.close(1003, `protocol error: ${asError(error).message}`.slice(0, 120));
+      }
+    }
+  }
+
+  private receiveDelivery(message: ServerMessage): void {
+    const delivery = message.payload;
+    const deliveryId = String(delivery.deliveryId || "");
+    const eventType = String(delivery.eventType || "");
+    const nestedType = eventPayloadTypes[eventType];
+    const nestedPayload = delivery.payload;
+    if (!/^\d+$/.test(deliveryId) || !nestedType || !(nestedPayload instanceof Uint8Array)) {
+      throw new Error(`无法处理 durable delivery：${eventType || "unknown"}`);
+    }
+    if (!this.seenDeliveryIds.has(deliveryId)) {
+      this.onMessage({
+        ...message,
+        payload: { ...delivery, eventPayload: this.protocol.decode(nestedType, nestedPayload) },
+      });
+      this.seenDeliveryIds.add(deliveryId);
+      if (this.seenDeliveryIds.size > deliveryDedupeLimit) {
+        const oldestDeliveryId = this.seenDeliveryIds.values().next().value;
+        if (oldestDeliveryId !== undefined) this.seenDeliveryIds.delete(oldestDeliveryId);
+      }
+    }
+    this.pendingDeliveryAcks.add(deliveryId);
+    this.scheduleAck();
+  }
+
+  private scheduleAck(): void {
+    if (!this.authenticated || this.ackInFlight || this.ackTimer !== undefined ||
+        this.pendingDeliveryAcks.size === 0) return;
+    this.ackTimer = window.setTimeout(() => {
+      this.ackTimer = undefined;
+      void this.flushAcks();
+    }, 0);
+  }
+
+  private async flushAcks(): Promise<void> {
+    if (!this.authenticated || this.ackInFlight) return;
+    const deliveryIds = [...this.pendingDeliveryAcks].slice(0, 32);
+    if (!deliveryIds.length) return;
+    deliveryIds.forEach((id) => this.pendingDeliveryAcks.delete(id));
+    this.ackInFlight = true;
+    try {
+      await this.request("ws.delivery.ack.request.v1", { deliveryIds },
+        "ws.delivery.ack.response.v1", "0", createId("delivery-ack"));
+    } catch {
+      deliveryIds.forEach((id) => this.pendingDeliveryAcks.add(id));
+      this.socket?.close(4001, "delivery acknowledgement failed");
+    } finally {
+      this.ackInFlight = false;
+      this.scheduleAck();
     }
   }
 

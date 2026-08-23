@@ -5,7 +5,9 @@
 -export([http_bind_ip/0, http_port/0, max_connections/0, auth_max_in_flight/0,
     account_call_timeout_ms/0, websocket_auth_timeout_ms/0,
     websocket_idle_timeout_ms/0, world_call_timeout_ms/0,
-    world_readiness_timeout_ms/0, world_max_in_flight/0]).
+    world_readiness_timeout_ms/0, world_max_in_flight/0,
+    delivery_ack_timeout_ms/0, delivery_per_connection_limit/0,
+    delivery_node_limit/0, delivery_mailbox_limit/0]).
 
 -spec http_bind_ip() -> inet:ip_address().
 http_bind_ip() ->
@@ -44,6 +46,24 @@ world_readiness_timeout_ms() ->
 -spec world_max_in_flight() -> pos_integer().
 world_max_in_flight() ->
     integer_env("SLG_WORLD_MAX_IN_FLIGHT", world_max_in_flight, 64, 1, 10000).
+
+%% delivery 上限同时有编译期硬边界；环境变量只允许收紧，不能把 mailbox 变成无界队列。
+-spec delivery_ack_timeout_ms() -> pos_integer().
+delivery_ack_timeout_ms() ->
+    integer_env("SLG_DELIVERY_ACK_TIMEOUT_MS", delivery_ack_timeout_ms, 1000, 100, 5000).
+
+-spec delivery_per_connection_limit() -> 1..32.
+delivery_per_connection_limit() ->
+    integer_env("SLG_DELIVERY_PER_CONNECTION_LIMIT", delivery_per_connection_limit,
+        32, 1, 32).
+
+-spec delivery_node_limit() -> 1..64.
+delivery_node_limit() ->
+    integer_env("SLG_DELIVERY_NODE_LIMIT", delivery_node_limit, 64, 1, 64).
+
+-spec delivery_mailbox_limit() -> 1..64.
+delivery_mailbox_limit() ->
+    integer_env("SLG_DELIVERY_MAILBOX_LIMIT", delivery_mailbox_limit, 64, 1, 64).
 
 -spec websocket_auth_timeout_ms() -> pos_integer().
 websocket_auth_timeout_ms() ->

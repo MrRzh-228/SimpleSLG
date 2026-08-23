@@ -82,29 +82,31 @@ full_world(_Bounds, _Width, _Height) -> false.
 -spec search(gb_sets:set(), map(), map(), map(), coordinate(), map(), pos_integer(),
     pos_integer(), non_neg_integer(), non_neg_integer()) ->
     {ok, result()} | {error, unreachable | path_too_complex}.
-search(Open, _Scores, _Parents, _Closed, _Target, _Terrain,
-        _MaxSearch, _MaxPath, _Searched, _Sequence) when Open =:= {0, nil} ->
-    {error, unreachable};
 search(Open, Scores, Parents, Closed, Target, Terrain,
         MaxSearch, MaxPath, Searched, Sequence) ->
-    {{_F, G, _Tie, Current}, Rest} = gb_sets:take_smallest(Open),
-    case maps:is_key(Current, Closed) orelse maps:get(Current, Scores, infinity) =/= G of
-        true -> search(Rest, Scores, Parents, Closed, Target, Terrain,
-            MaxSearch, MaxPath, Searched, Sequence);
-        false when Searched >= MaxSearch -> {error, path_too_complex};
-        false when Current =:= Target ->
-            Path = rebuild(Current, Parents, []),
-            case length(Path) =< MaxPath of
-                true -> {ok, #{path => Path, total_cost => G,
-                    searched_nodes => Searched + 1}};
-                false -> {error, path_too_complex}
-            end;
+    case gb_sets:is_empty(Open) of
+        true -> {error, unreachable};
         false ->
-            Closed1 = Closed#{Current => true},
-            {Open1, Scores1, Parents1, Sequence1} = expand(neighbours(Current), Current,
-                G, Target, Terrain, Closed1, Rest, Scores, Parents, Sequence),
-            search(Open1, Scores1, Parents1, Closed1, Target, Terrain,
-                MaxSearch, MaxPath, Searched + 1, Sequence1)
+            {{_F, G, _Tie, Current}, Rest} = gb_sets:take_smallest(Open),
+            case maps:is_key(Current, Closed)
+                    orelse maps:get(Current, Scores, infinity) =/= G of
+                true -> search(Rest, Scores, Parents, Closed, Target, Terrain,
+                    MaxSearch, MaxPath, Searched, Sequence);
+                false when Searched >= MaxSearch -> {error, path_too_complex};
+                false when Current =:= Target ->
+                    Path = rebuild(Current, Parents, []),
+                    case length(Path) =< MaxPath of
+                        true -> {ok, #{path => Path, total_cost => G,
+                            searched_nodes => Searched + 1}};
+                        false -> {error, path_too_complex}
+                    end;
+                false ->
+                    Closed1 = Closed#{Current => true},
+                    {Open1, Scores1, Parents1, Sequence1} = expand(neighbours(Current), Current,
+                        G, Target, Terrain, Closed1, Rest, Scores, Parents, Sequence),
+                    search(Open1, Scores1, Parents1, Closed1, Target, Terrain,
+                        MaxSearch, MaxPath, Searched + 1, Sequence1)
+            end
     end.
 
 -spec expand([coordinate()], coordinate(), non_neg_integer(), coordinate(), map(), map(),

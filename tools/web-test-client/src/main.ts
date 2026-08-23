@@ -254,6 +254,15 @@ function trackTask(taskId: string): void {
 }
 
 function handleServerMessage(message: ServerMessage): void {
+  if (message.messageType === "ws.delivery.v1") {
+    const eventType = text(message.payload.eventType);
+    const eventPayload = record(message.payload.eventPayload);
+    log(`durable event ${eventType}：${JSON.stringify(eventPayload)}`, message.commandId);
+    if (eventType === "task.changed.v1" || eventType.startsWith("march.")) {
+      void snapshot().catch((error) => log(`事件后刷新快照失败：${messageOf(error)}`));
+    }
+    return;
+  }
   if (message.messageType === "error.response.v1") {
     const prefix = message.payload.retryable === true
       ? "服务端可重试错误"

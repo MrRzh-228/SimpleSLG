@@ -2,7 +2,9 @@
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([all_applications_start/1, public_health_facades/1, gateway_operational_routes/1,
-    world_map_view/1, distributed_service_registry/1, distributed_typed_task_delivery/1]).
+    gateway_readiness_requires_scheduler/1, world_map_view/1,
+    distributed_service_registry/1, distributed_typed_task_delivery/1,
+    distributed_ws_delivery_admission/1, delivery_handler_loop/1]).
 
 -define(APPLICATIONS, [
     slg_core,
@@ -18,7 +20,9 @@
 -spec all() -> [atom()].
 all() ->
     [all_applications_start, public_health_facades, gateway_operational_routes,
-        world_map_view, distributed_service_registry, distributed_typed_task_delivery].
+        gateway_readiness_requires_scheduler,
+        world_map_view, distributed_service_registry, distributed_typed_task_delivery,
+        distributed_ws_delivery_admission].
 
 -spec init_per_suite(list()) -> list().
 init_per_suite(Config) ->
@@ -74,11 +78,13 @@ all_applications_start(_Config) ->
             slg_scheduler_io_sup,
             slg_scheduler_task_worker,
             slg_scheduler_outbox_worker,
+            slg_scheduler_ws_delivery_worker,
             slg_world_partition_sup,
             slg_world_bootstrap_sup,
             slg_world_bootstrap,
             slg_gateway_session_metrics,
             slg_gateway_auth_limiter,
+            slg_gateway_delivery_admission,
             slg_gateway_world_request_sup,
             slg_gateway_world_dispatcher,
             slg_gateway_http
@@ -88,6 +94,7 @@ all_applications_start(_Config) ->
         maps:get(ready, slg_world_api:health(), false)
             andalso slg_world_partition_sup:partition_count() =:= 64
     end, 10000),
+    true = lists:member(node(), slg_core_api:service_nodes(scheduler)),
     ok.
 
 -spec public_health_facades(list()) -> ok.
@@ -114,7 +121,14 @@ public_health_facades(_Config) ->
 gateway_operational_routes(_Config) ->
     true = lists:member(node(), slg_gateway_account_client:logic_nodes()),
     {ok, Port} = slg_gateway_http:port(),
-    {200, _LiveHeaders, _LiveBody} = get(Port, "/health/live"),
+    {200, _LiveHeaders, LiveBody} = get(Port, "/health/live"),
+    #{<<"delivery_admission">> := #{<<"running">> := true,
+        <<"per_connection_limit">> := PerConnectionLimit,
+        <<"node_limit">> := NodeLimit}, <<"scheduler_nodes">> := SchedulerNodes} =
+        json:decode(LiveBody),
+    true = PerConnectionLimit > 0,
+    true = NodeLimit >= PerConnectionLimit,
+    true = SchedulerNodes >= 1,
     %% 测试配置禁用真实存储，因此 liveness 正常但 readiness 必须失败关闭。
     {503, _ReadyHeaders, ReadyBody} = get(Port, "/health/ready"),
     #{<<"world_nodes">> := WorldNodes, <<"world_ready">> := true} = json:decode(ReadyBody),
@@ -129,6 +143,31 @@ gateway_operational_routes(_Config) ->
         command_id => <<"logout-command-1">>, refresh_token => binary:copy(<<"r">>, 43)}),
     {503, _RegistrationHeaders, _RegistrationBody} = get(Port,
         "/v1/registrations/registration-test-id"),
+    ok.
+
+-spec gateway_readiness_requires_scheduler(list()) -> ok.
+gateway_readiness_requires_scheduler(_Config) ->
+    %% Keep the case independently focus-runnable as well as compatible with
+    %% this suite's normal ordered topology initialization.
+    lists:foreach(fun ensure_started/1, ?APPLICATIONS),
+    ok = eventually(fun() ->
+        lists:member(node(), slg_core_api:service_nodes(scheduler))
+    end, 5000),
+    {ok, Port} = slg_gateway_http:port(),
+    ok = application:stop(slg_scheduler),
+    try
+        ok = eventually(fun() ->
+            slg_core_api:service_nodes(scheduler) =:= []
+        end, 5000),
+        {503, _Headers, Body} = get(Port, "/health/ready"),
+        #{<<"status">> := <<"not_ready">>, <<"scheduler_nodes">> := 0,
+            <<"delivery_admission">> := #{<<"running">> := true}} = json:decode(Body)
+    after
+        ok = ensure_started(slg_scheduler),
+        ok = eventually(fun() ->
+            lists:member(node(), slg_core_api:service_nodes(scheduler))
+        end, 5000)
+    end,
     ok.
 
 -spec world_map_view(list()) -> ok.
@@ -214,6 +253,37 @@ distributed_typed_task_delivery(_Config) ->
             erpc:call(StandbyNode, gen_server, call, [StandbyPid, last_task])
     after
         ok = peer:stop(LogicPeer), ok = peer:stop(WorldPeer), ok = peer:stop(StandbyPeer)
+    end.
+
+%% delivery bus 必须接受远端 PID，并仍以同步 admission 结果而非 mailbox send 作为投递结果。
+-spec distributed_ws_delivery_admission(list()) -> ok | {skip, string()}.
+distributed_ws_delivery_admission(_Config) when node() =:= nonode@nohost ->
+    {skip, "run CT with a distributed node"};
+distributed_ws_delivery_admission(_Config) ->
+    ok = ensure_started(slg_core),
+    Name = list_to_atom("slg_delivery_" ++
+        integer_to_list(erlang:unique_integer([positive]))),
+    Cookie = atom_to_list(erlang:get_cookie()),
+    {ok, Peer, PeerNode} = peer:start_link(#{name => Name, connection => standard_io,
+        args => ["-setcookie", Cookie]}),
+    try
+        ok = peer:call(Peer, code, add_paths, [code:get_path()]),
+        {ok, _} = peer:call(Peer, application, ensure_all_started, [slg_core]),
+        Handler = peer:call(Peer, erlang, spawn, [?MODULE, delivery_handler_loop, [accepted]]),
+        ok = erpc:call(PeerNode, slg_core_delivery_bus, subscribe, [Handler]),
+        ok = eventually(fun() -> lists:member(Handler, slg_core_delivery_bus:members()) end,
+            5000),
+        {ok, Handler} = slg_core_delivery_bus:dispatch(
+            #{delivery_id => 9001, attempts => 1, player_id => 1}, 1000)
+    after
+        ok = peer:stop(Peer)
+    end.
+
+delivery_handler_loop(Response) ->
+    receive
+        {'$gen_call', From, {slg_ws_delivery, _Delivery}} ->
+            gen_server:reply(From, Response),
+            delivery_handler_loop(Response)
     end.
 
 start_task_peer(Tag, TaskType) ->

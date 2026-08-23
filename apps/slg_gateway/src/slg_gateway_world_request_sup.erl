@@ -9,7 +9,7 @@
 -spec start_link() -> supervisor:startlink_ret().
 start_link() -> supervisor:start_link({local, ?MODULE}, ?MODULE, []).
 
--spec start_request(pid(), binary(), [term()]) -> supervisor:startchild_ret().
+-spec start_request(pid(), binary(), term()) -> supervisor:startchild_ret().
 start_request(ReplyTo, RequestId, Args) ->
     supervisor:start_child(?MODULE, [ReplyTo, RequestId, Args]).
 

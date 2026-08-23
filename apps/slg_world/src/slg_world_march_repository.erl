@@ -6,7 +6,8 @@
 
 -spec load_terrain(pos_integer(), {non_neg_integer(), non_neg_integer()},
     {non_neg_integer(), non_neg_integer()}, map()) ->
-    {ok, #{terrain := map(), truncated := boolean()}} | {error, map()}.
+    {ok, #{terrain := map(), truncated := boolean(), loaded_tiles := non_neg_integer(),
+        bounds := map()}} | {error, map()}.
 load_terrain(WorldId, Start, Target, Rule) when is_integer(WorldId), WorldId > 0 ->
     case slg_world_pathfinding:terrain_window(Start, Target, slg_world_config:world(), Rule) of
         {ok, Bounds = #{min_x := MinX, min_y := MinY, max_x := MaxX, max_y := MaxY,
@@ -110,7 +111,7 @@ create_march(Tx, PlayerId, OwnerId, Epoch,
     MarchId = slg_world_march:march_id(CommandId),
     ArrivalTaskId = slg_world_march:arrival_task_id(CommandId),
     case lock_troop_and_target(Tx, PlayerId, TroopId, WorldId, SX, SY, TX, TY) of
-        ok ->
+        {ok, RecipientPlayerId} ->
             %% facade 传入的 Now 只表示 admission 时刻，不能决定权威 duration。排队、terrain
             %% I/O 与 A* 完成后在事务内读取 MySQL 执行时钟，避免短行军提交时已经到期。
             case db_utc_seconds(Tx) of
@@ -120,7 +121,7 @@ create_march(Tx, PlayerId, OwnerId, Epoch,
                         state => <<"marching">>, path => coordinate_maps(Path), path_cost => Cost,
                         started_at => StartedAt, arrive_at => ArriveAt,
                         arrival_task_id => ArrivalTaskId, version => 1},
-                    case persist_before_fence(Tx, PlayerId, Epoch, Command, Plan, Result,
+                    case persist_before_fence(Tx, RecipientPlayerId, Epoch, Command, Plan, Result,
                             {SPX, SPY}, {TPX, TPY}) of
                         ok -> final_source_fence(Tx, TroopId, MarchId, OwnerId, Epoch,
                             WorldId, SPX, SPY, Result);
@@ -133,15 +134,18 @@ create_march(Tx, PlayerId, OwnerId, Epoch,
 
 -spec lock_troop_and_target(slg_store_api:tx(), pos_integer(), pos_integer(), pos_integer(),
     non_neg_integer(), non_neg_integer(), non_neg_integer(), non_neg_integer()) ->
-    ok | {error, term()}.
+    {ok, pos_integer()} | {error, term()}.
 lock_troop_and_target(Tx, PlayerId, TroopId, WorldId, SX, SY, TX, TY) ->
-    TroopSql = <<"SELECT state, world_id, x, y, active_march_id FROM troops "
+    TroopSql = <<"SELECT player_id, state, world_id, x, y, active_march_id FROM troops "
         "WHERE id = ? AND player_id = ? FOR UPDATE">>,
     case slg_store_api:query(Tx, TroopSql, [TroopId, PlayerId]) of
-        {ok, _Columns, [[State, ActualWorldId, ActualX, ActualY, Active]]} ->
+        {ok, _Columns, [[AuthoritativePlayerId, State, ActualWorldId, ActualX, ActualY, Active]]} ->
             case slg_world_march:validate_troop_start(State, not nullish(Active),
                     {ActualWorldId, ActualX, ActualY}, {WorldId, SX, SY}) of
-                ok -> lock_target(Tx, WorldId, TX, TY);
+                ok -> case lock_target(Tx, WorldId, TX, TY) of
+                    ok -> {ok, AuthoritativePlayerId};
+                    {error, _} = Error -> Error
+                end;
                 {error, Code} -> {error, troop_start_error(Code)}
             end;
         {ok, _Columns, []} -> {error, slg_world_error:new(forbidden, troop_not_owned)};
@@ -193,11 +197,13 @@ persist_before_fence(Tx, PlayerId, Epoch,
     Payload = iolist_to_binary(json:encode(Result)),
     Event = #{event_id => slg_world_march:event_id(<<"started">>, CommandId),
         aggregate_type => <<"march">>, aggregate_id => MarchId,
-        event_type => <<"march.started.v1">>, correlation_id => CorrelationId,
+        recipient_player_id => PlayerId, event_type => <<"march.started.v1">>,
+        correlation_id => CorrelationId,
         payload => Result, payload_version => 1},
     TaskEvent = #{event_id => slg_world_march:event_id(<<"arrival-task-created">>, CommandId),
         aggregate_type => <<"task">>, aggregate_id => MarchId,
-        event_type => <<"task.changed.v1">>, correlation_id => CorrelationId,
+        recipient_player_id => PlayerId, event_type => <<"task.changed.v1">>,
+        correlation_id => CorrelationId,
         payload => #{task_id => TaskId, task_type => <<"world.march.arrive.v1">>,
             status => <<"pending">>, aggregate_id => MarchId}, payload_version => 1},
     steps([fun() -> slg_store_api:query(Tx, Insert, Params) end,
@@ -227,21 +233,21 @@ final_source_fence(Tx, TroopId, MarchId, OwnerId, Epoch, WorldId, PX, PY, Result
 -spec arrive_tx(slg_store_api:tx(), binary(), binary(), binary(), pos_integer(),
     pos_integer()) -> {ok, map()} | {error, term()}.
 arrive_tx(Tx, TaskId, SchedulerOwnerId, TargetOwnerId, Epoch, MarchId) ->
-    Sql = <<"SELECT m.state, m.troop_id, m.world_id, m.target_x, m.target_y, "
+    Sql = <<"SELECT m.player_id, m.state, m.troop_id, m.world_id, m.target_x, m.target_y, "
         "m.target_partition_x, m.target_partition_y, m.correlation_id, "
         "m.source_partition_x, m.source_partition_y, m.source_confirm_task_id, "
         "t.status FROM marches m JOIN tasks t ON t.task_id = m.arrival_task_id "
         "WHERE m.id = ? AND m.arrival_task_id = ? FOR UPDATE">>,
     case slg_store_api:query(Tx, Sql, [MarchId, TaskId]) of
-        {ok, _Columns, [[<<"completed">>, TroopId, WorldId, X, Y, _TPX, _TPY,
+        {ok, _Columns, [[_PlayerId, <<"completed">>, TroopId, WorldId, X, Y, _TPX, _TPY,
                 _CorrelationId, _SPX, _SPY, ConfirmTaskId, <<"succeeded">>]]} ->
             {ok, arrival_result(MarchId, TroopId, WorldId, X, Y, ConfirmTaskId,
                 already_arrived)};
-        {ok, _Columns, [[<<"awaiting_source_confirm">>, TroopId, WorldId, X, Y,
+        {ok, _Columns, [[_PlayerId, <<"awaiting_source_confirm">>, TroopId, WorldId, X, Y,
                 _TPX, _TPY, _CorrelationId, _SPX, _SPY, ConfirmTaskId, <<"succeeded">>]]} ->
             {ok, arrival_result(MarchId, TroopId, WorldId, X, Y, ConfirmTaskId,
                 already_arrived)};
-        {ok, _Columns, [[<<"marching">>, TroopId, WorldId, X, Y, TPX, TPY,
+        {ok, _Columns, [[PlayerId, <<"marching">>, TroopId, WorldId, X, Y, TPX, TPY,
                 CorrelationId, SPX, SPY, _ConfirmTaskId, <<"running">>]]} ->
             ConfirmTaskId = slg_world_march:source_confirm_task_id(MarchId),
             Result = arrival_result(MarchId, TroopId, WorldId, X, Y, ConfirmTaskId, arrived),
@@ -253,7 +259,8 @@ arrive_tx(Tx, TaskId, SchedulerOwnerId, TargetOwnerId, Epoch, MarchId) ->
                     source_partition_y => SPY}, payload_version => 1, max_attempts => 10},
             case slg_store_api:enqueue_task(Tx, ConfirmTask) of
                 {ok, ConfirmTaskId} ->
-                    case enqueue_arrival_events(Tx, Result, to_binary(CorrelationId), TaskId) of
+                    case enqueue_arrival_events(Tx, Result, to_binary(CorrelationId), TaskId,
+                            PlayerId) of
                         ok -> final_target_fence(Tx, TaskId, SchedulerOwnerId, TargetOwnerId,
                             Epoch, MarchId, TroopId, WorldId, X, Y, TPX, TPY,
                             ConfirmTaskId, Result);
@@ -290,31 +297,40 @@ final_target_fence(Tx, TaskId, SchedulerOwnerId, TargetOwnerId, Epoch, MarchId, 
         "AND pl.lease_until > SYSDATE(6)">>,
     Params = [ConfirmTaskId, Epoch, WorldId, X, Y, TPX, TPY, ResultJson,
         MarchId, TroopId, TaskId, SchedulerOwnerId, TargetOwnerId, Epoch],
+    BarrierMetadata = #{task_id => TaskId, march_id => MarchId,
+        scheduler_owner_id => SchedulerOwnerId,
+        partition_owner_id => TargetOwnerId, epoch => Epoch},
+    ok = slg_world_config:final_dml_barrier(march_arrive, before, BarrierMetadata),
     case slg_store_api:query(Tx, Sql, Params) of
-        ok -> case row_count(Tx) of
-            3 -> {ok, Result};
-            _ -> {error, slg_world_error:new(not_owner, march_target_fence_rejected, true)}
-        end;
+        ok ->
+            ok = slg_world_config:final_dml_barrier(
+                march_arrive, 'after', BarrierMetadata),
+            case row_count(Tx) of
+                3 -> {ok, Result};
+                _ -> {error, slg_world_error:new(not_owner,
+                    march_target_fence_rejected, true)}
+            end;
         {error, Reason} -> {error, Reason}
     end.
 
 -spec confirm_tx(slg_store_api:tx(), binary(), binary(), binary(), pos_integer(),
     pos_integer()) -> {ok, map()} | {error, term()}.
 confirm_tx(Tx, TaskId, SchedulerOwnerId, SourceOwnerId, Epoch, MarchId) ->
-    Sql = <<"SELECT m.state, m.troop_id, m.world_id, m.target_x, m.target_y, "
+    Sql = <<"SELECT m.player_id, m.state, m.troop_id, m.world_id, m.target_x, m.target_y, "
         "m.source_partition_x, m.source_partition_y, m.correlation_id, t.status "
         "FROM marches m JOIN tasks t ON t.task_id = m.source_confirm_task_id "
         "WHERE m.id = ? AND m.source_confirm_task_id = ? FOR UPDATE">>,
     case slg_store_api:query(Tx, Sql, [MarchId, TaskId]) of
-        {ok, _Columns, [[<<"completed">>, TroopId, WorldId, X, Y, _SPX, _SPY,
+        {ok, _Columns, [[_PlayerId, <<"completed">>, TroopId, WorldId, X, Y, _SPX, _SPY,
                 _CorrelationId, <<"succeeded">>]]} ->
             {ok, completion_result(MarchId, TroopId, WorldId, X, Y, already_completed)};
-        {ok, _Columns, [[<<"awaiting_source_confirm">>, TroopId, WorldId, X, Y,
+        {ok, _Columns, [[PlayerId, <<"awaiting_source_confirm">>, TroopId, WorldId, X, Y,
                 _SPX, _SPY, CorrelationId, <<"running">>]]} ->
             Result = completion_result(MarchId, TroopId, WorldId, X, Y, completed),
             Event = #{event_id => slg_world_march:event_id(<<"completed">>,
                 integer_to_binary(MarchId)), aggregate_type => <<"march">>,
-                aggregate_id => MarchId, event_type => <<"march.completed.v1">>,
+                aggregate_id => MarchId, recipient_player_id => PlayerId,
+                event_type => <<"march.completed.v1">>,
                 correlation_id => to_binary(CorrelationId), payload => Result,
                 payload_version => 1},
             case slg_store_api:enqueue_outbox(Tx, Event) of
@@ -349,24 +365,34 @@ final_confirm_fence(Tx, TaskId, SchedulerOwnerId, SourceOwnerId, Epoch, MarchId,
         "AND t.claim_until > SYSDATE(6) AND pl.owner_instance_id = ? AND pl.epoch = ? "
         "AND pl.lease_until > SYSDATE(6)">>,
     Params = [ResultJson, MarchId, TroopId, TaskId, SchedulerOwnerId, SourceOwnerId, Epoch],
+    BarrierMetadata = #{task_id => TaskId, march_id => MarchId,
+        scheduler_owner_id => SchedulerOwnerId,
+        partition_owner_id => SourceOwnerId, epoch => Epoch},
+    ok = slg_world_config:final_dml_barrier(march_confirm, before, BarrierMetadata),
     case slg_store_api:query(Tx, Sql, Params) of
-        ok -> case row_count(Tx) of
-            3 -> {ok, Result};
-            _ -> {error, slg_world_error:new(not_owner, march_source_fence_rejected, true)}
-        end;
+        ok ->
+            ok = slg_world_config:final_dml_barrier(
+                march_confirm, 'after', BarrierMetadata),
+            case row_count(Tx) of
+                3 -> {ok, Result};
+                _ -> {error, slg_world_error:new(not_owner,
+                    march_source_fence_rejected, true)}
+            end;
         {error, Reason} -> {error, Reason}
     end.
 
--spec enqueue_arrival_events(slg_store_api:tx(), map(), binary(), binary()) ->
+-spec enqueue_arrival_events(slg_store_api:tx(), map(), binary(), binary(), pos_integer()) ->
     ok | {error, term()}.
-enqueue_arrival_events(Tx, Result = #{march_id := MarchId}, CorrelationId, TaskId) ->
+enqueue_arrival_events(Tx, Result = #{march_id := MarchId}, CorrelationId, TaskId, PlayerId) ->
     Events = [#{event_id => slg_world_march:event_id(<<"arrived">>, TaskId),
         aggregate_type => <<"march">>, aggregate_id => MarchId,
-        event_type => <<"march.arrived.v1">>, correlation_id => CorrelationId,
+        recipient_player_id => PlayerId, event_type => <<"march.arrived.v1">>,
+        correlation_id => CorrelationId,
         payload => Result, payload_version => 1},
         #{event_id => slg_world_march:event_id(<<"source-confirm-created">>, TaskId),
         aggregate_type => <<"task">>, aggregate_id => MarchId,
-        event_type => <<"task.changed.v1">>, correlation_id => CorrelationId,
+        recipient_player_id => PlayerId, event_type => <<"task.changed.v1">>,
+        correlation_id => CorrelationId,
         payload => #{task_id => maps:get(source_confirm_task_id, Result),
             task_type => <<"world.march.source_confirm.v1">>, status => <<"pending">>,
             aggregate_id => MarchId}, payload_version => 1}],

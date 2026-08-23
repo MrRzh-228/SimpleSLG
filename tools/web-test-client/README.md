@@ -33,6 +33,10 @@ npm test
 npm run build
 ```
 
+Stage 13 的无头容量/稳定性工具复用本目录的 `protobufjs`，但不启动浏览器。正式 30 分钟、显式
+短时 smoke、隔离数据 seed/cleanup 和 JSON 报告说明见
+[`ops/stage13/README.md`](../../ops/stage13/README.md)。脚本静态检查入口为 `npm run soak:check`。
+
 生产预览仍需把 Gateway 运行在 `127.0.0.1:8080`：
 
 ```powershell

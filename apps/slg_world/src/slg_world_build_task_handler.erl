@@ -60,7 +60,7 @@ terminate(_Reason, State) ->
         undefined -> ok;
         Timer -> _ = erlang:cancel_timer(Timer, [{async, true}, {info, false}]), ok
     end,
-    case maps:get(subscribed, State, false) of
+    _ = case maps:get(subscribed, State, false) of
         true -> _ = slg_core_task_bus:unsubscribe(?TASK_TYPE, self());
         false -> ok
     end,

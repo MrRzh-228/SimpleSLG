@@ -28,8 +28,12 @@ health(ready) ->
     Health = public_health(),
     WorldHealth = slg_gateway_world_client:health(),
     ReadyHealth = maps:merge(Health, WorldHealth),
-    case {slg_gateway_account_client:health(), maps:get(world_ready, WorldHealth)} of
-        {{ok, #{ready := true}}, true} -> {200, ReadyHealth#{status => <<"ready">>}};
+    DeliveryRunning = maps:get(running, maps:get(delivery_admission, Health), false),
+    SchedulerReady = maps:get(scheduler_nodes, Health, 0) > 0,
+    case {slg_gateway_account_client:health(), maps:get(world_ready, WorldHealth),
+            DeliveryRunning, SchedulerReady} of
+        {{ok, #{ready := true}}, true, true, true} ->
+            {200, ReadyHealth#{status => <<"ready">>}};
         _ -> {503, ReadyHealth#{status => <<"not_ready">>}}
     end.
 
@@ -42,13 +46,16 @@ public_health() ->
     end,
     Admission0 = maps:get(auth_admission, Health),
     Admission = Admission0#{status => atom_to_binary(maps:get(status, Admission0))},
+    DeliveryAdmission = maps:get(delivery_admission, Health),
     #{status => <<"up">>, application => <<"slg_gateway">>,
         node => atom_to_binary(maps:get(node, Health)),
         connected_nodes => [atom_to_binary(Node) || Node <- maps:get(connected_nodes, Health)],
         otp_release => list_to_binary(maps:get(otp_release, Health)),
         listener_port => Listener,
         auth_admission => Admission,
-        logic_nodes => maps:get(logic_nodes, Health)}.
+        delivery_admission => DeliveryAdmission,
+        logic_nodes => maps:get(logic_nodes, Health),
+        scheduler_nodes => length(slg_gateway_scheduler_client:scheduler_nodes())}.
 
 -spec correlation_id(cowboy_req:req()) -> binary().
 correlation_id(Req) ->

@@ -110,6 +110,7 @@ command_replay_and_atomicity(_Config) ->
         {ok, _, [[1]]} = count(<<"world_buildings">>, Fixture),
         {ok, _, [[1]]} = count(<<"tasks">>, Fixture),
         {ok, _, [[2]]} = count(<<"outbox_events">>, Fixture),
+        ok = assert_targeted_outbox(Fixture, 2),
         {ok, _, [[800]]} = slg_store_api:query(
             <<"SELECT amount FROM player_resources WHERE player_id = ? "
                 "AND resource_type = 'wood'">>, [maps:get(player_id, Fixture)])
@@ -130,7 +131,8 @@ duplicate_completion(_Config) ->
         {ok, _, [[<<"completed">>, 2, <<"succeeded">>]]} = slg_store_api:query(
             <<"SELECT wb.state, wb.version, t.status FROM world_buildings wb "
                 "JOIN tasks t ON t.task_id = wb.task_id WHERE wb.id = ?">>, [BuildingId]),
-        {ok, _, [[4]]} = count(<<"outbox_events">>, Fixture)
+        {ok, _, [[4]]} = count(<<"outbox_events">>, Fixture),
+        ok = assert_targeted_outbox(Fixture, 4)
     after cleanup(Fixture) end.
 
 %% 视野查询复用这一只读 repository；建造与完成仍经原有 MySQL 事务，确保返回的状态
@@ -435,6 +437,15 @@ count(<<"tasks">>, F) -> slg_store_api:query(
 count(<<"outbox_events">>, F) -> slg_store_api:query(
     <<"SELECT COUNT(*) FROM outbox_events WHERE aggregate_id IN "
         "(SELECT id FROM world_buildings WHERE player_id = ?)">>, [maps:get(player_id, F)]).
+
+assert_targeted_outbox(F, Expected) ->
+    PlayerId = maps:get(player_id, F),
+    {ok, _, [[Expected, Expected]]} = slg_store_api:query(
+        <<"SELECT COUNT(*), SUM(recipient_player_id = ?) FROM outbox_events "
+            "WHERE aggregate_id IN (SELECT id FROM world_buildings WHERE player_id = ?) "
+            "AND event_type IN ('tile.changed.v1', 'task.changed.v1')">>,
+        [PlayerId, PlayerId]),
+    ok.
 
 make_due(TaskId, BuildingId) ->
     ok = slg_store_api:query(<<"UPDATE tasks SET deadline = TIMESTAMPADD(SECOND, -1, "

@@ -12,7 +12,10 @@ plan(Start, Target, Terrain) ->
     plan(Start, Target, #{terrain => Terrain, truncated => false}, Rule).
 
 -spec plan({non_neg_integer(), non_neg_integer()}, {non_neg_integer(), non_neg_integer()},
-    #{terrain := map(), truncated := boolean()}, map()) -> {ok, map()} | {error, atom()}.
+    #{terrain := map(), truncated := boolean()} |
+        #{terrain := map(), truncated := boolean(), loaded_tiles := non_neg_integer(),
+            bounds := map()},
+    map()) -> {ok, map()} | {error, atom()}.
 plan(Start, Target, #{terrain := Terrain, truncated := Truncated}, Rule) ->
     case slg_world_pathfinding:find(Start, Target, Terrain, Rule) of
         {ok, PathResult = #{total_cost := Cost}} ->

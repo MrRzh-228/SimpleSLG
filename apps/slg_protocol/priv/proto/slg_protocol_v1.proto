@@ -261,3 +261,24 @@ message PlayerSnapshotResponse {
 message SessionReplaced {
   uint64 player_id = 1;
 }
+
+// delivery_id 是客户端 ACK 与服务端幂等重放的稳定游标；payload 保留领域事件的
+// Protobuf bytes，不能把 MySQL JSON 或 Erlang term 直接暴露到线协议。
+message WsDelivery {
+  uint64 delivery_id = 1;
+  string event_id = 2;
+  string event_type = 3;
+  string correlation_id = 4;
+  bytes payload = 5;
+  uint32 payload_version = 6;
+  uint64 occurred_at = 7;
+}
+
+message AckWsDeliveriesRequest {
+  repeated uint64 delivery_ids = 1;
+}
+
+message AckWsDeliveriesResponse {
+  uint32 acked = 1;
+  uint32 already_acked = 2;
+}

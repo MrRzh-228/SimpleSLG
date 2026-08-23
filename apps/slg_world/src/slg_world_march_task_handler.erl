@@ -50,7 +50,7 @@ handle_info({'DOWN', Monitor, process, _Pid, _Reason}, State = #{in_flight := In
 handle_info(_Info, State) -> {noreply, State}.
 
 terminate(_Reason, State) ->
-    case maps:get(subscribe_timer, State, undefined) of
+    _ = case maps:get(subscribe_timer, State, undefined) of
         undefined -> ok;
         Timer -> _ = erlang:cancel_timer(Timer, [{async, true}, {info, false}])
     end,

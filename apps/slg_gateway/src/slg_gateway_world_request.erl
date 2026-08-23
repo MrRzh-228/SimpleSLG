@@ -4,7 +4,7 @@
 %% world client 限制。调用方已退出时丢弃结果，temporary child 随后正常结束，避免泄漏。
 -export([start_link/3, init/3]).
 
--spec start_link(pid(), binary(), [term()]) -> {ok, pid()} | {error, term()}.
+-spec start_link(pid(), binary(), term()) -> {ok, pid()} | {error, term()}.
 start_link(ReplyTo, RequestId, Args) ->
     proc_lib:start_link(?MODULE, init, [ReplyTo, RequestId, Args]).
 
@@ -18,7 +18,7 @@ init(ReplyTo, RequestId, Args) ->
             retryable => true}}
     end,
     case is_process_alive(ReplyTo) of
-        true -> ReplyTo ! {world_view_result, RequestId, Result};
+        true -> ReplyTo ! {world_view_result, RequestId, Result}, ok;
         false -> ok
     end,
     exit(normal).

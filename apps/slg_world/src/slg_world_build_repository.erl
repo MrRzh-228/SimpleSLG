@@ -99,11 +99,12 @@ create_fort(Tx, PlayerId, OwnerId, Epoch, CommandId, CorrelationId, WorldId, X, 
         {ok, {WorldId, PX, PY} = PartitionId} ->
             case lock_city_and_tile(Tx, PlayerId, WorldId, X, Y) of
                 {error, Reason} -> {error, Reason};
-                {ok, #{city_x := CityX, city_y := CityY, passable := Passable}} ->
+                {ok, #{player_id := RecipientPlayerId, city_x := CityX, city_y := CityY,
+                        passable := Passable}} ->
                     case {slg_world_fort:validate_target(X, Y, CityX, CityY), Passable} of
                         {{error, Code}, _} -> {error, slg_world_error:new(forbidden, Code)};
                         {ok, false} -> {error, slg_world_error:new(validation, tile_not_buildable)};
-                        {ok, true} -> prepare_fort(Tx, PlayerId, OwnerId, Epoch, CommandId,
+                        {ok, true} -> prepare_fort(Tx, RecipientPlayerId, OwnerId, Epoch, CommandId,
                             CorrelationId, PartitionId, X, Y, Now, Duration, Cost,
                             TaskId, BuildingId, PX, PY)
                     end
@@ -114,10 +115,10 @@ create_fort(Tx, PlayerId, OwnerId, Epoch, CommandId, CorrelationId, WorldId, X, 
     non_neg_integer()) -> {ok, map()} | {error, term()}.
 lock_city_and_tile(Tx, PlayerId, WorldId, X, Y) ->
     %% city 行既是主城坐标事实，也是同玩家世界建造队列的互斥锁；无建筑行时也不会出现 gap race。
-    CitySql = <<"SELECT c.x, c.y FROM cities c JOIN players p ON p.id = c.player_id "
+    CitySql = <<"SELECT p.id, c.x, c.y FROM cities c JOIN players p ON p.id = c.player_id "
         "WHERE c.player_id = ? AND c.world_id = ? AND p.status = 1 FOR UPDATE">>,
     case slg_store_api:query(Tx, CitySql, [PlayerId, WorldId]) of
-        {ok, _Columns, [[CityX, CityY]]} ->
+        {ok, _Columns, [[AuthoritativePlayerId, CityX, CityY]]} ->
             TileSql = <<"SELECT passable FROM tiles WHERE world_id = ? AND x = ? AND y = ? "
                 "FOR UPDATE">>,
             case slg_store_api:query(Tx, TileSql, [WorldId, X, Y]) of
@@ -125,8 +126,8 @@ lock_city_and_tile(Tx, PlayerId, WorldId, X, Y) ->
                     QueueSql = <<"SELECT id FROM world_buildings WHERE player_id = ? "
                         "AND state = 'constructing' ORDER BY id FOR UPDATE">>,
                     case slg_store_api:query(Tx, QueueSql, [PlayerId]) of
-                        {ok, _QueueColumns, []} -> {ok, #{city_x => CityX, city_y => CityY,
-                            passable => Passable =:= 1}};
+                        {ok, _QueueColumns, []} -> {ok, #{player_id => AuthoritativePlayerId,
+                            city_x => CityX, city_y => CityY, passable => Passable =:= 1}};
                         {ok, _QueueColumns, [_ | _]} ->
                             {error, slg_world_error:new(conflict, world_build_queue_busy, true)};
                         {error, Reason} -> {error, Reason}
@@ -205,12 +206,12 @@ persist_pre_fence(Tx, PlayerId, OwnerId, Epoch, CommandId, CorrelationId, WorldI
             partition_x => PX, partition_y => PY}, payload_version => 1, max_attempts => 10},
     TileEvent = #{event_id => slg_world_fort:event_id(), aggregate_type => <<"world_building">>,
         aggregate_id => BuildingId, event_type => <<"tile.changed.v1">>,
-        correlation_id => CorrelationId,
+        recipient_player_id => PlayerId, correlation_id => CorrelationId,
         payload => #{world_id => WorldId, x => X, y => Y, building_id => BuildingId,
             building_state => <<"constructing">>, task_id => TaskId}, payload_version => 1},
     TaskEvent = #{event_id => slg_world_fort:event_id(), aggregate_type => <<"task">>,
         aggregate_id => BuildingId, event_type => <<"task.changed.v1">>,
-        correlation_id => CorrelationId,
+        recipient_player_id => PlayerId, correlation_id => CorrelationId,
         payload => #{task_id => TaskId, task_type => <<"world.fort.complete.v1">>,
             status => <<"pending">>, aggregate_id => BuildingId}, payload_version => 1},
     CommandSql = <<"UPDATE processed_commands SET result_payload = ?, "
@@ -292,11 +293,13 @@ complete_tx(Tx, TaskId, SchedulerOwnerId, PartitionOwnerId, Epoch, BuildingId) -
 final_completion(Tx, TaskId, SchedulerOwnerId, PartitionOwnerId, Epoch, BuildingId,
         WorldId, _PX, _PY, PlayerId, X, Y, Version) ->
     TileEvent = #{event_id => slg_world_fort:event_id(), aggregate_type => <<"world_building">>,
-        aggregate_id => BuildingId, event_type => <<"tile.changed.v1">>, correlation_id => TaskId,
+        aggregate_id => BuildingId, recipient_player_id => PlayerId,
+        event_type => <<"tile.changed.v1">>, correlation_id => TaskId,
         payload => #{world_id => WorldId, x => X, y => Y, building_id => BuildingId,
             building_state => <<"completed">>, task_id => TaskId}, payload_version => 1},
     TaskEvent = #{event_id => slg_world_fort:event_id(), aggregate_type => <<"task">>,
-        aggregate_id => BuildingId, event_type => <<"task.changed.v1">>, correlation_id => TaskId,
+        aggregate_id => BuildingId, recipient_player_id => PlayerId,
+        event_type => <<"task.changed.v1">>, correlation_id => TaskId,
         payload => #{task_id => TaskId, task_type => <<"world.fort.complete.v1">>,
             status => <<"succeeded">>, aggregate_id => BuildingId}, payload_version => 1},
     case enqueue_events(Tx, [TileEvent, TaskEvent]) of
@@ -325,8 +328,15 @@ final_completion(Tx, TaskId, SchedulerOwnerId, PartitionOwnerId, Epoch, Building
                 "AND pl.lease_until > SYSDATE(6)">>,
             Params = [TaskId, Epoch, ResultJson, BuildingId, TaskId, SchedulerOwnerId,
                 PartitionOwnerId, Epoch],
+            BarrierMetadata = #{task_id => TaskId, building_id => BuildingId,
+                scheduler_owner_id => SchedulerOwnerId,
+                partition_owner_id => PartitionOwnerId, epoch => Epoch},
+            ok = slg_world_config:final_dml_barrier(
+                fort_complete, before, BarrierMetadata),
             case slg_store_api:query(Tx, Sql, Params) of
                 ok ->
+                    ok = slg_world_config:final_dml_barrier(
+                        fort_complete, 'after', BarrierMetadata),
                     case row_count(Tx) of
                         2 -> {ok, Result};
                         _ -> {error, slg_world_error:new(not_owner,

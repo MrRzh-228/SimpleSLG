@@ -7,9 +7,33 @@
     lease_renew_interval_ms/0, lease_retry_ms/0, lease_tick_ms/0,
     lease_max_in_flight/0, lease_max_in_flight/2, lease_max_pending/0, lease_now_ms/0,
     fort_rule/0, command_max_in_flight/0, command_max_pending/0,
-    command_timeout_ms/0, command_repository_module/0, march_rule/0]).
+    command_timeout_ms/0, command_repository_module/0, march_rule/0,
+    final_dml_barrier/3]).
 
--spec world() -> map().
+-type world_config() :: #{
+    world_id := pos_integer(),
+    world_name := binary(),
+    width := pos_integer(),
+    height := pos_integer(),
+    partition_width := pos_integer(),
+    partition_height := pos_integer(),
+    max_view_radius := non_neg_integer(),
+    spawn_margin := non_neg_integer(),
+    spawn_spacing := pos_integer(),
+    territory_radius := non_neg_integer(),
+    terrain_seed := integer(),
+    terrain_distribution := map(),
+    terrain_rules := map()
+}.
+
+-type march_rule() :: #{
+    speed_units_per_second := pos_integer(),
+    max_search_nodes := pos_integer(),
+    max_path_length := pos_integer(),
+    config_version := binary()
+}.
+
+-spec world() -> world_config().
 world() ->
     Config = slg_core_config:get([<<"world">>]),
     Terrain = maps:get(<<"terrain">>, Config),
@@ -78,7 +102,7 @@ lease_now_ms() ->
 fort_rule() -> slg_core_config:get([<<"world_buildings">>, <<"fort">>]).
 
 %% @doc 行军速度、A* 搜索节点数与路径长度均来自版本化配置；节点不得各自猜默认值。
--spec march_rule() -> map().
+-spec march_rule() -> march_rule().
 march_rule() ->
     Rule = slg_core_config:get([<<"marching">>]),
     #{speed_units_per_second => maps:get(<<"speed_units_per_second">>, Rule),
@@ -101,6 +125,23 @@ command_repository_module() ->
         Module when is_atom(Module) -> Module;
         Value -> error({invalid_world_config, command_repository_module, Value})
     end.
+
+%% @doc 真实故障 CT 的确定性最终 DML 屏障。production profile 永远编译为 no-op，
+%% 即使误设 application env 也无法开启故障注入；TEST profile 的 callback 只允许阻塞
+%% 当前受监督 worker，不改变事务数据或持久化 PID/reference。
+-spec final_dml_barrier(atom(), before | 'after', map()) -> ok.
+-ifdef(TEST).
+final_dml_barrier(Point, Phase, Metadata) ->
+    case application:get_env(slg_world, final_dml_test_barrier, disabled) of
+        disabled -> ok;
+        {Module, Controller, BarrierId} when is_atom(Module), is_pid(Controller),
+                is_binary(BarrierId) ->
+            ok = Module:await_final_dml(Controller, BarrierId, Point, Phase, Metadata);
+        Value -> error({invalid_world_test_barrier, Value})
+    end.
+-else.
+final_dml_barrier(_Point, _Phase, _Metadata) -> ok.
+-endif.
 
 -spec bounded(atom(), pos_integer(), pos_integer(), pos_integer()) -> pos_integer().
 bounded(Key, Default, Min, Max) ->

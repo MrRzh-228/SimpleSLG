@@ -66,17 +66,29 @@ handle_info(tick, State) ->
     Timer = erlang:send_after(slg_scheduler_config:poll_interval_ms(), self(), tick),
     {noreply, State1#{timer => Timer}};
 handle_info({slg_scheduler_io_result, Ref, Result},
-        #{io_task := #{ref := Ref, from := From, monitor := Monitor}} = State) ->
+        #{io_task := #{ref := Ref, from := From, monitor := Monitor,
+            timeout_timer := TimeoutTimer}} = State) ->
+    cancel_timer(TimeoutTimer),
     _ = erlang:demonitor(Monitor, [flush]),
     {Reply, LastResult} = cycle_result(Result),
     reply_if_waiting(From, Reply),
     {noreply, State#{io_task => undefined, last_result => LastResult}};
 handle_info({'DOWN', Monitor, process, _Pid, Reason},
-        #{io_task := #{monitor := Monitor, from := From}} = State) ->
+        #{io_task := #{monitor := Monitor, from := From,
+            timeout_timer := TimeoutTimer}} = State) ->
+    cancel_timer(TimeoutTimer),
     %% 防止异常 child 留下永远 busy 的 relay owner，下一轮可安全重新领取未完成 claim。
     logger:error(#{event => scheduler_outbox_io_down, reason => Reason}),
     reply_if_waiting(From, {error, scheduler_cycle_failed}),
     {noreply, State#{io_task => undefined, last_result => #{error => scheduler_cycle_failed}}};
+handle_info({outbox_cycle_timeout, Ref},
+        #{io_task := #{ref := Ref, pid := Pid, from := From, monitor := Monitor}} = State) ->
+    %% watchdog 覆盖 MySQL driver 不返回的情况；迟到结果携带旧 Ref，只会落入 catch-all。
+    _ = erlang:demonitor(Monitor, [flush]),
+    exit(Pid, shutdown),
+    reply_if_waiting(From, {error, scheduler_cycle_timeout}),
+    {noreply, State#{io_task => undefined,
+        last_result => #{error => scheduler_cycle_timeout}}};
 handle_info(_Info, State) -> {noreply, State}.
 
 -spec terminate(term(), state()) -> ok.
@@ -91,10 +103,14 @@ code_change(_OldVsn, State, _Extra) -> {ok, State}.
     {ok, state()} | {error, term(), state()}.
 start_cycle(State = #{owner_id := OwnerId}, From) ->
     Ref = make_ref(),
-    case slg_scheduler_io_sup:start_task(self(), Ref, {outbox_cycle, OwnerId}) of
+    IoSup = application:get_env(slg_scheduler, outbox_io_sup_module, slg_scheduler_io_sup),
+    case IoSup:start_task(self(), Ref, {outbox_cycle, OwnerId}) of
         {ok, Pid} ->
             Monitor = erlang:monitor(process, Pid),
-            {ok, State#{io_task => #{ref => Ref, from => From, monitor => Monitor}}};
+            TimeoutTimer = erlang:send_after(slg_scheduler_config:outbox_cycle_timeout_ms(),
+                self(), {outbox_cycle_timeout, Ref}),
+            {ok, State#{io_task => #{ref => Ref, pid => Pid, from => From, monitor => Monitor,
+                timeout_timer => TimeoutTimer}}};
         {error, Reason} ->
             logger:error(#{event => scheduler_outbox_io_start_failed, reason => Reason}),
             {error, scheduler_unavailable, State#{last_result => #{error => scheduler_unavailable}}}
@@ -111,7 +127,8 @@ reply_if_waiting(From, Reply) -> gen_server:reply(From, Reply).
 
 -spec safe_call(term(), term()) -> term().
 safe_call(Request, Default) ->
-    try gen_server:call(?MODULE, Request, 5000)
+    try gen_server:call(?MODULE, Request,
+            slg_scheduler_config:outbox_cycle_timeout_ms() + 1000)
     catch
         exit:_ -> Default
     end.
